@@ -29,6 +29,14 @@ function teardownOnce(t)
 rmdir(t.TestData.Folder,'s');
 end
 
+function testDefaultSettingsPathUsesPersistentUserFolder(t)
+%TESTDEFAULTSETTINGSPATHUSESPERSISTENTUSERFOLDER Keep user state outside the installation.
+
+expectedFolder = fullfile(prefdir,char(oops.Info.Name));
+t.verifyEqual(oops.Paths.configDir(),expectedFolder);
+t.verifyEqual(oops.Paths.settingsFile(),fullfile(expectedFolder,'settings.json'));
+end
+
 function testCommandWindowFilteringAndExplicitSource(t)
 logger = oops.Log.get();
 logger.PrintToCommandWindow = true;

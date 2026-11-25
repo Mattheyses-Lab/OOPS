@@ -24,8 +24,15 @@ classdef Paths
         function p = settingsFile()
         %SETTINGSFILE Return the JSON app-default settings location.
 
-            % User settings JSON path beneath the repository's user directory.
-            p = fullfile(oops.Paths.root(), 'user', 'settings.json');
+            p = fullfile(oops.Paths.configDir(),'settings.json');
+        end
+
+        function p = configDir()
+        %CONFIGDIR Return the persistent per-user application settings folder.
+
+            % Keep writable user state outside the installation so replacing
+            % or updating OOPS does not discard saved application defaults.
+            p = fullfile(prefdir,char(oops.Info.Name));
         end
 
         function p = logFile()

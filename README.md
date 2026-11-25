@@ -92,7 +92,7 @@ From the repository root:
 
 ```matlab
 oops.setup.run();
-settings = oops.config.Settings.load(); % creates user/settings.json on first use
+settings = oops.config.Settings.load(); % creates <prefdir>/OOPS/settings.json on first use
 project = oops.model.Project("Experiment", settings);
 group = project.addGroup("Condition A");
 input = oops.io.readInput("path/to/four-angle-stack.tif");
