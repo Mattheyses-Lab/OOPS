@@ -40,8 +40,6 @@ classdef ViolinRenderer < matlabx.ui.axes.PlotContent
     properties (Access=private)
         % One low-level violin group per logical data series.
         Plots (:,1) matlabx.ui.axes.plot.Violin = matlabx.ui.axes.plot.Violin.empty(0,1)
-        % Content-owned properties window, when currently open.
-        PropertiesDialog = []
     end
 
     methods
@@ -74,8 +72,12 @@ classdef ViolinRenderer < matlabx.ui.axes.PlotContent
             obj.refresh();
         end
 
-        function refresh(obj)
-        %REFRESH Apply stored series and appearance to the current PlotAxes.
+    end
+
+    methods (Access=protected)
+
+        function refreshGraphics(obj)
+        %REFRESHGRAPHICS Apply stored series and appearance to the current PlotAxes.
 
             if isempty(obj.Host)
                 return;
@@ -176,6 +178,10 @@ classdef ViolinRenderer < matlabx.ui.axes.PlotContent
             obj.Host.ForegroundColor = style.ForegroundColor;
         end
 
+    end
+
+    methods
+
         function handleEvent(obj,kind,event)
         %HANDLEEVENT Delegate routed data-tip gestures to all violin groups.
             if ~any(string(kind) == ["Down","Move","Leave"])
@@ -186,179 +192,53 @@ classdef ViolinRenderer < matlabx.ui.axes.PlotContent
             end
         end
 
-        function contributeContextMenu(obj,menu)
-        %CONTRIBUTECONTEXTMENU Add the mounted violin's Properties command.
-
-            menu.addItem("Violin.Properties","Properties...", ...
-                @(~,~) obj.openProperties(),Owner=obj,Separator="on");
+        function openProperties(obj)
+        %OPENPROPERTIES Open shared axes properties for the attached plot.
+            if ~isempty(obj.Host)
+                obj.Host.openAxesProperties();
+            end
         end
 
-        function openProperties(obj)
-        %OPENPROPERTIES Open the violin-specific axes-limits dialog.
-        %
-        % Auto mode disables its numeric fields. Editing either field switches
-        % that axis to Manual so the relationship between mode and values is
-        % explicit without requiring a general style-to-form framework.
-
-            if isgraphics(obj.PropertiesDialog)
-                figure(obj.PropertiesDialog);
-                return;
-            end
-
-            style = obj.Style;
-            xLimits = obj.dialogLimits(style.XLim,"X");
-            yLimits = obj.dialogLimits(style.YLim,"Y");
-
-            background = [.12 .12 .12];
-            paneColor = [.18 .18 .18];
-            controlColor = [.3 .3 .3];
-            fontColor = [.85 .85 .85];
-            controlFontColor = [.9 .9 .9];
-
-            fig = uifigure(Visible="off",Name="Violin Properties", ...
-                InnerPosition=[0 0 410 315],Resize="off",WindowStyle="modal", ...
-                Color=background);
-            obj.PropertiesDialog = fig;
-            fig.CloseRequestFcn = @(~,~) closeDialog();
-
-            root = uigridlayout(fig,[2 1],Padding=[10 10 10 10], ...
-                RowSpacing=10,ColumnSpacing=0,BackgroundColor=background, ...
-                RowHeight={'1x','fit'},ColumnWidth={'1x'});
-
-            % Accordions size most predictably inside a one-cell, fit-height,
-            % scrollable grid, matching the OOPS settings-panel arrangement.
-            accordionHost = uigridlayout(root,[1 1],Padding=0, ...
-                RowSpacing=0,ColumnSpacing=0,BackgroundColor=background, ...
-                RowHeight={'fit'},ColumnWidth={'1x'},Scrollable="on");
-            accordionHost.Layout.Row = 1;
-            accordion = matlabx.ui.container.Accordion(accordionHost, ...
-                ItemSpacing=5,BorderWidth=0,BorderColor=paneColor, ...
-                Padding=0,BackgroundColor=background);
-
-            [xMode,xMinimum,xMaximum] = makeAxisItem("X Axis", ...
-                style.XLimMode,xLimits);
-            [yMode,yMinimum,yMaximum] = makeAxisItem("Y Axis", ...
-                style.YLimMode,yLimits);
-
-            buttons = uigridlayout(root,[1 4],Padding=0,RowSpacing=0, ...
-                ColumnSpacing=5,ColumnWidth={110,'1x',80,80},RowHeight={'fit'}, ...
-                BackgroundColor=background);
-            buttons.Layout.Row = 2;
-            restore = uibutton(buttons,Text="Restore Defaults", ...
-                BackgroundColor=controlColor,FontColor=controlFontColor, ...
-                ButtonPushedFcn=@(~,~) restoreDefaults());
-            restore.Layout.Column = 1;
-            cancel = uibutton(buttons,Text="Cancel", ...
-                BackgroundColor=controlColor,FontColor=controlFontColor, ...
-                ButtonPushedFcn=@(~,~) closeDialog());
-            cancel.Layout.Column = 3;
-            apply = uibutton(buttons,Text="Apply", ...
-                BackgroundColor=[.18 .42 .68],FontColor=[1 1 1], ...
-                ButtonPushedFcn=@(~,~) applyChanges());
-            apply.Layout.Column = 4;
-
-            movegui(fig,"center");
-            fig.Visible = "on";
-
-            function [mode,minimum,maximum] = makeAxisItem(title,initialMode,limits)
-                accordion.addItem(Title=title,BorderColor=[.49 .49 .49], ...
-                    TitleBackgroundColor=background, ...
-                    HoverTitleBackgroundColor=controlColor, ...
-                    PaneBackgroundColor=paneColor,FontColor=fontColor, ...
-                    BorderWidth=1,ExpandedBorderWidth=1,TitlePadding=1);
-                item = accordion.getItem(title);
-                item.expand();
-                grid = item.Pane;
-                set(grid,ColumnWidth={'fit','1x'}, ...
-                    RowHeight={'fit','fit','fit'},Padding=[5 5 5 5], ...
-                    ColumnSpacing=5,RowSpacing=5,BackgroundColor=paneColor);
-
-                modeLabel = uilabel(grid,Text="Mode",FontColor=fontColor);
-                modeLabel.Layout.Row = 1;
-                modeLabel.Layout.Column = 1;
-                mode = uidropdown(grid,Items={'Auto','Manual'}, ...
-                    Value=obj.displayMode(initialMode), ...
-                    BackgroundColor=controlColor,FontColor=controlFontColor);
-                mode.Layout.Row = 1;
-                mode.Layout.Column = 2;
-
-                minimumLabel = uilabel(grid,Text="Minimum",FontColor=fontColor);
-                minimumLabel.Layout.Row = 2;
-                minimumLabel.Layout.Column = 1;
-                minimum = uieditfield(grid,"numeric",Value=limits(1), ...
-                    BackgroundColor=controlColor,FontColor=controlFontColor);
-                minimum.Layout.Row = 2;
-                minimum.Layout.Column = 2;
-                maximumLabel = uilabel(grid,Text="Maximum",FontColor=fontColor);
-                maximumLabel.Layout.Row = 3;
-                maximumLabel.Layout.Column = 1;
-                maximum = uieditfield(grid,"numeric",Value=limits(2), ...
-                    BackgroundColor=controlColor,FontColor=controlFontColor);
-                maximum.Layout.Row = 3;
-                maximum.Layout.Column = 2;
-
-                mode.ValueChangedFcn = @(~,~) updateLimitControls(mode,minimum,maximum);
-                minimum.ValueChangedFcn = @(~,~) makeManual(mode,minimum,maximum);
-                maximum.ValueChangedFcn = @(~,~) makeManual(mode,minimum,maximum);
-                updateLimitControls(mode,minimum,maximum);
-            end
-
-            function updateLimitControls(mode,minimum,maximum)
-                enabled = matlab.lang.OnOffSwitchState(string(mode.Value) == "Manual");
-                minimum.Enable = enabled;
-                maximum.Enable = enabled;
-            end
-
-            function makeManual(mode,minimum,maximum)
-                mode.Value = 'Manual';
-                updateLimitControls(mode,minimum,maximum);
-            end
-
-            function restoreDefaults()
-                xMode.Value = 'Auto';
-                yMode.Value = 'Auto';
-                updateLimitControls(xMode,xMinimum,xMaximum);
-                updateLimitControls(yMode,yMinimum,yMaximum);
-            end
-
-            function applyChanges()
-                if string(xMode.Value) == "Manual" && xMinimum.Value >= xMaximum.Value
-                    uialert(fig,"X maximum must be greater than X minimum.", ...
-                        "Invalid X Limits");
-                    return;
+        function defaults = axesViewDefaults(obj)
+        %AXESVIEWDEFAULTS Report configured limits and tick modes for the dialogs.
+            % Start with automatic framing and replace any configured ranges.
+            defaults = struct("XLim","auto","YLim","auto","YTickInterval","auto");
+            for property = ["XLim","YLim"]
+                if ~isempty(obj.Style.(property))
+                    defaults.(property) = obj.Style.(property);
                 end
-                if string(yMode.Value) == "Manual" && yMinimum.Value >= yMaximum.Value
-                    uialert(fig,"Y maximum must be greater than Y minimum.", ...
-                        "Invalid Y Limits");
-                    return;
-                end
-
-                updated = obj.Style;
-                if string(xMode.Value) == "Auto"
-                    updated.XLimMode = "auto";
-                else
-                    updated.XLim = [xMinimum.Value xMaximum.Value];
-                end
-                if string(yMode.Value) == "Auto"
-                    updated.YLimMode = "auto";
-                else
-                    updated.YLim = [yMinimum.Value yMaximum.Value];
-                end
-                obj.setStyle(updated);
-                closeDialog();
             end
+        end
 
-            function closeDialog()
-                if isgraphics(fig), delete(fig); end
-                if isvalid(obj), obj.PropertiesDialog = []; end
+        function capabilities = axesCapabilities(obj)
+        %AXESCAPABILITIES List the shared controls supported by this renderer.
+            capabilities = axesCapabilities@matlabx.ui.axes.PlotContent(obj);
+            % Category positions and labels are defined by the violin data.
+            capabilities(capabilities == "XTickInterval") = [];
+        end
+
+        function limits = automaticAxesLimits(obj,axisName)
+        %AUTOMATICAXESLIMITS Keep category margins on the violin X axis.
+            limits = [];
+            if axisName == "X"
+                limits = [0,numel(obj.Data.Values)+1];
             end
+        end
+
+        function cleanup = beginExportStyleScale(obj,scale)
+        %BEGINEXPORTSTYLESCALE Compensate rendered marker areas and strokes.
+            plots = obj.Plots(isvalid(obj.Plots));
+            graphics = cell(1,0);
+            for k = 1:numel(plots)
+                graphics = [graphics,plots(k).exportGraphics()]; %#ok<AGROW>
+            end
+            cleanup = matlabx.ui.axes.internal.scaleExportGraphics(graphics,scale);
         end
 
         function delete(obj)
         %DELETE Release renderer-owned violin primitives.
 
             obj.detach();
-            if isgraphics(obj.PropertiesDialog), delete(obj.PropertiesDialog); end
             delete(obj.Plots(isvalid(obj.Plots)));
         end
 
