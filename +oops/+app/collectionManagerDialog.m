@@ -23,8 +23,8 @@ dialog = uifigure('Name',char(title),'WindowStyle','normal', ...
     'Color',[.12 .12 .12]);
 oops.app.centerDialog(dialog);
 
-grid = uigridlayout(dialog,[3 1], ...
-    'RowHeight',{'1x','fit','fit'},'ColumnWidth',{'1x'}, ...
+grid = uigridlayout(dialog,[2 1], ...
+    'RowHeight',{'1x','fit'},'ColumnWidth',{'1x'}, ...
     'Padding',5,'RowSpacing',5,'BackgroundColor',[.12 .12 .12]);
 
 host = uigridlayout(grid,[1 1], ...
@@ -55,8 +55,9 @@ tableUI = matlabx.ui.control.ControlTable(host, ...
 tableUI.RowOperationRequestedFcn = @validateRowOperation;
 tableUI.NewRowFcn = @(~) actions.New(tableUI.Data);
 
-buttonWidths = {'fit','fit','1x'};
-if opts.AllowMerge, buttonWidths = {'fit','fit','fit','1x'}; end
+buttonWidths = {'fit','fit'};
+if opts.AllowMerge, buttonWidths{end+1} = 'fit'; end
+buttonWidths = [buttonWidths,{'1x',70,70}];
 buttons = uigridlayout(grid,[1 numel(buttonWidths)], ...
     'ColumnWidth',buttonWidths,'RowHeight',{'fit'}, ...
     'Padding',0,'ColumnSpacing',5,'BackgroundColor',[.12 .12 .12]);
@@ -70,11 +71,11 @@ if opts.AllowMerge
         'ButtonPushedFcn',@(~,~) mergeSelected());
 end
 
-footer = uigridlayout(grid,[1 3], ...
-    'ColumnWidth',{'1x','fit','fit'},'RowHeight',{'fit'}, ...
-    'Padding',0,'ColumnSpacing',5,'BackgroundColor',[.12 .12 .12]);
-uibutton(footer,'Text','Cancel','ButtonPushedFcn',@(~,~) cancel());
-uibutton(footer,'Text','Apply','ButtonPushedFcn',@(~,~) apply());
+cancelButton = uibutton(buttons,'Text','Cancel','ButtonPushedFcn',@(~,~) cancel());
+cancelButton.Layout.Column = numel(buttonWidths)-1;
+applyButton = uibutton(buttons,'Text','Apply','ButtonPushedFcn',@(~,~) apply());
+applyButton.Layout.Column = numel(buttonWidths);
+oops.app.styleDialogButtons(buttons,applyButton);
 
 tableUI.SelectionChangedFcn = @(~,~) updateButtons();
 updateButtons();

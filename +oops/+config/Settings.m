@@ -22,12 +22,10 @@ classdef Settings < handle
         PolarHistogram oops.config.PolarHistogram
         ScatterPlot oops.config.ScatterPlot
         SwarmPlot oops.config.SwarmPlot
+        ScatterPlotAxes oops.config.ScatterPlotAxes
+        SwarmPlotAxes oops.config.SwarmPlotAxes
+        PolarHistogramAxes oops.config.PolarHistogramAxes
         Clustering oops.config.Clustering
-    end
-
-    properties
-        % Committed MATLABX axes settings keyed by plot source.
-        PlotAxesSettings (1,1) struct = struct()
     end
 
     properties (Access=private, Transient)
@@ -50,18 +48,13 @@ classdef Settings < handle
         PolarHistogramChanged
         ScatterPlotChanged
         SwarmPlotChanged
+        ScatterPlotAxesChanged
+        SwarmPlotAxesChanged
+        PolarHistogramAxesChanged
         ClusteringChanged
     end
 
     methods
-
-        function set.PlotAxesSettings(obj,value)
-            old = obj.PlotAxesSettings;
-            if isequaln(old,value), return; end
-            obj.PlotAxesSettings = value;
-            notify(obj,'Changed',oops.config.ChangeEvent( ...
-                "PlotAxes","PlotAxesSettings",old,value));
-        end
 
         function obj = Settings()
         %SETTINGS Construct typed subsettings and forward their change events.
@@ -80,6 +73,9 @@ classdef Settings < handle
             obj.PolarHistogram = oops.config.PolarHistogram();
             obj.ScatterPlot = oops.config.ScatterPlot();
             obj.SwarmPlot = oops.config.SwarmPlot();
+            obj.ScatterPlotAxes = oops.config.ScatterPlotAxes();
+            obj.SwarmPlotAxes = oops.config.SwarmPlotAxes();
+            obj.PolarHistogramAxes = oops.config.PolarHistogramAxes();
             obj.Clustering = oops.config.Clustering();
 
             % Subscribe to generic and domain-specific changes for every subsettings object.
@@ -114,7 +110,6 @@ classdef Settings < handle
             S = struct('Version',char(oops.Info.Version), ...
                 'SettingsSchemaVersion',char(oops.Info.SettingsSchemaVersion), ...
                 'FactoryDefaultsVersion',char(oops.Info.FactoryDefaultsVersion));
-            S.PlotAxesSettings = obj.PlotAxesSettings;
 
             % Copy each settings domain into the plain persistence snapshot.
             for domain = obj.domains()
@@ -129,12 +124,6 @@ classdef Settings < handle
             try
                 % Project snapshots get schema migration, never factory resets.
                 [S,~] = oops.config.Settings.migrate(S,ApplyFactoryDefaults=false);
-
-                if isfield(S,'PlotAxesSettings')
-                    obj.PlotAxesSettings = S.PlotAxesSettings;
-                else
-                    obj.PlotAxesSettings = struct();
-                end
 
                 % Apply each saved domain to its existing typed settings object.
                 for domain = obj.domains()
@@ -225,6 +214,9 @@ classdef Settings < handle
                 "PolarHistogram" ...
                 "ScatterPlot" ...
                 "SwarmPlot" ...
+                "ScatterPlotAxes" ...
+                "SwarmPlotAxes" ...
+                "PolarHistogramAxes" ...
                 "Clustering"];
         end
 

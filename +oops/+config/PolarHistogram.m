@@ -20,6 +20,7 @@ classdef PolarHistogram < handle
         GridlinesLineWidth_ (1,1) double {mustBeFinite,mustBeNonnegative} = .5
         CircleBackgroundColor_ (1,3) double {mustBeFinite,mustBeInRange(CircleBackgroundColor_,0,1)} = [1 1 1]
         CircleColor_ (1,3) double {mustBeFinite,mustBeInRange(CircleColor_,0,1)} = [0 0 0]
+        CircleLineWidth_ (1,1) double {mustBeFinite,mustBeNonnegative} = 1
         BackgroundColor_ (1,3) double {mustBeFinite,mustBeInRange(BackgroundColor_,0,1)} = [1 1 1]
     end
 
@@ -38,6 +39,7 @@ classdef PolarHistogram < handle
         GridlinesLineWidth
         CircleBackgroundColor
         CircleColor
+        CircleLineWidth
         BackgroundColor
     end
 
@@ -75,6 +77,8 @@ classdef PolarHistogram < handle
         function set.CircleBackgroundColor(obj,value), obj.setColor("CircleBackgroundColor",value); end
         function value = get.CircleColor(obj), value = obj.CircleColor_; end
         function set.CircleColor(obj,value), obj.setColor("CircleColor",value); end
+        function value = get.CircleLineWidth(obj), value = obj.CircleLineWidth_; end
+        function set.CircleLineWidth(obj,value), obj.setValue("CircleLineWidth",value); end
         function value = get.BackgroundColor(obj), value = obj.BackgroundColor_; end
         function set.BackgroundColor(obj,value), obj.setColor("BackgroundColor",value); end
 

@@ -14,7 +14,7 @@ dialog = uifigure(Name="Export images",WindowStyle="modal", ...
     Visible="off",AutoResizeChildren="off",Position=[100 100 900 520],Color=[.12 .12 .12], ...
     CloseRequestFcn=@cancel);
 main = uigridlayout(dialog,[4 1],ColumnWidth={'1x'}, ...
-    RowHeight={'1x',30,72,30},Padding=5,RowSpacing=5, ...
+    RowHeight={'1x','fit',72,'fit'},Padding=5,RowSpacing=5, ...
     BackgroundColor=[.12 .12 .12]);
 
 % ControlTable retains its content height while this one-cell grid supplies
@@ -27,7 +27,7 @@ recipeTable = matlabx.ui.control.ControlTable(host,Columns=columns,Data=recipes)
 recipeTable.CellEditedFcn = @edited;
 
 rowButtons = uigridlayout(main,[1 4],ColumnWidth={90,90,90,'1x'}, ...
-    RowHeight={30},Padding=0,ColumnSpacing=5,BackgroundColor=[.12 .12 .12]);
+    RowHeight={'fit'},Padding=0,ColumnSpacing=5,BackgroundColor=[.12 .12 .12]);
 uibutton(rowButtons,Text="Add",ButtonPushedFcn=@addRecipe);
 uibutton(rowButtons,Text="Duplicate",ButtonPushedFcn=@duplicateRecipe);
 uibutton(rowButtons,Text="Remove",ButtonPushedFcn=@removeRecipe);
@@ -45,11 +45,13 @@ folders = uicheckbox(policy,Text="One folder per project image",Value=false, ...
 uilabel(policy,Text="OME-TIFF LUTs are embedded only for supported integer data.", ...
     FontColor=[.65 .65 .65]);
 
-footer = uigridlayout(main,[1 3],ColumnWidth={'1x',90,90}, ...
-    RowHeight={30},Padding=0,ColumnSpacing=5,BackgroundColor=[.12 .12 .12]);
+footer = uigridlayout(main,[1 3],ColumnWidth={'1x',70,70}, ...
+    RowHeight={'fit'},Padding=0,ColumnSpacing=5,BackgroundColor=[.12 .12 .12]);
 uilabel(footer,Text="");
 uibutton(footer,Text="Cancel",ButtonPushedFcn=@cancel);
-uibutton(footer,Text="Continue...",ButtonPushedFcn=@accept);
+continueButton = uibutton(footer,Text="Continue",ButtonPushedFcn=@accept);
+oops.app.styleDialogButtons(rowButtons);
+oops.app.styleDialogButtons(footer,continueButton);
 
 oops.app.centerDialog(dialog);
 dialog.Visible = 'on';

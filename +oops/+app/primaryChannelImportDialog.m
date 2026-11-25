@@ -66,7 +66,8 @@ end
 screen = get(groot,'ScreenSize');
 mainPadding = 5;
 mainRowSpacing = 5;
-fixedRowHeight = 110+190+24;
+footerHeight = 53;
+fixedRowHeight = 110+190+footerHeight;
 initialChrome = 2*matlabx.UICal.uipanelTopChromeHeightPx(12);
 fixedWidth = 2*mainPadding;
 fixedHeight = 2*mainPadding+3*mainRowSpacing+fixedRowHeight;
@@ -87,7 +88,7 @@ dialog = uifigure( ...
 oops.app.centerDialog(dialog);
 
 layout = uigridlayout(dialog,[4 1], ...
-    'RowHeight',{110,'1x',190,24},'ColumnWidth',{'1x'}, ...
+    'RowHeight',{110,'1x',190,footerHeight},'ColumnWidth',{'1x'}, ...
     'Padding',mainPadding,'RowSpacing',mainRowSpacing,'ColumnSpacing',5);
 
 % Input navigation remains separate from editable semantic channel identity.
@@ -145,18 +146,27 @@ mapping = matlabx.ui.control.ControlTable(mappingHost, ...
     Columns=mappingColumns,Data=mappings{1});
 mapping.CellEditedFcn = @mappingEdited;
 
-footer = uigridlayout(layout,[1 4], ...
-    'ColumnWidth',{'1x','fit','fit','fit'},'RowHeight',{'1x'}, ...
+footer = uigridlayout(layout,[2 4], ...
+    'ColumnWidth',{'fit','1x',70,70},'RowHeight',{24,24}, ...
     'Padding',0,'RowSpacing',5,'ColumnSpacing',5);
 footer.Layout.Row = 4;
-applyMatching = uibutton(footer, ...
-    'Text','Apply mapping to matching channels', ...
-    'ButtonPushedFcn',@applyMatchingMappings);
+autoApply = uicheckbox(footer,'Text','Automatically apply matching mappings', ...
+    'Value',true,'Enable',numel(mappings)>1,'FontColor',[.9 .9 .9], ...
+    'ValueChangedFcn',@(src,~) setManualMappingEnabled(src.Value));
+autoApply.Layout.Row = 1;
+autoApply.Layout.Column = [1 4];
+applyMatching = uibutton(footer,'Text','Apply mappings to matching channels', ...
+    'Enable','off','ButtonPushedFcn',@applyMatchingMappings);
+applyMatching.Layout.Row = 2;
+applyMatching.Layout.Column = 1;
 cancel = uibutton(footer,'Text','Cancel','ButtonPushedFcn',@cancelImport);
 confirm = uibutton(footer,'Text','Import','ButtonPushedFcn',@confirmImport);
-applyMatching.Layout.Column = 2;
+
+cancel.Layout.Row = 2;
 cancel.Layout.Column = 3;
+confirm.Layout.Row = 2;
 confirm.Layout.Column = 4;
+oops.app.styleDialogButtons(footer,confirm);
 
 resizeUpdatePending = false;
 dialog.SizeChangedFcn = @(src,~) resizeDialogContent(src);
@@ -218,34 +228,36 @@ uiwait(dialog);
         mappings{index} = rows;
         if ~isempty(event)
             mapping.replaceRow(1,rows);
+            if autoApply.Value, propagateMapping(index); end
         end
         preview.ComponentColors = {char(string(rows.Color(1)))};
     end
 
+    function setManualMappingEnabled(automatic)
+        applyMatching.Enable = ~automatic && numel(mappings)>1;
+    end
+
     function applyMatchingMappings(~,~)
-    %APPLYMATCHINGMAPPINGS Copy the current mapping by source metadata name.
-
         mappingEdited([],[]);
-        currentIndex = double(inputList.Value);
-        current = mappings{currentIndex};
-        matches = 0;
-
-        for mappingIndex = 1:numel(mappings)
-            if mappingIndex == currentIndex || ~strcmpi( ...
-                    strtrim(mappings{mappingIndex}.SourceChannel(1)), ...
-                    strtrim(current.SourceChannel(1)))
-                continue;
-            end
-
-            mappings{mappingIndex}.ProjectChannel(1) = current.ProjectChannel(1);
-            mappings{mappingIndex}.Name(1) = current.Name(1);
-            mappings{mappingIndex}.Color(1) = current.Color(1);
-            matches = matches+1;
-        end
-
-        uialert(dialog,sprintf( ...
-            'Updated %d matching primary input(s).',matches), ...
+        count = propagateMapping(double(inputList.Value));
+        uialert(dialog,sprintf('Applied %d matching channel mapping(s).',count), ...
             'Channel mappings','Icon','info');
+    end
+
+    function count = propagateMapping(currentIndex)
+    %PROPAGATEMAPPING Copy the edited mapping to matching source channels.
+
+        count = 0;
+        current = mappings{currentIndex};
+        for index = 1:numel(mappings)
+            if index ~= currentIndex && strcmpi( ...
+                    strtrim(mappings{index}.SourceChannel(1)), ...
+                    strtrim(current.SourceChannel(1)))
+                fields = {'ProjectChannel','Name','Color'};
+                mappings{index}(1,fields) = current(1,fields);
+                count = count+1;
+            end
+        end
     end
 
     function confirmImport(~,~)

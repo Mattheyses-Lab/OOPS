@@ -75,7 +75,7 @@ classdef GUI < handle
         Closing (1,1) logical = false
         ViewerKeys (1,2) string = ["",""]
         PanelContentNames (1,2) string = ["",""]
-        DefaultPlotAxesSettings struct = struct()
+        CommittingPlotAxesSettings (1,1) logical = false
         ObjectViewerKey (1,1) string = ""
         LabelHotkeys (1,:) string = string.empty(1,0)
         ViewerListeners event.listener = event.listener.empty()
@@ -1003,9 +1003,11 @@ classdef GUI < handle
         function buildScatterPlotControls(obj)
         %BUILDSCATTERPLOTCONTROLS Bind scatter variables and appearance settings.
 
+            [dataPane,pointsPane,shapePane] = obj.buildPlotSettingsTabs( ...
+                "Scatterplot",["Data","Points","Hulls"]);
             variables = oops.model.ObjectMeasurements.plottableNames(obj.Project);
-            obj.addSetting("Scatterplot","X variable","ScatterPlot","XVariable",variables);
-            obj.addSetting("Scatterplot","Y variable","ScatterPlot","YVariable",variables);
+            obj.addSetting(dataPane,"X variable","ScatterPlot","XVariable",variables);
+            obj.addSetting(dataPane,"Y variable","ScatterPlot","YVariable",variables);
 
             % Show readable labels while retaining model property names as values.
             labels = oops.model.ObjectMeasurements.labels(variables,obj.Project);
@@ -1013,98 +1015,137 @@ classdef GUI < handle
             obj.SettingsUI.ScatterPlot.YVariable.Items = cellstr(labels);
 
             % Data selection and grouping.
-            obj.addSetting("Scatterplot","Group points by","ScatterPlot","GroupingType",["Group","Label"]);
-            obj.addSetting("Scatterplot","Color points by","ScatterPlot","ColorMode",["Group","Label","Magnitude"]);
-            obj.addSetting("Scatterplot","Groups included", ...
+            obj.addSetting(dataPane,"Group points by","ScatterPlot","GroupingType",["Group","Label"]);
+            obj.addSetting(dataPane,"Color points by","ScatterPlot","ColorMode",["Group","Label","Magnitude"]);
+            obj.addSetting(dataPane,"Groups included", ...
                 "ScatterPlot","GroupsIncluded",["All","Current","Selected"]);
-            obj.addSetting("Scatterplot","Labels included", ...
+            obj.addSetting(dataPane,"Labels included", ...
                 "ScatterPlot","LabelsIncluded",["All","Current","Selected"]);
 
             % Point-marker visibility and appearance.
-            obj.addSetting("Scatterplot","Marker mode","ScatterPlot","MarkerMode",["single","multi","auto"]);
-            obj.addSetting("Scatterplot","Marker size","ScatterPlot","MarkerSize");
-            obj.addSetting("Scatterplot","Marker line width","ScatterPlot","MarkerLineWidth");
-            obj.addModeColorSetting("Scatterplot","Marker face color","ScatterPlot", ...
+            obj.addSetting(pointsPane,"Marker mode","ScatterPlot","MarkerMode",["single","multi","auto"]);
+            obj.addSetting(pointsPane,"Marker size","ScatterPlot","MarkerSize");
+            obj.addSetting(pointsPane,"Marker line width","ScatterPlot","MarkerLineWidth");
+            obj.addModeColorSetting(pointsPane,"Marker face color","ScatterPlot", ...
                 "MarkerFaceColorMode","MarkerFaceColor",["Auto","Custom"],"Custom");
-            obj.addSetting("Scatterplot","Marker face alpha","ScatterPlot","MarkerFaceAlpha");
-            obj.addModeColorSetting("Scatterplot","Marker edge color","ScatterPlot", ...
+            obj.addSetting(pointsPane,"Marker face alpha","ScatterPlot","MarkerFaceAlpha");
+            obj.addModeColorSetting(pointsPane,"Marker edge color","ScatterPlot", ...
                 "MarkerEdgeColorMode","MarkerEdgeColor",["Auto","Custom"],"Custom");
-            obj.addSetting("Scatterplot","Marker edge alpha","ScatterPlot","MarkerEdgeAlpha");
-
-            % Optional group hulls and their appearance.
-            obj.addSetting("Scatterplot","Show hulls","ScatterPlot","HullVisible");
-            obj.addSetting("Scatterplot","Hull type","ScatterPlot","HullType",["concave","convex"]);
-            obj.addSetting("Scatterplot","Hull line width","ScatterPlot","HullLineWidth");
-            obj.addModeColorSetting("Scatterplot","Hull face color","ScatterPlot", ...
-                "HullFaceColorMode","HullFaceColor",["auto","Custom"],"Custom");
-            obj.addSetting("Scatterplot","Hull face alpha","ScatterPlot","HullFaceAlpha");
-            obj.addModeColorSetting("Scatterplot","Hull edge color","ScatterPlot", ...
-                "HullEdgeColorMode","HullEdgeColor",["auto","Custom"],"Custom");
-            obj.addSetting("Scatterplot","Hull edge alpha","ScatterPlot","HullEdgeAlpha");
+            obj.addSetting(pointsPane,"Marker edge alpha","ScatterPlot","MarkerEdgeAlpha");
 
             % Data-tip detail applies to every plotted point.
-            obj.addSetting("Scatterplot","Data-tip detail","ScatterPlot", ...
+            obj.addSetting(pointsPane,"Data-tip detail","ScatterPlot", ...
                 "DataTipDetail",["Compact","Verbose"]);
 
-            % General axes and legend appearance.
+            % Optional group hulls and their appearance.
+            obj.addSetting(shapePane,"Show hulls","ScatterPlot","HullVisible");
+            obj.addSetting(shapePane,"Hull type","ScatterPlot","HullType",["concave","convex"]);
+            obj.addSetting(shapePane,"Hull line width","ScatterPlot","HullLineWidth");
+            obj.addModeColorSetting(shapePane,"Hull face color","ScatterPlot", ...
+                "HullFaceColorMode","HullFaceColor",["auto","Custom"],"Custom");
+            obj.addSetting(shapePane,"Hull face alpha","ScatterPlot","HullFaceAlpha");
+            obj.addModeColorSetting(shapePane,"Hull edge color","ScatterPlot", ...
+                "HullEdgeColorMode","HullEdgeColor",["auto","Custom"],"Custom");
+            obj.addSetting(shapePane,"Hull edge alpha","ScatterPlot","HullEdgeAlpha");
+            obj.fitPlotSettingsTabs(dataPane.Parent.Parent);
         end
 
         function buildSwarmPlotControls(obj)
         %BUILDSWARMPLOTCONTROLS Bind violin grouping, variable, and appearance settings.
 
+            [dataPane,pointsPane,shapePane,errorPane] = obj.buildPlotSettingsTabs( ...
+                "Swarmplot",["Data","Points","Violins","Error bars"]);
             variables = oops.model.ObjectMeasurements.plottableNames(obj.Project);
-            obj.addSetting("Swarmplot","Y variable","SwarmPlot","YVariable",variables);
+            obj.addSetting(dataPane,"Y variable","SwarmPlot","YVariable",variables);
 
             % Show readable labels while retaining model property names as values.
             labels = oops.model.ObjectMeasurements.labels(variables,obj.Project);
             obj.SettingsUI.SwarmPlot.YVariable.Items = cellstr(labels);
 
             % Data selection and grouping.
-            obj.addSetting("Swarmplot","Group points by","SwarmPlot","GroupingType",["Group","Label","Both"]);
-            obj.addSetting("Swarmplot","Color points by","SwarmPlot","ColorMode",["Group","Label","Magnitude"]);
-            obj.addSetting("Swarmplot","Groups included", ...
+            obj.addSetting(dataPane,"Group points by","SwarmPlot","GroupingType",["Group","Label","Both"]);
+            obj.addSetting(dataPane,"Color points by","SwarmPlot","ColorMode",["Group","Label","Magnitude"]);
+            obj.addSetting(dataPane,"Groups included", ...
                 "SwarmPlot","GroupsIncluded",["All","Current","Selected"]);
-            obj.addSetting("Swarmplot","Labels included", ...
+            obj.addSetting(dataPane,"Labels included", ...
                 "SwarmPlot","LabelsIncluded",["All","Current","Selected"]);
 
             % Point visibility followed by all marker-related appearance.
-            obj.addSetting("Swarmplot","Show points","SwarmPlot","PointsVisible");
-            obj.addSetting("Swarmplot","Marker size","SwarmPlot","MarkerSize");
-            obj.addSetting("Swarmplot","Marker line width","SwarmPlot","MarkerLineWidth");
-            obj.addSetting("Swarmplot","Jitter width","SwarmPlot","XJitterWidth");
-            obj.addModeColorSetting("Swarmplot","Marker face color","SwarmPlot", ...
+            obj.addSetting(pointsPane,"Show points","SwarmPlot","PointsVisible");
+            obj.addSetting(pointsPane,"Marker size","SwarmPlot","MarkerSize");
+            obj.addSetting(pointsPane,"Marker line width","SwarmPlot","MarkerLineWidth");
+            obj.addSetting(pointsPane,"Jitter width","SwarmPlot","XJitterWidth");
+            obj.addModeColorSetting(pointsPane,"Marker face color","SwarmPlot", ...
                 "MarkerFaceColorMode","MarkerFaceColor",["Auto","Custom"],"Custom");
-            obj.addSetting("Swarmplot","Marker face alpha","SwarmPlot","MarkerFaceAlpha");
-            obj.addModeColorSetting("Swarmplot","Marker edge color","SwarmPlot", ...
+            obj.addSetting(pointsPane,"Marker face alpha","SwarmPlot","MarkerFaceAlpha");
+            obj.addModeColorSetting(pointsPane,"Marker edge color","SwarmPlot", ...
                 "MarkerEdgeColorMode","MarkerEdgeColor",["Auto","Custom"],"Custom");
-            obj.addSetting("Swarmplot","Marker edge alpha","SwarmPlot","MarkerEdgeAlpha");
-
-            % Violin visibility followed by fill and outline appearance.
-            obj.addSetting("Swarmplot","Show violins","SwarmPlot","ViolinOutlinesVisible");
-            obj.addSetting("Swarmplot","Violin line width","SwarmPlot","ViolinLineWidth");
-            obj.addModeColorSetting("Swarmplot","Violin face color","SwarmPlot", ...
-                "ViolinFaceColorMode","ViolinFaceColor",["auto","Custom"],"Custom");
-            obj.addSetting("Swarmplot","Violin face alpha","SwarmPlot","ViolinFaceAlpha");
-            obj.addModeColorSetting("Swarmplot","Violin edge color","SwarmPlot", ...
-                "ViolinEdgeColorMode","ViolinEdgeColor",["auto","Custom"],"Custom");
-            obj.addSetting("Swarmplot","Violin edge alpha","SwarmPlot","ViolinEdgeAlpha");
-
-            % Error-bar visibility followed by summary statistics and appearance.
-            obj.addSetting("Swarmplot","Show error bars","SwarmPlot","ErrorBarsVisible");
-            obj.addSetting("Swarmplot","Central statistic","SwarmPlot", ...
-                "CentralStatistic",["mean","median"]);
-            obj.addSetting("Swarmplot","Error statistic","SwarmPlot", ...
-                "ErrorStatistic",["std","sem","iqr"]);
-            obj.addSetting("Swarmplot","Central line width","SwarmPlot","CentralStatLineWidth");
-            obj.addSetting("Swarmplot","Error-bar line width","SwarmPlot","ErrorBarsLineWidth");
-            obj.addModeColorSetting("Swarmplot","Error-bar color","SwarmPlot", ...
-                "ErrorBarsColorMode","ErrorBarsColor",["auto","Custom"],"Custom");
+            obj.addSetting(pointsPane,"Marker edge alpha","SwarmPlot","MarkerEdgeAlpha");
 
             % Data-tip detail applies to each visible swarm point.
-            obj.addSetting("Swarmplot","Data-tip detail","SwarmPlot", ...
+            obj.addSetting(pointsPane,"Data-tip detail","SwarmPlot", ...
                 "DataTipDetail",["Compact","Verbose"]);
 
-            % General axes appearance.
+            % Violin visibility followed by fill and outline appearance.
+            obj.addSetting(shapePane,"Show violins","SwarmPlot","ViolinOutlinesVisible");
+            obj.addSetting(shapePane,"Violin line width","SwarmPlot","ViolinLineWidth");
+            obj.addModeColorSetting(shapePane,"Violin face color","SwarmPlot", ...
+                "ViolinFaceColorMode","ViolinFaceColor",["auto","Custom"],"Custom");
+            obj.addSetting(shapePane,"Violin face alpha","SwarmPlot","ViolinFaceAlpha");
+            obj.addModeColorSetting(shapePane,"Violin edge color","SwarmPlot", ...
+                "ViolinEdgeColorMode","ViolinEdgeColor",["auto","Custom"],"Custom");
+            obj.addSetting(shapePane,"Violin edge alpha","SwarmPlot","ViolinEdgeAlpha");
+
+            % Error-bar visibility followed by summary statistics and appearance.
+            obj.addSetting(errorPane,"Show error bars","SwarmPlot","ErrorBarsVisible");
+            obj.addSetting(errorPane,"Central statistic","SwarmPlot", ...
+                "CentralStatistic",["mean","median"]);
+            obj.addSetting(errorPane,"Error statistic","SwarmPlot", ...
+                "ErrorStatistic",["std","sem","iqr"]);
+            obj.addSetting(errorPane,"Central line width","SwarmPlot","CentralStatLineWidth");
+            obj.addSetting(errorPane,"Error-bar line width","SwarmPlot","ErrorBarsLineWidth");
+            obj.addModeColorSetting(errorPane,"Error-bar color","SwarmPlot", ...
+                "ErrorBarsColorMode","ErrorBarsColor",["auto","Custom"],"Custom");
+            obj.fitPlotSettingsTabs(dataPane.Parent.Parent);
+        end
+
+        function varargout = buildPlotSettingsTabs(obj,title,tabNames)
+        %BUILDPLOTSETTINGSTABS Fill the accordion pane with scrollable tab grids.
+
+            pane = obj.SettingsAccordion.getItem(title).Pane;
+            set(pane,'ColumnWidth',{'1x'},'Padding',0, ...
+                'RowSpacing',0,'ColumnSpacing',0);
+            tabs = uitabgroup(pane);
+            tabs.Layout.Row = 1;
+            tabs.Layout.Column = 1;
+            varargout = cell(1,numel(tabNames));
+            for k = 1:numel(tabNames)
+                tab = uitab(tabs,'Title',tabNames(k),'BackgroundColor',pane.BackgroundColor);
+                varargout{k} = uigridlayout(tab,'BackgroundColor',pane.BackgroundColor, ...
+                    'Scrollable','on');
+            end
+        end
+
+        function fitPlotSettingsTabs(obj,tabs)
+        %FITPLOTSETTINGSTABS Size the accordion row from the active tab's rows.
+
+            % Use a consistent row size so the layout can be calculated even
+            % when the accordion is collapsed and its controls are hidden.
+            for tab = reshape(tabs.Children,1,[])
+                grid = tab.Children;
+                grid.RowHeight = repmat({22},1,numel(grid.RowHeight));
+            end
+            tabs.SelectionChangedFcn = @(src,~) obj.resizePlotSettingsTabs(src);
+            obj.resizePlotSettingsTabs(tabs);
+        end
+
+        function resizePlotSettingsTabs(~,tabs)
+            grid = tabs.SelectedTab.Children;
+            rows = grid.RowHeight;
+            contentHeight = sum([rows{:}]) + sum(grid.Padding([2 4])) ...
+                + max(0,numel(rows)-1)*grid.RowSpacing;
+            % Reserve space for the native tab strip and border.
+            tabs.Parent.RowHeight = {contentHeight + 32};
         end
 
         function buildPolarHistogramControls(obj)
@@ -1135,6 +1176,7 @@ classdef GUI < handle
             obj.addColorSetting(item,"Labels",domain,"LabelsColor");
             obj.addColorSetting(item,"Circle background",domain,"CircleBackgroundColor");
             obj.addColorSetting(item,"Circle edge",domain,"CircleColor");
+            obj.addSetting(item,"Circle edge width",domain,"CircleLineWidth");
             obj.addColorSetting(item,"Background",domain,"BackgroundColor");
         end
 
@@ -1167,7 +1209,11 @@ classdef GUI < handle
         function addModeColorSetting(obj,title,label,domain,modeName,colorName,choices,customValue)
         %ADDMODECOLORSETTING Place a color mode and its picker on one row.
 
-            pane = obj.SettingsAccordion.getItem(title).Pane;
+            if isa(title,'matlab.ui.container.GridLayout')
+                pane = title;
+            else
+                pane = obj.SettingsAccordion.getItem(title).Pane;
+            end
 
             if ~isfield(obj.SettingsUI,domain)
                 obj.SettingsUI.(domain) = struct();
@@ -1308,7 +1354,11 @@ classdef GUI < handle
             end
 
             % Accordion item grid that owns the controls being created or updated.
-            pane = obj.SettingsAccordion.getItem(title).Pane;
+            if isa(title,'matlab.ui.container.GridLayout')
+                pane = title;
+            else
+                pane = obj.SettingsAccordion.getItem(title).Pane;
+            end
 
             if ~isfield(obj.SettingsUI,domain)
                 obj.SettingsUI.(domain) = struct();
@@ -1736,12 +1786,18 @@ classdef GUI < handle
             lock = uibutton(buttonGrid,'state','Text','Lock', ...
                 'ValueChangedFcn',@(src,~) obj.runCallback( ...
                     @() obj.onDisplayLimitModeChanged(target,"Lock",src.Value)));
+            set([reset,auto],'BackgroundColor',[.3 .3 .3],'FontColor',[.9 .9 .9]);
+            set([keepAuto,lock],'BackgroundColor',[.3 .3 .3],'FontColor',[.9 .9 .9]);
+            % Style the native numeric fields owned by the MATLABX slider.
+            fields = findall(slider,'-isa','matlab.ui.control.NumericEditField');
+            set(fields,'BackgroundColor',[.3 .3 .3],'FontColor',[.9 .9 .9]);
 
             methodLabel = uilabel(host,'Text','Scaling method', ...
-                'FontColor',[.75 .75 .75]);
+                'FontColor',[.85 .85 .85]);
             methodLabel.Layout.Row = 3;
             methodLabel.Layout.Column = 1;
             method = uidropdown(host, ...
+                'BackgroundColor',[.3 .3 .3],'FontColor',[.9 .9 .9], ...
                 'Items',{'Light contrast','Medium contrast','Strong contrast', ...
                     'Zero to max','Data range'}, ...
                 'Value','Light contrast', ...
@@ -2357,28 +2413,16 @@ classdef GUI < handle
         function buildPlots(obj)
         %BUILDPLOTS Create stable panel hosts and transferable plot renderers.
 
-            scatterSettings = obj.Settings.ScatterPlot;
-            swarmSettings = obj.Settings.SwarmPlot;
-
             % PlotAxes remain attached to their panels for the life of the GUI.
             obj.LeftPlotAxes = matlabx.ui.axes.PlotAxes(obj.ViewerGrids{1}, ...
-                'Name',"LeftPlotAxes",'Visible','off', ...
-                'BackgroundColor',scatterSettings.BackgroundColor, ...
-                'Color',scatterSettings.BackgroundColor, ...
-                'ForegroundColor',scatterSettings.ForegroundColor, ...
-                'FontSize',12,'TitleVisible','on');
+                'Name',"LeftPlotAxes",'Visible','off');
             obj.LeftPlotAxes.Layout.Row = 1;
             obj.LeftPlotAxes.Layout.Column = 1;
 
             obj.RightPlotAxes = matlabx.ui.axes.PlotAxes(obj.ViewerGrids{2}, ...
-                'Name',"RightPlotAxes",'Visible','off', ...
-                'BackgroundColor',swarmSettings.BackgroundColor, ...
-                'Color',swarmSettings.BackgroundColor, ...
-                'ForegroundColor',swarmSettings.ForegroundColor, ...
-                'FontSize',12,'TitleVisible','on');
+                'Name',"RightPlotAxes",'Visible','off');
             obj.RightPlotAxes.Layout.Row = 1;
             obj.RightPlotAxes.Layout.Column = 1;
-            obj.DefaultPlotAxesSettings = obj.LeftPlotAxes.getAxesSettings();
 
             % Renderers own primitive graphics and may transfer between hosts.
             obj.ScatterRenderer = matlabx.ui.axes.plot.ScatterRenderer();
@@ -3184,6 +3228,18 @@ classdef GUI < handle
 
                     if obj.Settings.View.RightSource == "Objects"
                         obj.refreshObjectViewers(false);
+                    end
+                case {"ScatterPlotAxes","SwarmPlotAxes","PolarHistogramAxes"}
+                    if ~obj.CommittingPlotAxesSettings
+                        hosts = {obj.LeftPlotAxes,obj.RightPlotAxes};
+                        for k = 1:numel(hosts)
+                            if obj.plotAxesDomain(obj.PanelContentNames(k)) == e.Domain
+                                obj.applyPlotAxesSettings(hosts{k},e.Domain);
+                                if e.Domain == "SwarmPlotAxes" && e.Name == "AxesColor"
+                                    obj.refreshSwarmAfterAxesColorChange(e.OldValue);
+                                end
+                            end
+                        end
                     end
                 case {"ScatterPlot","SwarmPlot","PolarHistogram","Palettes"}
                     obj.refreshPlots();
@@ -4100,11 +4156,19 @@ classdef GUI < handle
 
         function mountPlot(obj,host,renderer,source)
             host.mount(renderer);
-            snapshots = obj.Settings.PlotAxesSettings;
-            settings = obj.DefaultPlotAxesSettings;
-            if isfield(snapshots,source)
-                settings = snapshots.(source);
-            end
+            obj.applyPlotAxesSettings(host,obj.plotAxesDomain(source));
+        end
+
+        function applyPlotAxesSettings(obj,host,domain)
+            settings = obj.Settings.(domain).toStruct();
+            settings.AxesView = struct('XLim',settings.XLimits,'YLim',settings.YLimits, ...
+                'XTickInterval',settings.XTickInterval,'YTickInterval',settings.YTickInterval, ...
+                'LegendVisible',settings.LegendVisible);
+            settings.BackgroundColorOverride = settings.BackgroundColor;
+            settings.AxesColorOverride = settings.AxesColor;
+            settings.ForegroundColorOverride = settings.ForegroundColor;
+            settings = rmfield(settings,{'XLimits','YLimits','XTickInterval','YTickInterval', ...
+                'LegendVisible','BackgroundColor','AxesColor','ForegroundColor'});
             host.applyAxesSettings(settings);
         end
 
@@ -4114,9 +4178,43 @@ classdef GUI < handle
             else
                 source = obj.PanelContentNames(2);
             end
-            snapshots = obj.Settings.PlotAxesSettings;
-            snapshots.(source) = settings;
-            obj.Settings.PlotAxesSettings = snapshots;
+            domain = obj.plotAxesDomain(source);
+            view = settings.AxesView;
+            settings.XLimits = view.XLim;
+            settings.YLimits = view.YLim;
+            settings.XTickInterval = view.XTickInterval;
+            settings.YTickInterval = view.YTickInterval;
+            settings.LegendVisible = view.LegendVisible;
+            settings.BackgroundColor = settings.BackgroundColorOverride;
+            settings.AxesColor = settings.AxesColorOverride;
+            settings.ForegroundColor = settings.ForegroundColorOverride;
+            if source == "Swarmplot"
+                previousAxesColor = obj.Settings.SwarmPlotAxes.AxesColor;
+            end
+            obj.CommittingPlotAxesSettings = true;
+            cleanup = onCleanup(@() obj.endPlotAxesCommit());
+            obj.Settings.(domain).fromStruct(settings);
+            clear cleanup
+            if source == "Swarmplot"
+                obj.refreshSwarmAfterAxesColorChange(previousAxesColor);
+            end
+        end
+
+        function endPlotAxesCommit(obj)
+            obj.CommittingPlotAxesSettings = false;
+        end
+
+        function domain = plotAxesDomain(~,source)
+            switch source
+                case "Scatterplot"
+                    domain = "ScatterPlotAxes";
+                case "Swarmplot"
+                    domain = "SwarmPlotAxes";
+                case "PolarHistogram"
+                    domain = "PolarHistogramAxes";
+                otherwise
+                    domain = "";
+            end
         end
 
         function setLargeViewerViewportLink(obj,enabled)
@@ -4509,6 +4607,7 @@ classdef GUI < handle
                 GridlinesLineWidth=settings.GridlinesLineWidth, ...
                 CircleBackgroundColor=settings.CircleBackgroundColor, ...
                 CircleColor=settings.CircleColor, ...
+                CircleLineWidth=settings.CircleLineWidth, ...
                 BackgroundColor=settings.BackgroundColor);
 
             obj.PolarHistogramRenderer.update(data,style);
@@ -4570,11 +4669,8 @@ classdef GUI < handle
             style = matlabx.ui.axes.plot.ScatterStyle( ...
                 XLabel=xLabel, ...
                 YLabel=yLabel, ...
-                BackgroundColor=settings.BackgroundColor, ...
-                ForegroundColor=settings.ForegroundColor, ...
                 Colormap=colormap, ...
                 CLim=limits, ...
-                LegendVisible=settings.LegendVisible, ...
                 MarkerSize=settings.MarkerSize, ...
                 MarkerLineWidth=settings.MarkerLineWidth, ...
                 MarkerMode=settings.MarkerMode, ...
@@ -4669,8 +4765,6 @@ classdef GUI < handle
             style = matlabx.ui.axes.plot.ViolinStyle( ...
                 XLabel="Group", ...
                 YLabel=yLabel, ...
-                BackgroundColor=settings.BackgroundColor, ...
-                ForegroundColor=settings.ForegroundColor, ...
                 Colormap=colormap, ...
                 CLim=limits, ...
                 MarkerSize=settings.MarkerSize, ...
@@ -4740,8 +4834,18 @@ classdef GUI < handle
             colors = colors(indices,:);
         end
 
+        function refreshSwarmAfterAxesColorChange(obj,previousAxesColor)
+        %REFRESHSWARMAFTERAXESCOLORCHANGE Redraw only when the violin fill changes.
+            settings = obj.Settings.SwarmPlot;
+            [~,previousFace] = obj.effectiveSwarmViolinColors(settings,previousAxesColor);
+            [~,currentFace] = obj.effectiveSwarmViolinColors(settings);
+            if ~isequal(previousFace,currentFace)
+                obj.refreshSwarmPlot();
+            end
+        end
+
         function [faceMode,faceColor,edgeMode,edgeColor] = ...
-                effectiveSwarmViolinColors(~,settings)
+                effectiveSwarmViolinColors(obj,settings,axesColor)
         %EFFECTIVESWARMVIOLINCOLORS Resolve auto colors for crossed categories.
 
             faceMode = settings.ViolinFaceColorMode;
@@ -4762,7 +4866,13 @@ classdef GUI < handle
 
             if faceMode == "auto"
                 faceMode = "Custom";
-                faceColor = settings.BackgroundColor;
+                faceColor = [1 1 1];
+                if nargin < 3
+                    axesColor = obj.Settings.SwarmPlotAxes.AxesColor;
+                end
+                if isnumeric(axesColor) && ~isempty(axesColor)
+                    faceColor = reshape(axesColor,1,3);
+                end
             end
 
             if edgeMode == "auto"
@@ -6388,13 +6498,14 @@ classdef GUI < handle
 
             % Right-aligned confirmation controls for the modal assignment editor.
             buttons = uigridlayout(grid,[1 3], ...
-                'ColumnWidth',{'1x','fit','fit'},'RowHeight',{'fit'},'Padding',0,'ColumnSpacing',8);
+                'ColumnWidth',{'1x',70,70},'RowHeight',{'fit'},'Padding',0,'ColumnSpacing',5);
             buttons.Layout.Row = 2;
             cancel = uibutton(buttons,'Text','Cancel','ButtonPushedFcn',@(~,~) delete(dialog));
             cancel.Layout.Column = 2;
             assign = uibutton(buttons,'Text','Assign','ButtonPushedFcn', ...
                 @(~,~) obj.runCallback(@() obj.commitRegisteredCalibrations(dialog,tree,groupID)));
             assign.Layout.Column = 3;
+            oops.app.styleDialogButtons(buttons,assign);
         end
 
         function commitRegisteredCalibrations(obj,dialog,tree,groupID)

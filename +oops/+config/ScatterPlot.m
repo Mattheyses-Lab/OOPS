@@ -9,9 +9,6 @@ classdef ScatterPlot < handle
     properties (Access=private)
         XVariable_ (1,1) string = "SignalToBackgroundRatio"
         YVariable_ (1,1) string = "OrderMean"
-        BackgroundColor_ (1,3) double {mustBeFinite,mustBeInRange(BackgroundColor_,0,1)} = [1.0 1.0 1.0]
-        ForegroundColor_ (1,3) double {mustBeFinite,mustBeInRange(ForegroundColor_,0,1)} = [0.0 0.0 0.0]
-        LegendVisible_ (1,1) logical = false
         DataTipDetail_ (1,1) string {mustBeMember(DataTipDetail_,["Compact","Verbose"])} = "Compact"
         MarkerSize_ (1,1) double {mustBeFinite,mustBePositive} = 50.0
         MarkerLineWidth_ (1,1) double {mustBeFinite,mustBePositive} = 0.5
@@ -42,9 +39,6 @@ classdef ScatterPlot < handle
     properties (Dependent)
         XVariable
         YVariable
-        BackgroundColor
-        ForegroundColor
-        LegendVisible
         DataTipDetail
         MarkerSize
         MarkerLineWidth
@@ -103,43 +97,6 @@ classdef ScatterPlot < handle
             obj.setValue("YVariable",v);
         end
 
-        function v = get.BackgroundColor(obj)
-        %GET.BACKGROUNDCOLOR Return the stored BackgroundColor setting.
-
-            v = obj.BackgroundColor_;
-        end
-
-        function set.BackgroundColor(obj,v)
-        %SET.BACKGROUNDCOLOR Validate, store, and notify a ScatterPlot setting change.
-
-            v = reshape(v,1,[]); % JSON decodes vector fields as columns.
-            obj.setValue("BackgroundColor",v);
-        end
-
-        function v = get.ForegroundColor(obj)
-        %GET.FOREGROUNDCOLOR Return the stored ForegroundColor setting.
-
-            v = obj.ForegroundColor_;
-        end
-
-        function set.ForegroundColor(obj,v)
-        %SET.FOREGROUNDCOLOR Validate, store, and notify a ScatterPlot setting change.
-
-            v = reshape(v,1,[]); % JSON decodes vector fields as columns.
-            obj.setValue("ForegroundColor",v);
-        end
-
-        function v = get.LegendVisible(obj)
-        %GET.LEGENDVISIBLE Return the stored LegendVisible setting.
-
-            v = obj.LegendVisible_;
-        end
-
-        function set.LegendVisible(obj,v)
-        %SET.LEGENDVISIBLE Validate, store, and notify a ScatterPlot setting change.
-
-            obj.setValue("LegendVisible",v);
-        end
 
         function v = get.DataTipDetail(obj)
         %GET.DATATIPDETAIL Return the amount of object identity shown in data tips.
@@ -435,9 +392,6 @@ classdef ScatterPlot < handle
             % Plain settings snapshot containing values only, without listeners.
             S = struct('XVariable',obj.XVariable, ...
                 'YVariable',obj.YVariable, ...
-                'BackgroundColor',obj.BackgroundColor, ...
-                'ForegroundColor',obj.ForegroundColor, ...
-                'LegendVisible',obj.LegendVisible, ...
                 'DataTipDetail',obj.DataTipDetail, ...
                 'MarkerSize',obj.MarkerSize, ...
                 'MarkerLineWidth',obj.MarkerLineWidth, ...

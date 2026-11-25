@@ -118,7 +118,8 @@ screen = get(groot,'ScreenSize');
 mainPadding = 5;
 mainRowSpacing = 5;
 mainColumnSpacing = 5;
-fixedRowHeight = 110+190+24;
+footerHeight = 53;
+fixedRowHeight = 110+190+footerHeight;
 initialChrome = 2*matlabx.UICal.uipanelTopChromeHeightPx(12);
 fixedWidth = 2*mainPadding+mainColumnSpacing;
 fixedHeight = 2*mainPadding+3*mainRowSpacing+fixedRowHeight;
@@ -140,7 +141,7 @@ dialog = uifigure( ...
 oops.app.centerDialog(dialog);
 
 layout = uigridlayout(dialog,[4 2], ...
-    'RowHeight',{110,'1x',190,24},'ColumnWidth',{'1x','1x'}, ...
+    'RowHeight',{110,'1x',190,footerHeight},'ColumnWidth',{'1x','1x'}, ...
     'Padding',mainPadding, ...
     'RowSpacing',mainRowSpacing, ...
     'ColumnSpacing',mainColumnSpacing);
@@ -246,19 +247,28 @@ mapping = matlabx.ui.control.ControlTable(mappingHost, ...
 mapping.CellEditedFcn = @mappingEdited;
 mapping.SelectionChangedFcn = @componentSelected;
 
-buttons = uigridlayout(layout,[1 4], ...
-    'ColumnWidth',{'1x','fit','fit','fit'},'RowHeight',{'1x'}, ...
+buttons = uigridlayout(layout,[2 4], ...
+    'ColumnWidth',{'fit','1x',70,70},'RowHeight',{24,24}, ...
     'Padding',0,'RowSpacing',5,'ColumnSpacing',5);
 buttons.Layout.Row = 4;
 buttons.Layout.Column = [1 2];
-applyMatching = uibutton(buttons, ...
-    'Text','Apply mappings to matching channels', ...
-    'ButtonPushedFcn',@applyMatchingMappings);
-applyMatching.Layout.Column = 2;
+autoApply = uicheckbox(buttons,'Text','Automatically apply matching mappings', ...
+    'Value',true,'Enable',numel(mappings)>1,'FontColor',[.9 .9 .9], ...
+    'ValueChangedFcn',@(src,~) setManualMappingEnabled(src.Value));
+autoApply.Layout.Row = 1;
+autoApply.Layout.Column = [1 4];
+applyMatching = uibutton(buttons,'Text','Apply mappings to matching channels', ...
+    'Enable','off','ButtonPushedFcn',@applyMatchingMappings);
+applyMatching.Layout.Row = 2;
+applyMatching.Layout.Column = 1;
+
 cancel = uibutton(buttons,'Text','Cancel','ButtonPushedFcn',@cancelImport);
+cancel.Layout.Row = 2;
 cancel.Layout.Column = 3;
 confirm = uibutton(buttons,'Text','Import','ButtonPushedFcn',@confirmImport);
+confirm.Layout.Row = 2;
 confirm.Layout.Column = 4;
+oops.app.styleDialogButtons(buttons,confirm);
 
 % Resize state prevents nested updates while shared viewer geometry is applied.
 resizeUpdatePending = false;
@@ -360,6 +370,10 @@ uiwait(dialog);
         fileIndex = fileForImage(imageIndex);
         mappings{fileIndex} = mapping.Data;
 
+        if ~isempty(event) && autoApply.Value
+            propagateMapping(fileIndex,event.Row);
+        end
+
         % A color edit updates the matching component without replacing data.
         if ~isempty(event) && event.Name == "Color"
             row = event.Row;
@@ -438,54 +452,39 @@ uiwait(dialog);
         resizeUpdatePending = false;
     end
 
+    function setManualMappingEnabled(automatic)
+        applyMatching.Enable = ~automatic && numel(mappings)>1;
+    end
+
     function applyMatchingMappings(~,~)
-    %APPLYMATCHINGMAPPINGS Copy current choices by exact metadata channel name.
-
         mappingEdited([],[]);
-        imageIndex = currentImageIndex();
-        currentFileIndex = fileForImage(imageIndex);
-        currentRows = mappings{currentFileIndex};
-        updatedRows = 0;
-        updatedFiles = 0;
-
-        % Each other source keeps its own row order; only normalized metadata
-        % names establish correspondence with the currently displayed source.
-        for fileIndex = 1:numel(mappings)
-
-            if fileIndex == currentFileIndex
-                continue;
-            end
-
-            rows = mappings{fileIndex};
-            fileWasUpdated = false;
-
-            for currentRow = 1:size(currentRows,1)
-                sourceName = strtrim(currentRows.SourceChannel(currentRow));
-                candidateNames = strtrim(rows.SourceChannel);
-                matchingRows = find(strcmpi(candidateNames,sourceName));
-
-                for matchingRow = reshape(matchingRows,1,[])
-                    rows.Import(matchingRow) = currentRows.Import(currentRow);
-                    rows.ProjectChannel(matchingRow) = currentRows.ProjectChannel(currentRow);
-                    rows.Color(matchingRow) = currentRows.Color(currentRow);
-                    updatedRows = updatedRows+1;
-                    fileWasUpdated = true;
-                end
-            end
-
-            mappings{fileIndex} = rows;
-            updatedFiles = updatedFiles+double(fileWasUpdated);
+        fileIndex = fileForImage(currentImageIndex());
+        count = 0;
+        for row = 1:height(mappings{fileIndex})
+            count = count + propagateMapping(fileIndex,row);
         end
+        uialert(dialog,sprintf('Applied %d matching channel mapping(s).',count), ...
+            'Channel mappings','Icon','info');
+    end
 
-        if updatedRows == 0
-            message = 'No matching source-channel names were found in other files.';
-        else
-            message = sprintf( ...
-                'Updated %d matching channel(s) across %d other file(s).', ...
-                updatedRows,updatedFiles);
+    function count = propagateMapping(currentFileIndex,currentRow)
+    %PROPAGATEMAPPING Copy the edited row to uniquely matching source channels.
+
+        count = 0;
+        current = mappings{currentFileIndex};
+        names = lower(strtrim(current.SourceChannel));
+        sourceName = names(currentRow);
+        if nnz(names == sourceName) ~= 1, return; end
+
+        fields = {'Import','ProjectChannel','Color'};
+        for index = 1:numel(mappings)
+            if index == currentFileIndex, continue; end
+            match = find(strcmpi(strtrim(mappings{index}.SourceChannel),sourceName));
+            if isscalar(match)
+                mappings{index}(match,fields) = current(currentRow,fields);
+                count = count+1;
+            end
         end
-
-        uialert(dialog,message,'Channel mappings','Icon','info');
     end
 
     function componentSelected(~,event)

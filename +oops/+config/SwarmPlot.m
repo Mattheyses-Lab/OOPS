@@ -14,8 +14,6 @@ classdef SwarmPlot < handle
         % Project labels contributing objects to the violin plot.
         LabelsIncluded_ (1,1) string {mustBeMember(LabelsIncluded_,["All","Current","Selected"])} = "All"
         YVariable_ (1,1) string = "OrderMean"
-        BackgroundColor_ (1,3) double {mustBeFinite,mustBeInRange(BackgroundColor_,0,1)} = [1.0 1.0 1.0]
-        ForegroundColor_ (1,3) double {mustBeFinite,mustBeInRange(ForegroundColor_,0,1)} = [0.0 0.0 0.0]
         DataTipDetail_ (1,1) string {mustBeMember(DataTipDetail_,["Compact","Verbose"])} = "Compact"
         MarkerFaceAlpha_ (1,1) double {mustBeFinite,mustBeInRange(MarkerFaceAlpha_,0,1)} = 1.0
         MarkerSize_ (1,1) double {mustBeFinite,mustBePositive} = 50.0
@@ -52,8 +50,6 @@ classdef SwarmPlot < handle
         % Public label-inclusion policy persisted with violin settings.
         LabelsIncluded
         YVariable
-        BackgroundColor
-        ForegroundColor
         DataTipDetail
         MarkerFaceAlpha
         MarkerSize
@@ -149,31 +145,6 @@ classdef SwarmPlot < handle
             obj.setValue("YVariable",v);
         end
 
-        function v = get.BackgroundColor(obj)
-        %GET.BACKGROUNDCOLOR Return the stored BackgroundColor setting.
-
-            v = obj.BackgroundColor_;
-        end
-
-        function set.BackgroundColor(obj,v)
-        %SET.BACKGROUNDCOLOR Validate, store, and notify a SwarmPlot setting change.
-
-            v = reshape(v,1,[]); % JSON decodes vector fields as columns.
-            obj.setValue("BackgroundColor",v);
-        end
-
-        function v = get.ForegroundColor(obj)
-        %GET.FOREGROUNDCOLOR Return the stored ForegroundColor setting.
-
-            v = obj.ForegroundColor_;
-        end
-
-        function set.ForegroundColor(obj,v)
-        %SET.FOREGROUNDCOLOR Validate, store, and notify a SwarmPlot setting change.
-
-            v = reshape(v,1,[]); % JSON decodes vector fields as columns.
-            obj.setValue("ForegroundColor",v);
-        end
 
         function v = get.DataTipDetail(obj)
         %GET.DATATIPDETAIL Return the amount of object identity shown in data tips.
@@ -509,8 +480,6 @@ classdef SwarmPlot < handle
                 'GroupsIncluded',obj.GroupsIncluded, ...
                 'LabelsIncluded',obj.LabelsIncluded, ...
                 'YVariable',obj.YVariable, ...
-                'BackgroundColor',obj.BackgroundColor, ...
-                'ForegroundColor',obj.ForegroundColor, ...
                 'DataTipDetail',obj.DataTipDetail, ...
                 'MarkerFaceAlpha',obj.MarkerFaceAlpha, ...
                 'MarkerSize',obj.MarkerSize, ...
