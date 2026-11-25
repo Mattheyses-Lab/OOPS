@@ -19,6 +19,13 @@ classdef PolarHistogram < handle
     end
 
     methods
+        function cleanup = beginExportStyleScale(obj,scale)
+        %BEGINEXPORTSTYLESCALE Temporarily scale the owned strokes and labels.
+            handles = [{obj.Circle,obj.RadialGrid,obj.AngularGrid,obj.Wedges}, ...
+                num2cell(obj.Labels(:).')];
+            cleanup = matlabx.ui.axes.internal.scaleExportGraphics(handles,scale);
+        end
+
         function obj = PolarHistogram(parent)
         %POLARHISTOGRAM Create the reusable primitive set on a Cartesian axes.
             if nargin > 0, obj.Parent = parent; end

@@ -36,7 +36,7 @@ For more detailed information about our imaging setup and calculations, also see
 
 ## Installation and usage
 
-This software has only been fully tested in MATLAB version `R2024a`. It is not guaranteed to work with any previous versions.
+The legacy OOPS interface was fully tested in MATLAB `R2024a`. The rewritten `+oops` GUI requires `R2026b`.
 
 OOPS makes use of several libraries sourced from the [MATLAB File Exchange](https://www.mathworks.com/matlabcentral/fileexchange/) or elsewhere, each of which are subject to their own licenses. These libraries are included with the source in the `lib` directory, so you do not have to download them yourself. However, if you intend to use this software, read the documentation for each library to ensure that your desired use is permitted. The versions included with OOPS may or may not be the latest versions. If you update these libraries yourself, the software is not guaranteed to work. Links to each library and their licenses can be found in the [Sources](#sources) section.
 
@@ -453,7 +453,7 @@ and measurement stages without per-object messages.
 matlabx is a squashed Git subtree under `external/matlabx`, initially pinned
 to `2804e5c0714047c1bb9166bc2b6407a3ef0d3895`, the same revision vendored by
 DesmoSTORM at the start of this rewrite. It is now updated to remote `main` at
-`0d570fa41fe1f84cba760206d55362ca9807508a`. Preserve its licenses and notices.
+`3fd02c2b3f13c774da5daef62e865494ae78a4a2`. Preserve its licenses and notices.
 Update the dependency through the subtree workflow rather than editing vendored
 files directly:
 

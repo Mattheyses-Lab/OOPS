@@ -15,6 +15,19 @@ classdef PolarHistogramRenderer < matlabx.ui.axes.PlotContent
     end
 
     methods
+        function capabilities = axesCapabilities(~)
+        %AXESCAPABILITIES Keep Cartesian view controls off the polar canvas.
+            capabilities = "Typography";
+        end
+
+        function cleanup = beginExportStyleScale(obj,scale)
+        %BEGINEXPORTSTYLESCALE Scale the polar primitives for opt-in export scaling.
+            cleanup = [];
+            if ~isempty(obj.Plot) && isvalid(obj.Plot)
+                cleanup = obj.Plot.beginExportStyleScale(scale);
+            end
+        end
+
         function update(obj,data,style)
         %UPDATE Store normalized data and style, then perform one refresh.
             obj.Data = data;
