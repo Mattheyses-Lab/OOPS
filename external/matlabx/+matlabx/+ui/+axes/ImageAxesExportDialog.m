@@ -1,7 +1,7 @@
 classdef ImageAxesExportDialog
 %IMAGEAXESEXPORTDIALOG Collect options for exporting an ImageAxes view.
 %   OPTIONS = matlabx.ui.axes.ImageAxesExportDialog.prompt() opens a
-%   modal accordion dialog. OPTIONS is empty when the dialog is cancelled.
+%   modal export dialog. OPTIONS is empty when the dialog is cancelled.
 
 % matlabx - MATLAB utilities for app building, image display, and analysis.
 % Copyright (C) 2026 William Dean
@@ -38,15 +38,12 @@ classdef ImageAxesExportDialog
                 RowSpacing=10,ColumnSpacing=0,BackgroundColor=background, ...
                 RowHeight={'1x','fit'},ColumnWidth={'1x'});
 
-            accordionHost = uigridlayout(root,[1 1],Padding=0, ...
-                RowSpacing=0,ColumnSpacing=0,BackgroundColor=background, ...
-                RowHeight={'fit'},ColumnWidth={'1x'},Scrollable="on");
-            accordionHost.Layout.Row = 1;
-            accordion = matlabx.ui.container.Accordion(accordionHost, ...
-                ItemSpacing=5,BorderWidth=0,BorderColor=paneColor, ...
-                Padding=0,BackgroundColor=background);
-
-            optionsPane = addSection("Options",7);
+            tabs = uitabgroup(root);
+            tab = uitab(tabs,Title="Export Options",BackgroundColor=paneColor, ...
+                ForegroundColor=fontColor);
+            optionsPane = uigridlayout(tab,[8 2],ColumnWidth={'fit','1x'}, ...
+                RowHeight=[repmat({'fit'},1,7),{'1x'}],Padding=[5 5 5 5], ...
+                ColumnSpacing=5,RowSpacing=5,BackgroundColor=paneColor,Scrollable="on");
             format = addDropDown(optionsPane,1,"Format", ...
                 {'PNG','TIFF','JPEG'},'PNG');
             units = addDropDown(optionsPane,2,"Units", ...
@@ -59,6 +56,10 @@ classdef ImageAxesExportDialog
             overlaySizing = addDropDown(optionsPane,7,"Overlay sizing", ...
                 {'Preserve physical sizes','Scale with output'}, ...
                 'Preserve physical sizes');
+
+            % Units in which the existing numeric dimension fields are expressed.
+            currentUnits = string(units.Value);
+            units.ValueChangedFcn = @(~,~) unitsChanged();
 
             buttons = uigridlayout(root,[1 3],Padding=0,RowSpacing=0, ...
                 ColumnSpacing=5,ColumnWidth={'1x',80,80},RowHeight={'fit'}, ...
@@ -77,22 +78,6 @@ classdef ImageAxesExportDialog
             fig.Visible = "on";
             uiwait(fig);
             if isgraphics(fig), delete(fig); end
-
-            function pane = addSection(title,rowCount)
-            %ADDSECTION Add and expand one consistently styled accordion item.
-                accordion.addItem(Title=title,BorderColor=[.49 .49 .49], ...
-                    TitleBackgroundColor=background, ...
-                    HoverTitleBackgroundColor=controlColor, ...
-                    PaneBackgroundColor=paneColor,FontColor=fontColor, ...
-                    BorderWidth=1,ExpandedBorderWidth=1,TitlePadding=1);
-                item = accordion.getItem(title);
-                item.expand();
-                pane = item.Pane;
-                set(pane,ColumnWidth={'fit','1x'}, ...
-                    RowHeight=repmat({'fit'},1,rowCount), ...
-                    Padding=[5 5 5 5],ColumnSpacing=5,RowSpacing=5, ...
-                    BackgroundColor=paneColor);
-            end
 
             function label = addLabel(pane,row,text)
             %ADDLABEL Add a standard left-column settings label.
@@ -126,6 +111,26 @@ classdef ImageAxesExportDialog
                     FontColor=controlFontColor);
                 control.Layout.Row = row;
                 control.Layout.Column = 2;
+            end
+
+            function unitsChanged()
+            %UNITSCHANGED Convert entered dimensions to the newly selected units.
+                nextUnits = string(units.Value);
+                % Resolution used only when converting to or from pixels.
+                dpi = resolution.Value;
+                if any([currentUnits,nextUnits] == "pixels") && (~isfinite(dpi) || dpi <= 0)
+                    units.Value = char(currentUnits);
+                    uialert(fig,"Enter a positive resolution before converting pixel dimensions.", ...
+                        "Invalid Resolution");
+                    return;
+                end
+                % Multiplier that preserves physical dimensions in the new units.
+                factor = matlabx.ui.axes.internal.exportUnitsPerInch(nextUnits,dpi) / ...
+                    matlabx.ui.axes.internal.exportUnitsPerInch(currentUnits,dpi);
+                width.Value = width.Value * factor;
+                height.Value = height.Value * factor;
+                % Units in which the existing numeric dimension fields are expressed.
+                currentUnits = nextUnits;
             end
 
             function acceptDialog()
