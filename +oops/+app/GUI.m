@@ -75,6 +75,7 @@ classdef GUI < handle
         Closing (1,1) logical = false
         ViewerKeys (1,2) string = ["",""]
         PanelContentNames (1,2) string = ["",""]
+        DefaultPlotAxesSettings struct = struct()
         ObjectViewerKey (1,1) string = ""
         LabelHotkeys (1,:) string = string.empty(1,0)
         ViewerListeners event.listener = event.listener.empty()
@@ -575,6 +576,7 @@ classdef GUI < handle
             obj.refreshLabels();
             obj.ViewerKeys(:) = "";
             obj.ObjectViewerKey = "";
+            obj.PanelContentNames(:) = "";
             obj.refreshViewers(true);
             obj.updateProjectUIState();
         end
@@ -1045,9 +1047,6 @@ classdef GUI < handle
                 "DataTipDetail",["Compact","Verbose"]);
 
             % General axes and legend appearance.
-            obj.addSetting("Scatterplot","Show legend","ScatterPlot","LegendVisible");
-            obj.addColorSetting("Scatterplot","Background","ScatterPlot","BackgroundColor");
-            obj.addColorSetting("Scatterplot","Foreground","ScatterPlot","ForegroundColor");
         end
 
         function buildSwarmPlotControls(obj)
@@ -1106,8 +1105,6 @@ classdef GUI < handle
                 "DataTipDetail",["Compact","Verbose"]);
 
             % General axes appearance.
-            obj.addColorSetting("Swarmplot","Background","SwarmPlot","BackgroundColor");
-            obj.addColorSetting("Swarmplot","Foreground","SwarmPlot","ForegroundColor");
         end
 
         function buildPolarHistogramControls(obj)
@@ -2381,6 +2378,7 @@ classdef GUI < handle
                 'FontSize',12,'TitleVisible','on');
             obj.RightPlotAxes.Layout.Row = 1;
             obj.RightPlotAxes.Layout.Column = 1;
+            obj.DefaultPlotAxesSettings = obj.LeftPlotAxes.getAxesSettings();
 
             % Renderers own primitive graphics and may transfer between hosts.
             obj.ScatterRenderer = matlabx.ui.axes.plot.ScatterRenderer();
@@ -2528,6 +2526,11 @@ classdef GUI < handle
 
         function bindEvents(obj)
         %BINDEVENTS Keep all settings and model subscriptions in the controller.
+
+            for host = [obj.LeftPlotAxes,obj.RightPlotAxes]
+                obj.Listeners(end+1) = addlistener(host,'AxesPropertiesCommitted', ...
+                    @(src,e) obj.runCallback(@() obj.savePlotAxesSettings(src,e.Settings)));
+            end
 
             % Subscribe once to project collection events used to reconcile navigation.
             for name = ["GroupAdded","GroupRemoved","ImagesRemoved","ObjectsChanged"]
@@ -4063,17 +4066,17 @@ classdef GUI < handle
                     case "Scatterplot"
                         viewers{k}.Visible = 'off';
                         plotAxes{k}.Visible = 'on';
-                        plotAxes{k}.mount(obj.ScatterRenderer);
+                        obj.mountPlot(plotAxes{k},obj.ScatterRenderer,names(k));
 
                     case "Swarmplot"
                         viewers{k}.Visible = 'off';
                         plotAxes{k}.Visible = 'on';
-                        plotAxes{k}.mount(obj.SwarmRenderer);
+                        obj.mountPlot(plotAxes{k},obj.SwarmRenderer,names(k));
 
                     case "PolarHistogram"
                         viewers{k}.Visible = 'off';
                         plotAxes{k}.Visible = 'on';
-                        plotAxes{k}.mount(obj.PolarHistogramRenderer);
+                        obj.mountPlot(plotAxes{k},obj.PolarHistogramRenderer,names(k));
 
                     case "Empty"
                         viewers{k}.Visible = 'off';
@@ -4093,6 +4096,27 @@ classdef GUI < handle
             end
 
             obj.PanelContentNames = names;
+        end
+
+        function mountPlot(obj,host,renderer,source)
+            host.mount(renderer);
+            snapshots = obj.Settings.PlotAxesSettings;
+            settings = obj.DefaultPlotAxesSettings;
+            if isfield(snapshots,source)
+                settings = snapshots.(source);
+            end
+            host.applyAxesSettings(settings);
+        end
+
+        function savePlotAxesSettings(obj,host,settings)
+            if host == obj.LeftPlotAxes
+                source = obj.PanelContentNames(1);
+            else
+                source = obj.PanelContentNames(2);
+            end
+            snapshots = obj.Settings.PlotAxesSettings;
+            snapshots.(source) = settings;
+            obj.Settings.PlotAxesSettings = snapshots;
         end
 
         function setLargeViewerViewportLink(obj,enabled)
@@ -7872,6 +7896,10 @@ classdef GUI < handle
             % Cleanup guard releasing the temporary refresh/processing state.
             cleaner = onCleanup(@() delete(loaded));
             obj.Settings.fromStruct(loaded.toStruct());
+            if ~isempty(obj.Project)
+                obj.PanelContentNames(:) = "";
+                obj.refreshViewers(false);
+            end
         end
 
         function runCallback(obj,callback)

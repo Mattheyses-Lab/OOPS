@@ -842,11 +842,10 @@ faceMode.Value = 'Custom';
 faceMode.ValueChangedFcn(faceMode,[]);
 t.verifyEqual(string(faceColor.Enable),"on");
 
-% Data-tip detail is the last content setting before general axes options.
-t.verifyLessThan(ui.SettingsUI.ScatterPlot.DataTipDetail.Layout.Row, ...
-    ui.SettingsUI.ScatterPlot.BackgroundColor.Layout.Row);
-t.verifyLessThan(ui.SettingsUI.SwarmPlot.DataTipDetail.Layout.Row, ...
-    ui.SettingsUI.SwarmPlot.BackgroundColor.Layout.Row);
+% Axes appearance is edited through the native Axes Properties dialog.
+t.verifyFalse(isfield(ui.SettingsUI.ScatterPlot,'BackgroundColor'));
+t.verifyFalse(isfield(ui.SettingsUI.SwarmPlot,'BackgroundColor'));
+t.verifyFalse(isfield(ui.SettingsUI.ScatterPlot,'LegendVisible'));
 
 markerSize = ui.SettingsUI.ScatterPlot.MarkerSize;
 markerSize.Value = 31;
