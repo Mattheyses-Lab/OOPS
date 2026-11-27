@@ -63,6 +63,9 @@ classdef GUI < handle
         CenterPane
         RightPane
         Footer
+        FooterLocation
+        FooterPath
+        FooterCounts
         LeftPaneWidth (1,1) double = 300
         RightPaneWidth (1,1) double = 0
         ObjectNavigationButtonSize (1,1) double = 28
@@ -665,6 +668,7 @@ classdef GUI < handle
             end
 
             obj.LabelHotkeys = string.empty(1,0);
+            obj.refreshFooter();
             obj.refreshSummary();
             obj.ViewerKeys(:) = "";
             obj.PanelContentNames(:) = "";
@@ -715,16 +719,21 @@ classdef GUI < handle
                     dirtyMarker = "*";
                 end
 
-                marker = "";
-
-                if obj.Project.SourcePath ~= ""
-                    marker = " — " + obj.Project.SourcePath;
+                obj.Fig.Name = char("OOPS — " + obj.Project.Name + dirtyMarker);
+                path = obj.Project.SourcePath;
+                if path ~= ""
+                    [found, attributes] = fileattrib(path);
+                    if found && isscalar(attributes)
+                        path = string(attributes.Name);
+                    end
                 end
-
-                obj.Fig.Name = char("OOPS — " + obj.Project.Name + dirtyMarker + marker);
             else
                 obj.Fig.Name = 'OOPS — No project';
+                path = "";
             end
+
+            obj.FooterPath.Text = path;
+            obj.FooterPath.Tooltip = path;
         end
 
         function proceed = confirmSaveIfDirty(obj)
@@ -979,12 +988,68 @@ classdef GUI < handle
                 'RowHeight',{0,'1x'},'Padding',0,'RowSpacing',0,'BackgroundColor',paneColor);
             obj.RightPane.Layout.Row = 1;
             obj.RightPane.Layout.Column = 3;
-            obj.Footer = uigridlayout(obj.Grid,[1 1],'ColumnWidth',{'1x'}, ...
-                'RowHeight',{obj.FooterHeight},'Padding',0,'BackgroundColor',paneColor);
+            obj.Footer = uigridlayout(obj.Grid,[1 3],'ColumnWidth',{'1x','1x','1x'}, ...
+                'RowHeight',{obj.FooterHeight},'Padding',[8 0 8 0], ...
+                'ColumnSpacing',14,'BackgroundColor',paneColor);
             obj.Footer.Layout.Row = 2;
             obj.Footer.Layout.Column = [1 3];
-            uilabel(obj.Footer,'Text',"OOPS "+oops.Info.Version, ...
-                'HorizontalAlignment','right','FontColor',[.85 .85 .85]);
+            textColor = [.68 .68 .68];
+            obj.FooterLocation = uilabel(obj.Footer,'Text','No project', ...
+                'FontSize',11,'FontColor',textColor);
+            obj.FooterPath = uilabel(obj.Footer,'Text','', ...
+                'HorizontalAlignment','center','FontSize',11,'FontColor',textColor);
+            status = uigridlayout(obj.Footer,[1 2],'ColumnWidth',{'1x','fit'}, ...
+                'RowHeight',{'1x'},'Padding',0,'ColumnSpacing',14,'BackgroundColor',paneColor);
+            status.Layout.Column = 3;
+            obj.FooterCounts = uilabel(status,'Text','', ...
+                'HorizontalAlignment','right','FontSize',11,'FontColor',textColor);
+            uilabel(status,'Text',"OOPS "+oops.Info.Version, ...
+                'FontSize',11,'FontColor',textColor);
+        end
+
+        function refreshFooter(obj)
+        %REFRESHFOOTER Describe the active location and checked objects project-wide.
+
+            project = obj.Project;
+            if isempty(project)
+                obj.FooterLocation.Text = 'No project';
+                obj.FooterLocation.Tooltip = '';
+                obj.FooterCounts.Text = '';
+                return;
+            end
+
+            group = project.ActiveGroup;
+            image = project.ActiveImage;
+            if isempty(group)
+                location = "No active group";
+            elseif isempty(image)
+                if isempty(group.Images)
+                    location = group.Name + " › No images";
+                else
+                    location = group.Name + " › No active image";
+                end
+            else
+                location = group.Name + " › " + image.Name;
+                if ~isempty(image.ActiveObject)
+                    location = location + " › " + image.ActiveObject.Name;
+                end
+            end
+
+            imageCount = 0;
+            objectCount = 0;
+            selectedCount = 0;
+            for group = reshape(project.Groups,1,[])
+                imageCount = imageCount + numel(group.Images);
+                for image = reshape(group.Images,1,[])
+                    objectCount = objectCount + numel(image.Objects);
+                    selectedCount = selectedCount + numel(image.SelectedObjectIDs);
+                end
+            end
+
+            obj.FooterLocation.Text = location;
+            obj.FooterLocation.Tooltip = location;
+            obj.FooterCounts.Text = sprintf('%d images · %d objects · %d selected', ...
+                imageCount,objectCount,selectedCount);
         end
 
         function buildAccordion(obj)
@@ -2693,14 +2758,18 @@ classdef GUI < handle
             % Project-wide object selection, labeling, and deletion commands.
             objects = uimenu(obj.Fig,'Text','Objects');
             obj.MenuUI.Objects = objects;
-            operations = ["Select objects...","Clear object selection...", ...
-                "Invert object selection...","Delete objects..."];
+            operations = ["Select all...","Deselect all...", ...
+                "Invert selection...","Delete selected..."];
             actions = ["Select","Clear","Invert","Delete"];
-            scopes = ["All","In current group","In current image"];
+            scopes = ["In Project","In Group","In Image"];
             scopeValues = ["Project","Group","Image"];
 
             for k = 1:numel(operations)
                 parent = uimenu(objects,'Text',char(operations(k)));
+
+                if actions(k) == "Delete"
+                    parent.Separator = 'on';
+                end
 
                 for j = 1:numel(scopes)
                     uimenu(parent,'Text',char(scopes(j)), ...
@@ -2710,6 +2779,9 @@ classdef GUI < handle
                             src.UserData.Action,src.UserData.Scope)));
                 end
             end
+
+            uimenu(objects,'Text','Label selected...', ...
+                'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.labelSelectedObjects()));
 
             uimenu(objects,'Text','Select by property...','Separator','on', ...
                 'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.selectByProperty()));
@@ -3064,6 +3136,7 @@ classdef GUI < handle
                 obj.ObjectsTreeDirty = true;
             end
 
+            obj.refreshFooter();
             obj.refreshSummary();
         end
 
@@ -8064,6 +8137,18 @@ classdef GUI < handle
             end
 
             if action == "Delete"
+                count = sum(cellfun(@numel,ids));
+                if count == 0
+                    return;
+                end
+
+                answer = uiconfirm(obj.Fig,sprintf('Delete %d objects?',count), ...
+                    'Delete selected objects','Options',{'Delete','Cancel'}, ...
+                    'DefaultOption','Cancel','CancelOption','Cancel','Icon','warning');
+                if ~strcmp(answer,'Delete')
+                    return;
+                end
+
                 obj.runObjectBatch( ...
                     @() obj.removeObjectsByImage(images,ids),"Objects");
             else
@@ -8101,6 +8186,38 @@ classdef GUI < handle
                 count,added));
         end
 
+        function labelSelectedObjects(obj)
+        %LABELSELECTEDOBJECTS Apply one label to checked objects across the project.
+
+            images = obj.projectImages();
+            ids = arrayfun(@(image) image.SelectedObjectIDs,images,'UniformOutput',false);
+            if ~any(~cellfun(@isempty,ids))
+                uialert(obj.Fig,'No objects are selected.','Label selected objects','Icon','info');
+                return;
+            end
+
+            labelID = obj.chooseObjectLabel();
+            if labelID ~= ""
+                obj.runObjectBatch( ...
+                    @() obj.setObjectLabelsByImage(images,ids,labelID),"Labels");
+            end
+        end
+
+        function labelID = chooseObjectLabel(obj)
+        %CHOOSEOBJECTLABEL Prompt for an existing label and return its stable ID.
+
+            labels = obj.Project.Labels.labels();
+            names = [labels.Name];
+            params = matlabx.app.ParamsDialog.prompt('Choose object label', ...
+                {'Label','Label','choice',names(1),cellstr(names)});
+            obj.focusWindow();
+
+            labelID = "";
+            if ~isempty(params)
+                labelID = labels(names == string(params.Label)).ID;
+            end
+        end
+
         function labelByProperty(obj)
         %LABELBYPROPERTY Apply an existing or new label to filtered objects.
 
@@ -8136,17 +8253,10 @@ classdef GUI < handle
 
                 labelID = created(1);
             else
-                labels = obj.Project.Labels.labels();
-                names = [labels.Name];
-                params = matlabx.app.ParamsDialog.prompt('Choose object label', ...
-                    {'Label','Label','choice',names(1),cellstr(names)});
-                obj.focusWindow();
-
-                if isempty(params)
+                labelID = obj.chooseObjectLabel();
+                if labelID == ""
                     return;
                 end
-
-                labelID = labels(names == string(params.Label)).ID;
             end
 
             obj.runObjectBatch( ...

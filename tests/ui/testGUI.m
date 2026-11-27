@@ -449,10 +449,18 @@ t.verifyTrue(all(string({mergeItems.Enable}) == "off"));
 objectsMenu = findall(ui.Fig,'Type','uimenu','Text','Objects');
 objectsMenu = objectsMenu(arrayfun(@(item) item.Parent == ui.Fig,objectsMenu));
 t.verifyNumElements(objectsMenu,1);
-top = string({objectsMenu.Children.Text});
-t.verifyTrue(all(ismember(["Select objects...","Clear object selection...", ...
-    "Invert object selection...","Delete objects...","Select by property...", ...
-    "Label by property...","Delete by property..."],top)));
+items = objectsMenu.Children;
+titles = string({items.Text});
+t.verifyEqual(sort(titles),sort( ...
+    ["Select all...","Deselect all...","Invert selection...","Delete selected...", ...
+    "Label selected...","Select by property...","Label by property...", ...
+    "Delete by property...","Tiled overview...","Intensity montage..."]));
+separated = items(ismember(titles,["Delete selected...","Select by property..."]));
+t.verifyEqual(string({separated.Separator}),["on","on"]);
+for item = reshape(items(ismember(titles, ...
+        ["Select all...","Deselect all...","Invert selection...","Delete selected..."])),1,[])
+    t.verifyEqual(sort(string({item.Children.Text})),["In Group","In Image","In Project"]);
+end
 end
 
 function testImportContinuesPastInvalidFourAngleFile(t)
