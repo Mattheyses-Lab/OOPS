@@ -17,24 +17,20 @@ classdef ObjectMidlineScanRenderer < oops.plot.ObjectProfileRenderer
         function capabilities = axesCapabilities(obj)
             capabilities = matlabx.ui.axes.PlotAxes.cartesianAxesCapabilities();
             if numel(obj.Sources) == 2
-                capabilities(ismember(capabilities,["YLim","YTickInterval"])) = [];
+                capabilities(capabilities == "YTickInterval") = [];
+            end
+        end
+
+        function colors = yAxisDefaultColors(obj)
+            colors = [];
+            if numel(obj.Sources) == 2
+                colors = [obj.Style.(obj.Sources(1)+"Color"); ...
+                    obj.Style.(obj.Sources(2)+"Color")];
             end
         end
     end
 
     methods (Access=protected)
-        function attachGraphics(obj,axes)
-            attachGraphics@oops.plot.ObjectProfileRenderer(obj,axes);
-            if isempty(axes) && ~isempty(obj.Host) && isvalid(obj.Host)
-                oldAxes = obj.Host.Axes;
-                if isvalid(oldAxes) && oldAxes.BeingDeleted == "off" && numel(oldAxes.YAxis) > 1
-                    % The host resets its axes after detaching content. Remove
-                    % the second ruler first so that reset sees a single Y axis.
-                    cla(oldAxes,'reset');
-                end
-            end
-        end
-
         function refreshGraphics(obj)
             refreshGraphics@oops.plot.ObjectProfileRenderer(obj);
             ax = obj.Host.Axes;

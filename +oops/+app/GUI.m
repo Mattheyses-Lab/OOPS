@@ -16,7 +16,7 @@ classdef GUI < handle
         ObjectsTree
         LabelsTree
         CommandRouter matlabx.ui.interaction.CommandRouter
-        SummaryDomain
+        SummaryTabs
         SummaryTable
         LeftViewer
         RightViewer
@@ -36,7 +36,7 @@ classdef GUI < handle
         OrientationFieldTools cell = {}
         ObjectBoundaryCollections cell = {}
         ScatterRenderer matlabx.ui.axes.plot.ScatterRenderer
-        SwarmRenderer matlabx.ui.axes.plot.ViolinRenderer
+        SwarmRenderer oops.plot.SwarmRenderer
         PolarHistogramRenderer oops.plot.PolarHistogramRenderer
         ViewerPanels
         LogTextArea
@@ -665,7 +665,7 @@ classdef GUI < handle
             end
 
             obj.LabelHotkeys = string.empty(1,0);
-            obj.SummaryTable.Data = table();
+            obj.refreshSummary();
             obj.ViewerKeys(:) = "";
             obj.PanelContentNames(:) = "";
             obj.ObjectViewerKey = "";
@@ -1429,36 +1429,40 @@ classdef GUI < handle
 
             % Accordion item grid that owns the controls being created or updated.
             pane = obj.SettingsAccordion.getItem("Summary").Pane;
-            set(pane,'ColumnWidth',{'1x'},'RowHeight',{'fit',320}, ...
-                'Padding',5,'RowSpacing',5);
-
-            obj.SummaryDomain = uidropdown(pane, ...
-                'Items',{'Project','Image','Group','Object'},'Value','Project', ...
-                'ValueChangedFcn',@(~,~) obj.runCallback(@() obj.refreshSummary()));
-            obj.SummaryDomain.Layout.Row = 1;
-            obj.SummaryTable = uitable(pane,'ColumnName',{},'ColumnEditable',false);
-            obj.SummaryTable.Layout.Row = 2;
+            set(pane,'ColumnWidth',{'1x'},'RowHeight',{350},'Padding',0);
+            obj.SummaryTabs = uitabgroup(pane);
+            for title = ["Project","Image","Group","Object"]
+                tab = uitab(obj.SummaryTabs,'Title',title,'BackgroundColor',pane.BackgroundColor);
+                grid = uigridlayout(tab,[1 1],'Padding',0,'RowHeight',{'1x'},'ColumnWidth',{'1x'});
+                tab.UserData = uitable(grid,'ColumnName',{},'ColumnEditable',false);
+                if title == "Project", obj.SummaryTabs.SelectedTab = tab; end
+            end
+            obj.SummaryTabs.SelectionChangedFcn = @(~,~) obj.runCallback(@() obj.refreshSummary());
+            obj.refreshSummary();
         end
 
         function refreshSummary(obj)
         %REFRESHSUMMARY Resolve the active domain and assign only changed table data.
         % This path deliberately does not refresh viewers or navigation controls.
 
-            if obj.Closing || isempty(obj.SummaryTable)
+            if obj.Closing || isempty(obj.SummaryTabs) || isempty(obj.SummaryTabs.SelectedTab)
                 return;
             end
 
-            switch string(obj.SummaryDomain.Value)
-                case "Project"
-
-                    % Project or active group/image/object chosen by the summary-domain dropdown.
-                    member = obj.Project;
-                case "Group"
-                    member = obj.Project.ActiveGroup;
-                case "Image"
-                    member = obj.Project.ActiveImage;
-                case "Object"
-                    member = obj.Project.ActiveObject;
+            tab = obj.SummaryTabs.SelectedTab;
+            obj.SummaryTable = tab.UserData;
+            member = [];
+            if ~isempty(obj.Project)
+                switch string(tab.Title)
+                    case "Project"
+                        member = obj.Project;
+                    case "Group"
+                        member = obj.Project.ActiveGroup;
+                    case "Image"
+                        member = obj.Project.ActiveImage;
+                    case "Object"
+                        member = obj.Project.ActiveObject;
+                end
             end
 
             % Summary table for that member, empty when no member is active.
@@ -2603,7 +2607,7 @@ classdef GUI < handle
 
             % Renderers own primitive graphics and may transfer between hosts.
             obj.ScatterRenderer = matlabx.ui.axes.plot.ScatterRenderer();
-            obj.SwarmRenderer = matlabx.ui.axes.plot.ViolinRenderer();
+            obj.SwarmRenderer = oops.plot.SwarmRenderer();
             obj.PolarHistogramRenderer = oops.plot.PolarHistogramRenderer();
             obj.ObjectPlotGrid = uigridlayout(obj.CenterPane,[2 1], ...
                 'RowHeight',{'1x','1x'},'ColumnWidth',{'1x'},'Padding',0, ...
@@ -2964,7 +2968,7 @@ classdef GUI < handle
 
             % Per-object measurement events need only the Object summary.
             % Collection/image outputs also affect project/group status counts.
-            if e.ObjectID == "" || string(obj.SummaryDomain.Value) == "Object"
+            if e.ObjectID == "" || string(obj.SummaryTabs.SelectedTab.Title) == "Object"
                 obj.refreshSummary();
             end
 
@@ -4402,7 +4406,14 @@ classdef GUI < handle
             settings = obj.Settings.(domain).toStruct();
             settings.AxesView = struct('XLim',settings.XLimits,'YLim',settings.YLimits, ...
                 'XTickInterval',settings.XTickInterval,'YTickInterval',settings.YTickInterval, ...
-                'LegendVisible',settings.LegendVisible);
+                'LegendVisible',settings.LegendVisible,'RightYLim',[], ...
+                'LeftYColor',[],'RightYColor',[]);
+            if domain == "ObjectMidlineScanAxes"
+                settings.AxesView.RightYLim = settings.RightYLimits;
+                settings.AxesView.LeftYColor = settings.LeftYColor;
+                settings.AxesView.RightYColor = settings.RightYColor;
+                settings = rmfield(settings,{'RightYLimits','LeftYColor','RightYColor'});
+            end
             settings.BackgroundColorOverride = settings.BackgroundColor;
             settings.AxesColorOverride = settings.AxesColor;
             settings.ForegroundColorOverride = settings.ForegroundColor;
@@ -4425,6 +4436,11 @@ classdef GUI < handle
             view = settings.AxesView;
             settings.XLimits = view.XLim;
             settings.YLimits = view.YLim;
+            if domain == "ObjectMidlineScanAxes" && numel(host.Axes.YAxis) == 2
+                settings.RightYLimits = view.RightYLim;
+                settings.LeftYColor = view.LeftYColor;
+                settings.RightYColor = view.RightYColor;
+            end
             settings.XTickInterval = view.XTickInterval;
             settings.YTickInterval = view.YTickInterval;
             settings.LegendVisible = view.LegendVisible;
@@ -5124,6 +5140,7 @@ classdef GUI < handle
                     groups,labels,numel(members));
             end
 
+            obj.SwarmRenderer.SummaryGroupNames = groupNames;
             obj.SwarmRenderer.update(plotData,style);
         end
 

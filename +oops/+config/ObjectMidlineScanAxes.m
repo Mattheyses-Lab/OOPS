@@ -22,6 +22,9 @@ classdef ObjectMidlineScanAxes < handle
         TickDirection_ (1,1) string {mustBeMember(TickDirection_,["in","out","both","none"])} = "in"
         XLimits_  = []
         YLimits_  = []
+        RightYLimits_ = []
+        LeftYColor_ double {mustBeFinite,mustBeInRange(LeftYColor_,0,1)} = []
+        RightYColor_ double {mustBeFinite,mustBeInRange(RightYColor_,0,1)} = []
         XTickInterval_  = []
         YTickInterval_  = []
         LegendVisible_ (1,1) string {mustBeMember(LegendVisible_,["default","on","off"])} = "default"
@@ -44,6 +47,9 @@ classdef ObjectMidlineScanAxes < handle
         TickDirection
         XLimits
         YLimits
+        RightYLimits
+        LeftYColor
+        RightYColor
         XTickInterval
         YTickInterval
         LegendVisible
@@ -183,6 +189,30 @@ classdef ObjectMidlineScanAxes < handle
             obj.setValue("YLimits",value);
         end
 
+        function value = get.RightYLimits(obj)
+            value = obj.RightYLimits_;
+        end
+
+        function set.RightYLimits(obj,value)
+            obj.setValue("RightYLimits",value);
+        end
+
+        function value = get.LeftYColor(obj)
+            value = obj.LeftYColor_;
+        end
+
+        function set.LeftYColor(obj,value)
+            obj.setValue("LeftYColor",value);
+        end
+
+        function value = get.RightYColor(obj)
+            value = obj.RightYColor_;
+        end
+
+        function set.RightYColor(obj,value)
+            obj.setValue("RightYColor",value);
+        end
+
         function value = get.XTickInterval(obj)
             value = obj.XTickInterval_;
         end
@@ -225,6 +255,9 @@ classdef ObjectMidlineScanAxes < handle
                 'TickDirection',obj.TickDirection, ...
                 'XLimits',obj.XLimits, ...
                 'YLimits',obj.YLimits, ...
+                'RightYLimits',obj.RightYLimits, ...
+                'LeftYColor',obj.LeftYColor, ...
+                'RightYColor',obj.RightYColor, ...
                 'XTickInterval',obj.XTickInterval, ...
                 'YTickInterval',obj.YTickInterval, ...
                 'LegendVisible',obj.LegendVisible);
