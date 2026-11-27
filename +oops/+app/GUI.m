@@ -60,7 +60,18 @@ classdef GUI < handle
     properties (Access=private)
         Grid
         LeftPane
+        CenterPane
         RightPane
+        Footer
+        LeftPaneWidth (1,1) double = 300
+        RightPaneWidth (1,1) double = 0
+        ObjectNavigationButtonSize (1,1) double = 28
+        ObjectLabelButtons cell = {}
+        FooterHeight (1,1) double = 28
+        ObjectPlotGrid
+        ObjectPlotPanels
+        ObjectPlotHosts cell = {}
+        ObjectPlotKey (1,1) string = ""
         ViewerGrids cell = {}
         Listeners event.listener = event.listener.empty()
         Logger
@@ -85,6 +96,37 @@ classdef GUI < handle
     end
 
     methods
+
+        function handles = graphicsHandles(obj)
+        %GRAPHICSHANDLES Return live GUI handles for interactive inspection.
+        % Resize and view changes may reapply the controller's layout settings.
+
+            handles = struct();
+            handles.Figure = obj.Fig;
+            handles.Grid = obj.Grid;
+            handles.LeftPane = obj.LeftPane;
+            handles.CenterPane = obj.CenterPane;
+            handles.RightPane = obj.RightPane;
+            handles.Footer = obj.Footer;
+            handles.SettingsAccordion = obj.SettingsAccordion;
+            handles.SettingsUI = obj.SettingsUI;
+            handles.ViewerPanels = obj.ViewerPanels;
+            handles.ViewerGrids = obj.ViewerGrids;
+            handles.LeftViewer = obj.LeftViewer;
+            handles.RightViewer = obj.RightViewer;
+            handles.LeftPlotAxes = obj.LeftPlotAxes;
+            handles.RightPlotAxes = obj.RightPlotAxes;
+            handles.ObjectViewerGrid = obj.ObjectViewerGrid;
+            handles.ObjectViewerPanels = obj.ObjectViewerPanels;
+            handles.ObjectViewers = obj.ObjectViewers;
+            handles.ObjectNavigationGrid = obj.ObjectNavigationGrid;
+            handles.ObjectPlotGrid = obj.ObjectPlotGrid;
+            handles.ObjectPlotPanels = obj.ObjectPlotPanels;
+            handles.ObjectPlotHosts = obj.ObjectPlotHosts;
+            handles.LogTextArea = obj.LogTextArea;
+            handles.LogGrid = obj.LogTextArea.Parent;
+            handles.LogPanel = handles.LogGrid.Parent;
+        end
 
         function obj = GUI(opts)
         %GUI Construct the controller and bind model/config events after building UI.
@@ -403,6 +445,7 @@ classdef GUI < handle
                 end
 
                 obj(k).Closing = true;
+                obj(k).clearObjectPlots("No active object");
                 delete(obj(k).Listeners);
                 delete(obj(k).ViewerListeners);
                 delete(obj(k).AccordionListeners);
@@ -576,6 +619,7 @@ classdef GUI < handle
             obj.refreshLabels();
             obj.ViewerKeys(:) = "";
             obj.ObjectViewerKey = "";
+            obj.ObjectPlotKey = "";
             obj.PanelContentNames(:) = "";
             obj.refreshViewers(true);
             obj.updateProjectUIState();
@@ -869,7 +913,11 @@ classdef GUI < handle
             [progress,cleanupProgress] = obj.createProgressDialog( ...
                 "Preparing image export..."); %#ok<ASGLU>
             success = oops.export.Exporter.exportImages( ...
-                obj.Project,string(folder),options,Progress=progress);
+                obj.Project,string(folder),options,Progress=progress, ...
+                ResolveCollision=@(count) lower(string(uiconfirm(obj.Fig, ...
+                    sprintf('%d export destination(s) already exist.',count), ...
+                    'Existing export files','Options',{'Overwrite','Skip','Cancel'}, ...
+                    'DefaultOption','Cancel','CancelOption','Cancel','Icon','warning'))));
             obj.focusWindow();
 
             if ~success
@@ -883,38 +931,51 @@ classdef GUI < handle
             obj.Fig = uifigure('Name','OOPS','Tag',oops.Info.MainFigureTag, ...
                 'Visible','off','AutoResizeChildren','off','Position',[80 80 1400 850],'Color',[.12 .12 .12], ...
                 'CloseRequestFcn',@(~,~) obj.requestApplicationClose());
-            obj.Grid = uigridlayout(obj.Fig,[1 2],'ColumnWidth',{300,'1x'}, ...
-                'RowHeight',{'1x'},'Padding',5,'ColumnSpacing',5, ...
-                'BackgroundColor',[.12 .12 .12]);
-            obj.LeftPane = uigridlayout(obj.Grid,[1 1],'ColumnWidth',{'1x'}, ...
+            paneColor = [.1294 .1294 .1294];
+            obj.Grid = uigridlayout(obj.Fig,[2 3],'ColumnWidth',{'fit','1x','fit'}, ...
+                'RowHeight',{'1x','fit'},'Padding',[1 1 1 0],'ColumnSpacing',1,'RowSpacing',1, ...
+                'BackgroundColor',[.4902 .4902 .4902]);
+            obj.LeftPane = uigridlayout(obj.Grid,[1 1],'ColumnWidth',{obj.LeftPaneWidth}, ...
                 'RowHeight',{'fit'},'Padding',0,'Scrollable','on', ...
-                'BackgroundColor',[.12 .12 .12]);
+                'BackgroundColor',paneColor);
+            obj.LeftPane.Layout.Row = 1;
             obj.LeftPane.Layout.Column = 1;
-            obj.RightPane = uigridlayout(obj.Grid,[2 2],'ColumnWidth',{'1x','1x'}, ...
-                'RowHeight',{550,'1x'},'Padding',0,'ColumnSpacing',5,'RowSpacing',5, ...
-                'Scrollable','off','BackgroundColor',[.12 .12 .12]);
-            obj.RightPane.Layout.Column = 2;
+            obj.CenterPane = uigridlayout(obj.Grid,[2 2],'ColumnWidth',{'1x','1x'}, ...
+                'RowHeight',{550,'1x'},'Padding',0,'ColumnSpacing',1,'RowSpacing',1, ...
+                'BackgroundColor',obj.Grid.BackgroundColor);
+            obj.CenterPane.Layout.Row = 1;
+            obj.CenterPane.Layout.Column = 2;
+            obj.RightPane = uigridlayout(obj.Grid,[2 1],'ColumnWidth',{0}, ...
+                'RowHeight',{0,'1x'},'Padding',0,'RowSpacing',0,'BackgroundColor',paneColor);
+            obj.RightPane.Layout.Row = 1;
+            obj.RightPane.Layout.Column = 3;
+            obj.Footer = uigridlayout(obj.Grid,[1 1],'ColumnWidth',{'1x'}, ...
+                'RowHeight',{obj.FooterHeight},'Padding',0,'BackgroundColor',paneColor);
+            obj.Footer.Layout.Row = 2;
+            obj.Footer.Layout.Column = [1 3];
+            uilabel(obj.Footer,'Text',"OOPS "+oops.Info.Version, ...
+                'HorizontalAlignment','right','FontColor',[.85 .85 .85]);
         end
 
         function buildAccordion(obj)
         %BUILDACCORDION Match DesmoSTORM item styling and compact five-pixel spacing.
 
             obj.SettingsAccordion = matlabx.ui.container.Accordion(obj.LeftPane, ...
-                'ItemSpacing',5,'BorderWidth',0,'BorderColor',[.18 .18 .18], ...
+                'ItemSpacing',0,'BorderWidth',0,'BorderColor',[.18 .18 .18], ...
                 'Padding',0,'BackgroundColor',[.12 .12 .12]);
 
             % Ordered item titles for navigation and settings sections.
             titles = ["Groups","Images","Objects","Labels", ...
                 "Display Limits","Image Display","View","Object Selection", ...
                 "Mask","Scatterplot","Swarmplot","Polar histogram", ...
-                "Orientation Lines","Summary"];
+                "Orientation Lines","Intensity fit","Midline scan","Summary"];
 
             % Create the accordion items in their intended display order.
             for title = titles
                 obj.SettingsAccordion.addItem(Title=title,BorderColor=[.49 .49 .49], ...
                     TitleBackgroundColor=[.12 .12 .12],HoverTitleBackgroundColor=[.3 .3 .3], ...
                     PaneBackgroundColor=[.18 .18 .18],FontColor=[.85 .85 .85], ...
-                    BorderWidth=1,ExpandedBorderWidth=1,TitlePadding=1);
+                    BorderWidth=0.5,ExpandedBorderWidth=0.5,TitlePadding=1);
             end
 
             obj.GroupsTree = obj.buildTree("Groups",140);
@@ -971,10 +1032,10 @@ classdef GUI < handle
             % Image source choices supported by both viewer dropdowns.
             sources = oops.config.View.sources();
             obj.addSetting("View","Left","View","LeftSource",sources(sources ~= "Objects"));
-            obj.addSetting("View","Right","View","RightSource",sources);
+            obj.addSetting("View","Right","View","RightSource",sources(sources ~= "ObjectPlots"));
             labels = oops.config.View.sourceLabels(sources);
             obj.SettingsUI.View.LeftSource.Items = cellstr(labels(sources ~= "Objects"));
-            obj.SettingsUI.View.RightSource.Items = cellstr(labels);
+            obj.SettingsUI.View.RightSource.Items = cellstr(labels(sources ~= "ObjectPlots"));
 
             % Segmentation catalog used to populate the algorithm selector and controls.
             definitions = oops.analysis.segment.algorithms();
@@ -990,6 +1051,7 @@ classdef GUI < handle
             obj.buildScatterPlotControls();
             obj.buildSwarmPlotControls();
             obj.buildPolarHistogramControls();
+            obj.buildObjectPlotControls();
             obj.buildColormapControls();
             obj.buildDisplayLimits();
 
@@ -998,6 +1060,43 @@ classdef GUI < handle
                 obj.SettingsAccordion.getItem(title).expand();
             end
 
+        end
+
+        function buildObjectPlotControls(obj)
+            item = "Intensity fit";
+            domain = "ObjectIntensityProfile";
+            obj.addSetting(item,"Show pixel fits",domain,"ShowPixels");
+            obj.addSetting(item,"Show peak markers",domain,"ShowPeaks");
+            obj.addSetting(item,"Show mean peak marker",domain,"ShowAnnotations");
+            obj.addColorSetting(item,"Pixel color",domain,"PixelLinesColor");
+            obj.addSetting(item,"Pixel width",domain,"PixelLinesWidth");
+            obj.addSetting(item,"Pixel style",domain,"PixelLinesStyle",["-","--",":","-."]);
+            obj.addColorSetting(item,"Mean fit color",domain,"FitLineColor");
+            obj.addSetting(item,"Mean fit width",domain,"FitLineWidth");
+            obj.addSetting(item,"Mean fit style",domain,"FitLineStyle",["-","--",":","-."]);
+            obj.addColorSetting(item,"Peak marker color",domain,"AzimuthLinesColor");
+            obj.addSetting(item,"Peak marker width",domain,"AzimuthLinesWidth");
+            obj.addSetting(item,"Peak marker style",domain,"AzimuthLinesStyle",["-","--",":","-."]);
+            obj.addColorSetting(item,"Annotation color",domain,"AnnotationsColor");
+            obj.addSetting(item,"Annotation width",domain,"AnnotationsWidth");
+            obj.addSetting(item,"Annotation style",domain,"AnnotationsStyle",["-","--",":","-."]);
+            obj.addColorSetting(item,"Background",domain,"BackgroundColor");
+            obj.addColorSetting(item,"Foreground",domain,"ForegroundColor");
+            item = "Midline scan";
+            domain = "ObjectMidlineScan";
+            obj.addSetting(item,"Source",domain,"Source",["Order","Intensity","Order and Intensity"]);
+            obj.addSetting(item,"Along step (px)",domain,"AlongStep");
+            obj.addSetting(item,"Cross step (px)",domain,"CrossStep");
+            obj.addSetting(item,"Scan width (px)",domain,"Width");
+            obj.addSetting(item,"Interpolation",domain,"Interpolation",["linear","nearest","cubic"]);
+            obj.addSetting(item,"Smoothing (samples)",domain,"Smoothing");
+            obj.addSetting(item,"Normalize",domain,"Normalize");
+            obj.addColorSetting(item,"Order color",domain,"OrderColor");
+            obj.addSetting(item,"Order width",domain,"OrderWidth");
+            obj.addSetting(item,"Order style",domain,"OrderStyle",["-","--",":","-."]);
+            obj.addColorSetting(item,"Intensity color",domain,"IntensityColor");
+            obj.addSetting(item,"Intensity width",domain,"IntensityWidth");
+            obj.addSetting(item,"Intensity style",domain,"IntensityStyle",["-","--",":","-."]);
         end
 
         function buildScatterPlotControls(obj)
@@ -1717,14 +1816,14 @@ classdef GUI < handle
         %BUILDDISPLAYLIMITS Group intensity targets above the fixed order block.
 
             pane = obj.SettingsAccordion.getItem("Display Limits").Pane;
-            row = numel(pane.RowHeight)+1;
-            pane.RowHeight{row} = 'fit';
+            set(pane,'RowHeight',{'fit'},'ColumnWidth',{'1x'}, ...
+                'Padding',[5 5 5 0],'RowSpacing',0,'ColumnSpacing',0);
             container = uigridlayout(pane,[2 1], ...
                 'ColumnWidth',{'1x'},'RowHeight',{'fit','fit'}, ...
                 'Padding',0,'RowSpacing',8,'ColumnSpacing',0, ...
                 'BackgroundColor',[.18 .18 .18]);
-            container.Layout.Row = row;
-            container.Layout.Column = [1 2];
+            container.Layout.Row = 1;
+            container.Layout.Column = 1;
 
             intensityGrid = uigridlayout(container,[1 1], ...
                 'ColumnWidth',{'1x'},'RowHeight',{'fit'}, ...
@@ -2225,14 +2324,15 @@ classdef GUI < handle
                 % Left/right label identifying the current viewer panel.
                 side = ["Left","Right"];
                 side = side(k);
-                panels(k) = uipanel(obj.RightPane,'Title',char(side),'FontSize',12, ...
+                panels(k) = uipanel(obj.CenterPane,'Title',char(side),'FontSize',12, ...
+                    'BorderWidth',0, ...
                     'Tag',char("oops."+lower(side)+"Panel"),'BackgroundColor',[.12 .12 .12]);
                 panels(k).Layout.Row = 1;
                 panels(k).Layout.Column = k;
 
                 % Nested grid allocating the ImageAxes inside its panel.
-                grid = uigridlayout(panels(k),[1 1],'Padding',0, ...
-                    'RowHeight',{'1x'},'ColumnWidth',{'1x'},'BackgroundColor',[.12 .12 .12]);
+                grid = uigridlayout(panels(k),[1 1],'Padding',[0 0 0 1], ...
+                    'RowHeight',{'1x'},'ColumnWidth',{'1x'},'BackgroundColor',obj.Grid.BackgroundColor);
                 obj.ViewerGrids{k} = grid;
 
                 % Persistent ImageAxes created for the current panel.
@@ -2286,10 +2386,12 @@ classdef GUI < handle
             obj.ViewerPanels = panels;
 
             % Log panel spanning the full width beneath the two viewers.
-            panel = uipanel(obj.RightPane,'Title','Log','BackgroundColor',[.12 .12 .12]);
+            panel = uipanel(obj.CenterPane,'Title','Log','BorderWidth',0, ...
+                'BackgroundColor',[.12 .12 .12]);
             panel.Layout.Row = 2;
             panel.Layout.Column = [1 2];
-            grid = uigridlayout(panel,[1 1],'Padding',0,'RowHeight',{'1x'},'ColumnWidth',{'1x'});
+            grid = uigridlayout(panel,[1 1],'Padding',0, ...
+                'RowHeight',{'1x'},'ColumnWidth',{'1x'});
             obj.LogTextArea = uitextarea(grid,'Editable','off','Value',{''}, ...
                 'BackgroundColor',[.18 .18 .18],'FontColor',[.9 .9 .9]);
             obj.Fig.SizeChangedFcn = @(~,~) obj.runCallback(@() obj.resizeViewers());
@@ -2299,10 +2401,10 @@ classdef GUI < handle
         %BUILDOBJECTVIEWERS Create the persistent 2-by-2 active-object display grid.
 
             % Alternate right-side container occupying the normal right panel's slot.
-            objectGrid = uigridlayout(obj.RightPane,[2 3], ...
-                'ColumnWidth',{'1x','1x',0},'RowHeight',{'1x','1x'}, ...
-                'Padding',0,'ColumnSpacing',5,'RowSpacing',5, ...
-                'BackgroundColor',[.12 .12 .12],'Visible','off');
+            objectGrid = uigridlayout(obj.CenterPane,[2 2], ...
+                'ColumnWidth',{'1x','1x'},'RowHeight',{'1x','1x'}, ...
+                'Padding',0,'ColumnSpacing',1,'RowSpacing',1, ...
+                'BackgroundColor',obj.Grid.BackgroundColor,'Visible','off');
             objectGrid.Layout.Row = 1;
             objectGrid.Layout.Column = 2;
 
@@ -2321,13 +2423,13 @@ classdef GUI < handle
 
                 % Titled panel and zero-padding host preserve ImageAxes chrome sizing.
                 panels(k) = uipanel(objectGrid,'Title',char(titles(k)), ...
-                    'FontSize',12,'BackgroundColor',[.12 .12 .12]);
+                    'FontSize',12,'BorderWidth',0,'BackgroundColor',[.12 .12 .12]);
                 panels(k).Layout.Row = row;
                 panels(k).Layout.Column = column;
 
                 host = uigridlayout(panels(k),[1 1], ...
-                    'Padding',0,'RowHeight',{'1x'},'ColumnWidth',{'1x'}, ...
-                    'BackgroundColor',[.12 .12 .12]);
+                    'Padding',[0 0 0 1],'RowHeight',{'1x'},'ColumnWidth',{'1x'}, ...
+                    'BackgroundColor',obj.Grid.BackgroundColor);
 
                 % Object viewers need navigation, mask flicker, and display inspection.
                 viewers{k} = matlabx.ui.axes.ImageAxes(host, ...
@@ -2378,36 +2480,81 @@ classdef GUI < handle
                 obj.ObjectViewerMidlineTools{k} = midlineTool;
             end
 
-            % Narrow right gutter with vertically centered square navigation buttons.
-            navigation = uigridlayout(objectGrid,[5 1], ...
-                'ColumnWidth',{'1x'},'RowHeight',{'1x','fit','fit','1x','fit'}, ...
-                'Padding',0,'RowSpacing',5, ...
-                'BackgroundColor',[.12 .12 .12]);
-            navigation.Layout.Row = [1 2];
-            navigation.Layout.Column = 3;
+            obj.ObjectViewerGrid = objectGrid;
+            obj.ObjectViewerPanels = panels;
+            obj.ObjectViewers = viewers;
+            obj.ObjectNavigationGrid = uigridlayout(obj.RightPane,[1 1], ...
+                'Padding',[5 5 5 5],'RowSpacing',5,'ColumnSpacing',0, ...
+                'Scrollable','on','BackgroundColor',obj.RightPane.BackgroundColor, ...
+                'Visible','off');
+            obj.ObjectNavigationGrid.Layout.Row = 1;
+            obj.ObjectNavigationGrid.Layout.Column = 1;
+            obj.rebuildObjectNavigation();
+        end
 
-            previous = uibutton(navigation,'Text','', ...
+        function rebuildObjectNavigation(obj)
+        %REBUILDOBJECTNAVIGATION Rebuild the sidebar in current label order.
+            grid = obj.ObjectNavigationGrid;
+            if isempty(grid) || ~isvalid(grid), return; end
+            delete(grid.Children);
+            labels = oops.model.ObjectLabel.empty(1,0);
+            if ~isempty(obj.Project), labels = obj.Project.Labels.labels(); end
+            sizePx = obj.ObjectNavigationButtonSize;
+            grid.ColumnWidth = {sizePx};
+            grid.RowHeight = [{sizePx,sizePx,1},repmat({sizePx},1,numel(labels)), ...
+                {1,sizePx,'1x'}];
+
+            previous = uibutton(grid,'Text','', ...
                 'Icon',matlabx.internal.Paths.icons('ChevronUpWhiteFGTransparentBG.svg'), ...
                 'Tooltip','Previous object', ...
                 'ButtonPushedFcn',@(~,~) obj.runCallback(@() obj.stepActiveObject(-1)));
-            previous.Layout.Row = 2;
-
-            next = uibutton(navigation,'Text','', ...
+            previous.Layout.Row = 1;
+            next = uibutton(grid,'Text','', ...
                 'Icon',matlabx.internal.Paths.icons('ChevronDownWhiteFGTransparentBG.svg'), ...
                 'Tooltip','Next object', ...
                 'ButtonPushedFcn',@(~,~) obj.runCallback(@() obj.stepActiveObject(1)));
-            next.Layout.Row = 3;
-
-            remove = uibutton(navigation,'Text','', ...
+            next.Layout.Row = 2;
+            obj.ObjectLabelButtons = cell(1,numel(labels));
+            for k = 1:numel(labels)
+                label = labels(k);
+                icon = matlabx.ui.icon.get(Shape="circle",Color=label.Color,Size=16);
+                button = uibutton(grid,'state','Text','','Icon',char(icon), ...
+                    'Tooltip',char(label.Name),'UserData',label.ID, ...
+                    'ValueChangedFcn',@(src,~) obj.runCallback(@() obj.onObjectLabelButton(src)));
+                button.Layout.Row = k+3;
+                obj.ObjectLabelButtons{k} = button;
+            end
+            for row = [3,numel(labels)+4]
+                divider = uigridlayout(grid,[1 1],'Padding',0, ...
+                    'RowHeight',{1},'ColumnWidth',{'1x'}, ...
+                    'BackgroundColor',obj.Grid.BackgroundColor);
+                divider.Layout.Row = row;
+            end
+            remove = uibutton(grid,'Text','', ...
                 'Icon',matlabx.internal.Paths.icons('TrashWhiteFGTransparentBG.svg'), ...
                 'Tooltip','Delete active object', ...
                 'ButtonPushedFcn',@(~,~) obj.runCallback(@() obj.deleteActiveObject()));
-            remove.Layout.Row = 5;
+            remove.Layout.Row = numel(labels)+5;
+            obj.syncObjectLabelButtons();
+        end
 
-            obj.ObjectViewerGrid = objectGrid;
-            obj.ObjectNavigationGrid = navigation;
-            obj.ObjectViewerPanels = panels;
-            obj.ObjectViewers = viewers;
+        function syncObjectLabelButtons(obj)
+            region = [];
+            if ~isempty(obj.Project), region = obj.Project.ActiveObject; end
+            for k = 1:numel(obj.ObjectLabelButtons)
+                button = obj.ObjectLabelButtons{k};
+                button.Enable = matlab.lang.OnOffSwitchState(~isempty(region));
+                button.Value = ~isempty(region) && button.UserData == region.LabelID;
+            end
+        end
+
+        function onObjectLabelButton(obj,button)
+            cleanup = onCleanup(@() obj.syncObjectLabelButtons());
+            if isempty(obj.Project), return; end
+            region = obj.Project.ActiveObject;
+            if ~isempty(region) && button.UserData ~= region.LabelID
+                region.Parent.setObjectLabels(region.ID,button.UserData);
+            end
         end
 
         function buildPlots(obj)
@@ -2428,6 +2575,23 @@ classdef GUI < handle
             obj.ScatterRenderer = matlabx.ui.axes.plot.ScatterRenderer();
             obj.SwarmRenderer = matlabx.ui.axes.plot.ViolinRenderer();
             obj.PolarHistogramRenderer = oops.plot.PolarHistogramRenderer();
+            obj.ObjectPlotGrid = uigridlayout(obj.CenterPane,[2 1], ...
+                'RowHeight',{'1x','1x'},'ColumnWidth',{'1x'},'Padding',0, ...
+                'RowSpacing',1,'ColumnSpacing',1,'Visible','off', ...
+                'BackgroundColor',obj.CenterPane.BackgroundColor);
+            obj.ObjectPlotGrid.Layout.Row = 1;
+            obj.ObjectPlotGrid.Layout.Column = 1;
+            titles = ["Midline scan","Intensity fit"];
+            obj.ObjectPlotPanels = gobjects(1,2);
+            for k = 1:2
+                panel = uipanel(obj.ObjectPlotGrid,'Title',titles(k), ...
+                    'BorderWidth',0,'BackgroundColor',[.12 .12 .12]);
+                panel.Layout.Row = k;
+                grid = uigridlayout(panel,[1 1],'Padding',[0 0 0 1], ...
+                    'RowHeight',{'1x'},'ColumnWidth',{'1x'},'BackgroundColor',obj.Grid.BackgroundColor);
+                obj.ObjectPlotPanels(k) = panel;
+                obj.ObjectPlotHosts{k} = matlabx.ui.axes.PlotAxes(grid);
+            end
         end
 
         function buildMenus(obj)
@@ -2453,6 +2617,8 @@ classdef GUI < handle
             obj.MenuUI.AuxiliaryChannels = uimenu(file, ...
                 'Text','Import auxiliary channels...', ...
                 'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.chooseAuxiliaryChannels()));
+            uimenu(file,'Text','Import masks...', ...
+                'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.importMasks()));
             obj.MenuUI.Export = uimenu(file,'Text','Export','Separator','on');
             uimenu(obj.MenuUI.Export,'Text','Summary tables (.xlsx)...', ...
                 'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.exportSummaryTables()));
@@ -2518,6 +2684,18 @@ classdef GUI < handle
             uimenu(objects,'Text','Delete by property...', ...
                 'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.deleteByProperty()));
 
+            uimenu(objects,'Text','Tiled overview...','Separator','on', ...
+                'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.openObjectImageView("Overview")));
+            uimenu(objects,'Text','Intensity montage...', ...
+                'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.openObjectImageView("Montage")));
+
+            plots = uimenu(obj.Fig,'Text','Plot');
+            objectPlots = uimenu(plots,'Text','Object');
+            uimenu(objectPlots,'Text','Intensity fit...', ...
+                'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.openObjectPlot("Fit")));
+            uimenu(objectPlots,'Text','Midline scan...', ...
+                'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.openObjectPlot("Scan")));
+
             % Settings menu containing JSON save/load actions.
             settings = uimenu(obj.Fig,'Text','Settings');
             uimenu(settings,'Text','Save as app defaults','MenuSelectedFcn', ...
@@ -2571,7 +2749,7 @@ classdef GUI < handle
         function bindEvents(obj)
         %BINDEVENTS Keep all settings and model subscriptions in the controller.
 
-            for host = [obj.LeftPlotAxes,obj.RightPlotAxes]
+            for host = [obj.LeftPlotAxes,obj.RightPlotAxes,obj.ObjectPlotHosts{:}]
                 obj.Listeners(end+1) = addlistener(host,'AxesPropertiesCommitted', ...
                     @(src,e) obj.runCallback(@() obj.savePlotAxesSettings(src,e.Settings)));
             end
@@ -2708,6 +2886,9 @@ classdef GUI < handle
                     oops.Log.DEBUG(sprintf( ...
                         'Refreshed active-object viewers in %.3f s.',toc(stage)));
                 end
+                if e.Name == "ActiveObjectID" && obj.Settings.View.LeftSource == "ObjectPlots"
+                    obj.refreshObjectPlots();
+                end
 
                 oops.Log.DEBUG(sprintf( ...
                     'Completed object navigation response in %.3f s.',toc(started)));
@@ -2781,17 +2962,22 @@ classdef GUI < handle
                 obj.ViewerKeys(names == "Mask") = "";
                 obj.ObjectViewerKey = "";
                 obj.refreshViewers(false);
-            elseif ismember(e.Name,["Results","DisplayRange"])
+            elseif ismember(e.Name,["Results","AverageIntensity","DisplayRange"])
                 obj.ObjectViewerKey = "";
+                if e.Name ~= "DisplayRange", obj.ObjectPlotKey = ""; end
                 obj.refreshViewers(true);
             elseif e.Name == "ObjectLabels"
+                obj.syncObjectLabelButtons();
                 obj.refreshOverlayAppearance();
                 if obj.Settings.View.RightSource == "Objects"
                     obj.refreshObjectViewerOverlays();
                 end
-            elseif e.Name == "ObjectMidline" && ...
-                    obj.Settings.View.RightSource == "Objects"
-                obj.refreshObjectViewerOverlays();
+            elseif e.Name == "ObjectMidline"
+                if obj.Settings.View.RightSource == "Objects", obj.refreshObjectViewerOverlays(); end
+                if obj.Settings.View.LeftSource == "ObjectPlots"
+                    obj.ObjectPlotKey = "";
+                    obj.refreshObjectPlots();
+                end
             end
 
         end
@@ -2812,6 +2998,7 @@ classdef GUI < handle
             p = obj.Project;
 
             obj.syncTree(obj.GroupsTree,p.Groups,p.ActiveGroupID,p.SelectedGroupIDs);
+            obj.syncObjectLabelButtons();
 
             % Active/target group supplying its owned images and bookmarks.
             group = p.ActiveGroup;
@@ -3229,6 +3416,14 @@ classdef GUI < handle
                     if obj.Settings.View.RightSource == "Objects"
                         obj.refreshObjectViewers(false);
                     end
+                case {"ObjectIntensityProfile","ObjectMidlineScan"}
+                    obj.ObjectPlotKey = "";
+                    if obj.Settings.View.LeftSource == "ObjectPlots", obj.refreshObjectPlots(); end
+                case {"ObjectIntensityProfileAxes","ObjectMidlineScanAxes"}
+                    if ~obj.CommittingPlotAxesSettings && obj.Settings.View.LeftSource == "ObjectPlots"
+                        index = 1 + (e.Domain == "ObjectIntensityProfileAxes");
+                        obj.applyPlotAxesSettings(obj.ObjectPlotHosts{index},e.Domain);
+                    end
                 case {"ScatterPlotAxes","SwarmPlotAxes","PolarHistogramAxes"}
                     if ~obj.CommittingPlotAxesSettings
                         hosts = {obj.LeftPlotAxes,obj.RightPlotAxes};
@@ -3299,6 +3494,7 @@ classdef GUI < handle
             obj.refreshLabelHotkeys();
             obj.syncActiveLabel();
             obj.refreshLabelMenus();
+            obj.rebuildObjectNavigation();
         end
 
         function refreshLabelHotkeys(obj)
@@ -3576,7 +3772,7 @@ classdef GUI < handle
             % Resolve and update each panel only when forced or its source key changes.
             for k = 1:2
 
-                if ismember(names(k),["Empty","Scatterplot","Swarmplot","PolarHistogram","Objects"])
+                if ismember(names(k),["Empty","Scatterplot","Swarmplot","PolarHistogram","Objects","ObjectPlots"])
                     oops.Log.DEBUG(sprintf( ...
                         'Panel %d uses non-image source %s; skipping ImageAxes update.', ...
                         k,names(k)));
@@ -3700,6 +3896,8 @@ classdef GUI < handle
                 obj.refreshObjectViewers(force);
                 oops.Log.DEBUG(sprintf('Refreshed object viewers in %.3f s.',toc(stage)));
             end
+
+            if names(1) == "ObjectPlots", obj.refreshObjectPlots(); end
 
             stage = tic;
             obj.refreshViewerRegions();
@@ -4109,6 +4307,14 @@ classdef GUI < handle
             showingObjects = names(2) == "Objects";
             obj.ViewerPanels(2).Visible = matlab.lang.OnOffSwitchState(~showingObjects);
             obj.ObjectViewerGrid.Visible = matlab.lang.OnOffSwitchState(showingObjects);
+            obj.ObjectNavigationGrid.Visible = matlab.lang.OnOffSwitchState(showingObjects);
+            showingObjectPlots = names(1) == "ObjectPlots";
+            obj.ViewerPanels(1).Visible = matlab.lang.OnOffSwitchState(~showingObjectPlots);
+            obj.ObjectPlotGrid.Visible = matlab.lang.OnOffSwitchState(showingObjectPlots);
+            if ~showingObjectPlots && obj.ObjectPlotKey ~= ""
+                obj.clearObjectPlots("No active object");
+                obj.ObjectPlotKey = "";
+            end
 
             if ~showingObjects && ~isempty(obj.Project)
                 obj.Project.CacheManager.releasePinnedCorrected();
@@ -4139,7 +4345,7 @@ classdef GUI < handle
                         plotAxes{k}.clear();
                         plotAxes{k}.Visible = 'off';
 
-                    case "Objects"
+                    case {"Objects","ObjectPlots"}
                         viewers{k}.Visible = 'off';
                         plotAxes{k}.clear();
                         plotAxes{k}.Visible = 'off';
@@ -4173,7 +4379,11 @@ classdef GUI < handle
         end
 
         function savePlotAxesSettings(obj,host,settings)
-            if host == obj.LeftPlotAxes
+            if host == obj.ObjectPlotHosts{1}
+                source = "ObjectMidlineScan";
+            elseif host == obj.ObjectPlotHosts{2}
+                source = "ObjectIntensityProfile";
+            elseif host == obj.LeftPlotAxes
                 source = obj.PanelContentNames(1);
             else
                 source = obj.PanelContentNames(2);
@@ -4212,6 +4422,10 @@ classdef GUI < handle
                     domain = "SwarmPlotAxes";
                 case "PolarHistogram"
                     domain = "PolarHistogramAxes";
+                case "ObjectMidlineScan"
+                    domain = "ObjectMidlineScanAxes";
+                case "ObjectIntensityProfile"
+                    domain = "ObjectIntensityProfileAxes";
                 otherwise
                     domain = "";
             end
@@ -4246,6 +4460,64 @@ classdef GUI < handle
             end
 
             obj.LeftViewer.addLink(obj.RightViewer,{'Viewport'});
+        end
+
+        function refreshObjectPlots(obj)
+        %REFRESHOBJECTPLOTS Draw both profiles for the active object.
+            region = obj.Project.ActiveObject;
+            if isempty(region)
+                obj.clearObjectPlots("No active object");
+                obj.ObjectPlotKey = "";
+                return;
+            end
+            key = region.Parent.ID + ":" + region.ID;
+            if obj.ObjectPlotKey == key, return; end
+            obj.ObjectPlotKey = key;
+            titles = ["Midline scan","Intensity fit"];
+            for k = 1:2
+                host = obj.ObjectPlotHosts{k};
+                old = host.Content;
+                host.clear();
+                if ~isempty(old), delete(old); end
+                renderer = [];
+                try
+                    if k == 1
+                        style = obj.Settings.ObjectMidlineScan.toStruct();
+                        sources = string(style.Source);
+                        if sources == "Order and Intensity", sources = ["Order","Intensity"]; end
+                        [distance,profiles] = oops.analysis.objectMidlineScan(region,sources,style);
+                        style.BackgroundColor = [1 1 1];
+                        style.ForegroundColor = [0 0 0];
+                        renderer = oops.plot.ObjectMidlineScanRenderer(distance,profiles,sources,style);
+                        domain = "ObjectMidlineScanAxes";
+                    else
+                        fit = oops.analysis.objectIntensityFit(region);
+                        renderer = oops.plot.ObjectIntensityFitRenderer( ...
+                            fit,obj.Settings.ObjectIntensityProfile.toStruct());
+                        domain = "ObjectIntensityProfileAxes";
+                    end
+                    host.mount(renderer);
+                    obj.applyPlotAxesSettings(host,domain);
+                    obj.ObjectPlotPanels(k).Title = titles(k);
+                catch ME
+                    host.clear();
+                    if ~isempty(renderer), delete(renderer); end
+                    obj.ObjectPlotPanels(k).Title = titles(k)+" — Unavailable";
+                    oops.Log.DEBUG(titles(k)+" unavailable: "+string(ME.message));
+                end
+            end
+        end
+
+        function clearObjectPlots(obj,reason)
+            titles = ["Midline scan","Intensity fit"];
+            for k = 1:numel(obj.ObjectPlotHosts)
+                host = obj.ObjectPlotHosts{k};
+                if ~isvalid(host), continue; end
+                renderer = host.Content;
+                host.clear();
+                if ~isempty(renderer), delete(renderer); end
+                obj.ObjectPlotPanels(k).Title = titles(k)+" — "+reason;
+            end
         end
 
         function refreshObjectViewers(obj,force)
@@ -5619,53 +5891,46 @@ classdef GUI < handle
             % from different layout passes. Derive the two equal allocations
             % from the current figure and the fixed settings-column contract.
 
-            % Horizontal space remaining after the fixed settings column and outer padding.
-            available = obj.Fig.InnerPosition(3)-sum(obj.Grid.Padding([1 3]))- ...
-                obj.Grid.ColumnWidth{1}-obj.Grid.ColumnSpacing;
-
-            % Equal width available to each viewer panel after right-pane spacing.
-            panelWidth = (available-sum(obj.RightPane.Padding([1 3]))- ...
-                obj.RightPane.ColumnSpacing)/2;
-
-            % First viewer panel used to measure shared panel-title chrome.
-            panel = obj.ViewerPanels(1);
-
-            % ImageAxes title-bar height determined by the UI calibration helper.
+            padding = obj.Grid.Padding;
+            available = max(2,obj.Fig.InnerPosition(3)-obj.LeftPaneWidth- ...
+                sum(padding([1 3]))-obj.Grid.ColumnSpacing-obj.CenterPane.ColumnSpacing);
+            maxHeight = max(2,obj.Fig.InnerPosition(4)-sum(padding([2 4]))- ...
+                obj.FooterHeight-obj.Grid.RowSpacing-60-obj.CenterPane.RowSpacing);
             viewerChrome = obj.UICal.uipanelTopChromeHeightPx(12);
-
-            % Outer panel title-bar height for its current font settings.
-            panelChrome = obj.UICal.uipanelTopChromeHeightPx(panel.FontSize,FontUnits=panel.FontUnits);
-            % Panel borders reduce width and height equally; their contributions
-            % cancel when converting the desired inner aspect to an outer height.
-
-            % Keep the main row sized for the large left viewer in every view.
-            % Enlarging it for the object grid would make the left slot taller
-            % than wide and cause ImageAxes to letterbox the displayed image.
-            desiredOuterHeight = panelWidth+viewerChrome+panelChrome;
+            panel = obj.ViewerPanels(1);
+            chrome = viewerChrome+obj.UICal.uipanelTopChromeHeightPx( ...
+                panel.FontSize,FontUnits=panel.FontUnits)+obj.ViewerGrids{1}.Padding(4);
 
             if obj.Settings.View.RightSource == "Objects"
-
-                % Standard spacing is retained between all four object panels.
-                % Extra horizontal width becomes a control gutter after the
-                % compact quadrant block instead of an oversized column gap.
-                gap = obj.RightPane.ColumnSpacing;
-                chrome = viewerChrome+panelChrome;
-                quadrantWidth = max(1,(desiredOuterHeight-2*chrome-gap)/2);
-                quadrantHeight = quadrantWidth+chrome;
-                gutterWidth = max(0,panelWidth-2*quadrantWidth-2*gap);
-
-                obj.ObjectViewerGrid.ColumnWidth = {quadrantWidth,quadrantWidth,gutterWidth};
-                obj.ObjectViewerGrid.RowHeight = {quadrantHeight,quadrantHeight};
-                obj.ObjectViewerGrid.ColumnSpacing = gap;
-                obj.ObjectViewerGrid.RowSpacing = gap;
-
-                % Numeric center rows make both buttons square at the current gutter width.
-                obj.ObjectNavigationGrid.RowHeight = { ...
-                    '1x',gutterWidth,gutterWidth,'1x',gutterWidth};
-                obj.ObjectNavigationGrid.RowSpacing = gap;
+                % Two square crop interiors plus their two sets of chrome
+                % occupy the same height as the left panel or plot stack.
+                available = max(2,available-obj.Grid.ColumnSpacing);
+                navigation = obj.ObjectNavigationGrid;
+                paddingWidth = sum(navigation.Padding([1 3]));
+                sizePx = max(1,round(chrome-paddingWidth));
+                if sizePx ~= obj.ObjectNavigationButtonSize
+                    obj.ObjectNavigationButtonSize = sizePx;
+                    navigation.ColumnWidth = {sizePx};
+                    navigation.RowHeight = [{sizePx,sizePx,1}, ...
+                        repmat({sizePx},1,numel(obj.ObjectLabelButtons)),{1,sizePx,'1x'}];
+                end
+                obj.RightPaneWidth = sizePx + paddingWidth;
+                available = max(obj.RightPaneWidth+2,available);
+                centerWidth = available-obj.RightPaneWidth;
+                height = min((centerWidth+3*chrome)/2,maxHeight);
+                rightWidth = min(centerWidth-1,max(1,height-2*chrome));
+                obj.CenterPane.ColumnWidth = {'1x',rightWidth};
+                obj.ObjectViewerGrid.ColumnWidth = {'1x','1x'};
+                obj.ObjectViewerGrid.RowHeight = {'1x','1x'};
+                obj.RightPane.RowHeight = {'1x',0};
+            else
+                obj.RightPaneWidth = 0;
+                height = min(available/2+chrome,maxHeight);
+                obj.CenterPane.ColumnWidth = {'1x','1x'};
+                obj.RightPane.RowHeight = {0,'1x'};
             end
-
-            obj.RightPane.RowHeight = {desiredOuterHeight,'1x'};
+            obj.RightPane.ColumnWidth = {obj.RightPaneWidth};
+            obj.CenterPane.RowHeight = {height,'1x'};
             drawnow;
         end
 
@@ -6663,6 +6928,102 @@ classdef GUI < handle
 
         end
 
+        function openObjectImageView(obj,kind)
+            if isempty(obj.Project)
+                error('oops:app:NoProject','Open a project first.');
+            end
+            oops.app.openObjectImageView(obj.Project,kind);
+        end
+
+        function openObjectPlot(obj,kind)
+            if isempty(obj.Project) || isempty(obj.Project.ActiveObject)
+                error('oops:plot:NoActiveObject','Activate an object first.');
+            end
+            if kind == "Fit"
+                settings = obj.Settings.ObjectIntensityProfile;
+            else
+                settings = obj.Settings.ObjectMidlineScan;
+            end
+            oops.app.openObjectPlot(obj.Project.ActiveObject,kind,settings);
+        end
+
+        function importMasks(obj)
+        %IMPORTMASKS Pair one scalar mask file explicitly with each target image.
+            if isempty(obj.Project) || isempty(obj.Project.ActiveGroup)
+                error('oops:app:NoActiveGroup','Activate a group containing images first.');
+            end
+            group = obj.Project.ActiveGroup;
+            ids = oops.model.internal.ids(group.Images);
+            images = group.Images(ismember(ids,group.SelectedImageIDs));
+            if isempty(images), images = obj.Project.ActiveImage; end
+            if isempty(images)
+                error('oops:app:NoMaskTargets','Activate or check an image first.');
+            end
+
+            [names,folder] = uigetfile( ...
+                {'*.tif;*.tiff;*.png;*.bmp','Mask images (TIFF, PNG, BMP)'}, ...
+                sprintf('Select %d mask file(s)',numel(images)), ...
+                char(obj.Settings.IO.DefaultFolder),'MultiSelect','on');
+            if isequal(names,0), return; end
+            names = reshape(string(names),[],1);
+            if numel(names) ~= numel(images)
+                error('oops:app:MaskFileCount','Select one mask file per target image.');
+            end
+
+            if numel(images) > 1
+                % The picker order supplies defaults. Confirm the pairing by
+                % name since the OS may return files in a different order.
+                fields = cell(1,numel(images));
+                for k = 1:numel(images)
+                    fields{k} = {char("Mask"+k),char(images(k).Name), ...
+                        'choice',names(k),names};
+                end
+                pairing = matlabx.app.ParamsDialog.prompt('Match masks to images',fields{:});
+                if isempty(pairing), return; end
+                for k = 1:numel(images)
+                    names(k) = string(pairing.("Mask"+k));
+                end
+                if numel(unique(names)) ~= numel(names)
+                    error('oops:app:DuplicateMaskFile','Assign each mask file to one image.');
+                end
+            end
+
+            % Validate every file before replacing any membership.
+            masks = cell(size(images));
+            sources = cell(size(images));
+            for k = 1:numel(images)
+                image = images(k);
+                file = fullfile(folder,names(k));
+                values = oops.io.readMaskPlane(file);
+                if ~ismatrix(values) || ...
+                        ~isequal(size(values),[image.Input.SizeY,image.Input.SizeX])
+                    error('oops:app:InvalidMaskImage', ...
+                        'Mask for %s must be a single grayscale plane matching the image size.', ...
+                        image.Name);
+                end
+                masks{k} = values ~= 0;
+                sources{k} = struct('FilePath',string(file),'Connectivity',4, ...
+                    'ForegroundRule',"Nonzero",'PixelClass',string(class(values)));
+            end
+            if any(arrayfun(@(image) ~isempty(image.Objects),images))
+                answer = uiconfirm(obj.Fig, ...
+                    'Importing masks replaces existing objects and their labels.', ...
+                    'Replace objects?', 'Options',{'Import','Cancel'}, ...
+                    'DefaultOption','Cancel','CancelOption','Cancel');
+                if ~strcmp(answer,'Import'), return; end
+            end
+
+            obj.Settings.IO.DefaultFolder = string(folder);
+            obj.Processing = true;
+            cleanup = onCleanup(@() obj.endProcessing());
+            [progress,progressCleanup] = obj.createProgressDialog("Importing masks...");
+            for k = 1:numel(images)
+                oops.runtime.updateProgress(progress,"Importing mask for "+images(k).Name, ...
+                    (k-1)/numel(images));
+                oops.analysis.Analyzer.importMask(images(k),masks{k},sources{k},obj.Settings);
+            end
+        end
+
         function runAnalysis(obj,stage)
         %RUNANALYSIS Run selected processing stages for the current model targets.
 
@@ -6744,6 +7105,7 @@ classdef GUI < handle
         %ENDPROCESSING Release the processing guard even when an operation throws.
 
             obj.Processing = false;
+            obj.ObjectPlotKey = "";
             try
                 obj.refreshNavigation();
                 obj.refreshColormapControls();

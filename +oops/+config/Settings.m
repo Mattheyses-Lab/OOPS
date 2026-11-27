@@ -19,12 +19,15 @@ classdef Settings < handle
         ObjectDisplay oops.config.ObjectDisplay
         ObjectSelection oops.config.ObjectSelection
         ObjectIntensityProfile oops.config.ObjectIntensityProfile
+        ObjectMidlineScan oops.config.ObjectMidlineScan
         PolarHistogram oops.config.PolarHistogram
         ScatterPlot oops.config.ScatterPlot
         SwarmPlot oops.config.SwarmPlot
         ScatterPlotAxes oops.config.ScatterPlotAxes
         SwarmPlotAxes oops.config.SwarmPlotAxes
         PolarHistogramAxes oops.config.PolarHistogramAxes
+        ObjectIntensityProfileAxes oops.config.ObjectIntensityProfileAxes
+        ObjectMidlineScanAxes oops.config.ObjectMidlineScanAxes
         Clustering oops.config.Clustering
     end
 
@@ -45,12 +48,15 @@ classdef Settings < handle
         ObjectDisplayChanged
         ObjectSelectionChanged
         ObjectIntensityProfileChanged
+        ObjectMidlineScanChanged
         PolarHistogramChanged
         ScatterPlotChanged
         SwarmPlotChanged
         ScatterPlotAxesChanged
         SwarmPlotAxesChanged
         PolarHistogramAxesChanged
+        ObjectIntensityProfileAxesChanged
+        ObjectMidlineScanAxesChanged
         ClusteringChanged
     end
 
@@ -70,12 +76,15 @@ classdef Settings < handle
             obj.ObjectDisplay = oops.config.ObjectDisplay();
             obj.ObjectSelection = oops.config.ObjectSelection();
             obj.ObjectIntensityProfile = oops.config.ObjectIntensityProfile();
+            obj.ObjectMidlineScan = oops.config.ObjectMidlineScan();
             obj.PolarHistogram = oops.config.PolarHistogram();
             obj.ScatterPlot = oops.config.ScatterPlot();
             obj.SwarmPlot = oops.config.SwarmPlot();
             obj.ScatterPlotAxes = oops.config.ScatterPlotAxes();
             obj.SwarmPlotAxes = oops.config.SwarmPlotAxes();
             obj.PolarHistogramAxes = oops.config.PolarHistogramAxes();
+            obj.ObjectIntensityProfileAxes = oops.config.ObjectIntensityProfileAxes();
+            obj.ObjectMidlineScanAxes = oops.config.ObjectMidlineScanAxes();
             obj.Clustering = oops.config.Clustering();
 
             % Subscribe to generic and domain-specific changes for every subsettings object.
@@ -211,12 +220,15 @@ classdef Settings < handle
                 "ObjectDisplay" ...
                 "ObjectSelection" ...
                 "ObjectIntensityProfile" ...
+                "ObjectMidlineScan" ...
                 "PolarHistogram" ...
                 "ScatterPlot" ...
                 "SwarmPlot" ...
                 "ScatterPlotAxes" ...
                 "SwarmPlotAxes" ...
                 "PolarHistogramAxes" ...
+                "ObjectIntensityProfileAxes" ...
+                "ObjectMidlineScanAxes" ...
                 "Clustering"];
         end
 

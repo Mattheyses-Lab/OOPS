@@ -85,6 +85,8 @@ classdef View < handle
 
                 if name == "LeftSource"
                     allowed(allowed == "Objects") = [];
+                else
+                    allowed(allowed == "ObjectPlots") = [];
                 end
 
                 if ~isscalar(value) || ~ismember(value,allowed)
@@ -167,7 +169,8 @@ classdef View < handle
                 struct('ID',"Scatterplot",'Label',"Scatterplot"), ...
                 struct('ID',"Swarmplot",'Label',"Swarmplot"), ...
                 struct('ID',"PolarHistogram",'Label',"Polar histogram"), ...
-                struct('ID',"Objects",'Label',"Objects")];
+                struct('ID',"Objects",'Label',"Object images"), ...
+                struct('ID',"ObjectPlots",'Label',"Object plots")];
         end
 
         function labels = sourceLabels(ids)

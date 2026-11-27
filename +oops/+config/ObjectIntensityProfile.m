@@ -7,6 +7,17 @@ classdef ObjectIntensityProfile < handle
 % Events carry Domain, Name, OldValue, and NewValue like DesmoSTORM.
 
     properties (Access=private)
+        ShowPixels_ (1,1) logical = true
+        ShowPeaks_ (1,1) logical = true
+        ShowAnnotations_ (1,1) logical = false
+        FitLineWidth_ (1,1) double {mustBeFinite,mustBePositive} = 4
+        FitLineStyle_ (1,1) string {mustBeMember(FitLineStyle_,["-","--",":","-."])} = "-"
+        PixelLinesWidth_ (1,1) double {mustBeFinite,mustBePositive} = 1
+        PixelLinesStyle_ (1,1) string {mustBeMember(PixelLinesStyle_,["-","--",":","-."])} = "-"
+        AzimuthLinesWidth_ (1,1) double {mustBeFinite,mustBePositive} = 1
+        AzimuthLinesStyle_ (1,1) string {mustBeMember(AzimuthLinesStyle_,["-","--",":","-."])} = "-"
+        AnnotationsWidth_ (1,1) double {mustBeFinite,mustBePositive} = 1
+        AnnotationsStyle_ (1,1) string {mustBeMember(AnnotationsStyle_,["-","--",":","-."])} = "--"
         FitLineColor_ (1,3) double {mustBeFinite,mustBeInRange(FitLineColor_,0,1)} = [0.0 0.0 0.0]
         PixelLinesColor_ (1,3) double {mustBeFinite,mustBeInRange(PixelLinesColor_,0,1)} = [0.5019607843137255 0.5019607843137255 0.5019607843137255]
         BackgroundColor_ (1,3) double {mustBeFinite,mustBeInRange(BackgroundColor_,0,1)} = [1.0 1.0 1.0]
@@ -16,6 +27,17 @@ classdef ObjectIntensityProfile < handle
     end
 
     properties (Dependent)
+        ShowPixels
+        ShowPeaks
+        ShowAnnotations
+        FitLineWidth
+        FitLineStyle
+        PixelLinesWidth
+        PixelLinesStyle
+        AzimuthLinesWidth
+        AzimuthLinesStyle
+        AnnotationsWidth
+        AnnotationsStyle
         FitLineColor
         PixelLinesColor
         BackgroundColor
@@ -30,6 +52,28 @@ classdef ObjectIntensityProfile < handle
     end
 
     methods
+        function v = get.ShowPixels(obj), v = obj.ShowPixels_; end
+        function set.ShowPixels(obj,v), obj.setValue("ShowPixels",v); end
+        function v = get.ShowPeaks(obj), v = obj.ShowPeaks_; end
+        function set.ShowPeaks(obj,v), obj.setValue("ShowPeaks",v); end
+        function v = get.ShowAnnotations(obj), v = obj.ShowAnnotations_; end
+        function set.ShowAnnotations(obj,v), obj.setValue("ShowAnnotations",v); end
+        function v = get.FitLineWidth(obj), v = obj.FitLineWidth_; end
+        function set.FitLineWidth(obj,v), obj.setValue("FitLineWidth",v); end
+        function v = get.FitLineStyle(obj), v = obj.FitLineStyle_; end
+        function set.FitLineStyle(obj,v), obj.setValue("FitLineStyle",v); end
+        function v = get.PixelLinesWidth(obj), v = obj.PixelLinesWidth_; end
+        function set.PixelLinesWidth(obj,v), obj.setValue("PixelLinesWidth",v); end
+        function v = get.PixelLinesStyle(obj), v = obj.PixelLinesStyle_; end
+        function set.PixelLinesStyle(obj,v), obj.setValue("PixelLinesStyle",v); end
+        function v = get.AzimuthLinesWidth(obj), v = obj.AzimuthLinesWidth_; end
+        function set.AzimuthLinesWidth(obj,v), obj.setValue("AzimuthLinesWidth",v); end
+        function v = get.AzimuthLinesStyle(obj), v = obj.AzimuthLinesStyle_; end
+        function set.AzimuthLinesStyle(obj,v), obj.setValue("AzimuthLinesStyle",v); end
+        function v = get.AnnotationsWidth(obj), v = obj.AnnotationsWidth_; end
+        function set.AnnotationsWidth(obj,v), obj.setValue("AnnotationsWidth",v); end
+        function v = get.AnnotationsStyle(obj), v = obj.AnnotationsStyle_; end
+        function set.AnnotationsStyle(obj,v), obj.setValue("AnnotationsStyle",v); end
 
         function v = get.FitLineColor(obj)
         %GET.FITLINECOLOR Return the stored FitLineColor setting.
@@ -119,6 +163,10 @@ classdef ObjectIntensityProfile < handle
                 'ForegroundColor',obj.ForegroundColor, ...
                 'AnnotationsColor',obj.AnnotationsColor, ...
                 'AzimuthLinesColor',obj.AzimuthLinesColor);
+            names = string(properties(obj));
+            for name = names(:).'
+                S.(name) = obj.(name);
+            end
         end
 
         function fromStruct(obj,S)

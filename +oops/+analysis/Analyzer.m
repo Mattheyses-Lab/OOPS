@@ -7,6 +7,17 @@ classdef Analyzer
 % Models only validate/store outputs; every processing step is callable without GUI.
 
     methods (Static)
+        function importMask(image,mask,source,settings)
+        %IMPORTMASK Replace external membership and measure the resulting objects.
+            if ~isfield(image.Results,'AverageIntensity')
+                corrected = oops.analysis.Analyzer.correctedStack(image);
+                image.setAverageIntensity(mean(corrected,3));
+            end
+            lists = oops.analysis.segment.objectsFromMask(mask,source.Connectivity);
+            image.setMask(mask,lists,oops.model.MaskProvenance.imported(source));
+            oops.analysis.Analyzer.measureObjects(image,settings);
+        end
+
 
         function corrected = flatField(stack,calibration)
         %FLATFIELD Delegate the numerical correction algorithm.

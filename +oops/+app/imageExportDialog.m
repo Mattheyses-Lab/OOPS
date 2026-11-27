@@ -13,8 +13,8 @@ options = [];
 dialog = uifigure(Name="Export images",WindowStyle="modal", ...
     Visible="off",AutoResizeChildren="off",Position=[100 100 900 520],Color=[.12 .12 .12], ...
     CloseRequestFcn=@cancel);
-main = uigridlayout(dialog,[4 1],ColumnWidth={'1x'}, ...
-    RowHeight={'1x','fit',72,'fit'},Padding=5,RowSpacing=5, ...
+main = uigridlayout(dialog,[3 1],ColumnWidth={'1x'}, ...
+    RowHeight={'1x','fit','fit'},Padding=5,RowSpacing=5, ...
     BackgroundColor=[.12 .12 .12]);
 
 % ControlTable retains its content height while this one-cell grid supplies
@@ -26,31 +26,17 @@ recipes = defaultRecipes();
 recipeTable = matlabx.ui.control.ControlTable(host,Columns=columns,Data=recipes);
 recipeTable.CellEditedFcn = @edited;
 
-rowButtons = uigridlayout(main,[1 4],ColumnWidth={90,90,90,'1x'}, ...
-    RowHeight={'fit'},Padding=0,ColumnSpacing=5,BackgroundColor=[.12 .12 .12]);
-uibutton(rowButtons,Text="Add",ButtonPushedFcn=@addRecipe);
-uibutton(rowButtons,Text="Duplicate",ButtonPushedFcn=@duplicateRecipe);
-uibutton(rowButtons,Text="Remove",ButtonPushedFcn=@removeRecipe);
-
-policy = uigridlayout(main,[2 4], ...
-    ColumnWidth={'fit','1x','fit','1x'},RowHeight={30,30}, ...
-    Padding=0,RowSpacing=5,ColumnSpacing=5,BackgroundColor=[.12 .12 .12]);
-uilabel(policy,Text="Existing files",FontColor=[.9 .9 .9]);
-existing = uidropdown(policy,Items=["Stop","Overwrite","Skip"], ...
-    ItemsData=["stop","overwrite","skip"],Value="stop");
-embed = uicheckbox(policy,Text="Embed LUTs where supported",Value=true, ...
+folders = uicheckbox(main,Text="One folder per project image",Value=false, ...
     FontColor=[.9 .9 .9]);
-folders = uicheckbox(policy,Text="One folder per project image",Value=false, ...
-    FontColor=[.9 .9 .9]);
-uilabel(policy,Text="OME-TIFF LUTs are embedded only for supported integer data.", ...
-    FontColor=[.65 .65 .65]);
-
-footer = uigridlayout(main,[1 3],ColumnWidth={'1x',70,70}, ...
+footer = uigridlayout(main,[1 6],ColumnWidth={70,70,70,'1x',70,70}, ...
     RowHeight={'fit'},Padding=0,ColumnSpacing=5,BackgroundColor=[.12 .12 .12]);
-uilabel(footer,Text="");
-uibutton(footer,Text="Cancel",ButtonPushedFcn=@cancel);
+uibutton(footer,Text="Add",ButtonPushedFcn=@addRecipe);
+uibutton(footer,Text="Duplicate",ButtonPushedFcn=@duplicateRecipe);
+uibutton(footer,Text="Remove",ButtonPushedFcn=@removeRecipe);
+cancelButton = uibutton(footer,Text="Cancel",ButtonPushedFcn=@cancel);
+cancelButton.Layout.Column = 5;
 continueButton = uibutton(footer,Text="Continue",ButtonPushedFcn=@accept);
-oops.app.styleDialogButtons(rowButtons);
+continueButton.Layout.Column = 6;
 oops.app.styleDialogButtons(footer,continueButton);
 
 oops.app.centerDialog(dialog);
@@ -97,8 +83,7 @@ uiwait(dialog);
                 "Duplicate recipes");
             return
         end
-        options = struct(Recipes=data,EmbedLUTs=embed.Value, ...
-            ImageFolders=folders.Value,ExistingFiles=string(existing.Value));
+        options = struct(Recipes=data,ImageFolders=folders.Value);
         uiresume(dialog);
         delete(dialog);
     end

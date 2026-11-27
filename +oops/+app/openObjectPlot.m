@@ -1,0 +1,37 @@
+function openObjectPlot(object,kind,settings)
+%OPENOBJECTPLOT Configure and display a standalone object fit or midline scan.
+
+options = oops.app.objectPlotDialog(kind,settings.toStruct());
+if isempty(options), return; end
+
+if kind == "Fit"
+    data = oops.analysis.objectIntensityFit(object);
+    renderer = oops.plot.ObjectIntensityFitRenderer(data,options);
+    title = "Intensity fit";
+else
+    sources = string(options.Source);
+    if sources == "Order and Intensity", sources = ["Order","Intensity"]; end
+    [distance,profiles] = oops.analysis.objectMidlineScan(object,sources,options);
+    style = options;
+    style.BackgroundColor = [1 1 1];
+    style.ForegroundColor = [0 0 0];
+    renderer = oops.plot.ObjectMidlineScanRenderer(distance,profiles,sources,style);
+    title = "Midline scan";
+end
+
+fig = uifigure('Name',char(title+" — "+object.Name),'Visible','off', ...
+    'Position',[100 100 650 350]);
+% PlotAxes detaches content on teardown. The standalone figure owns it.
+fig.DeleteFcn = @(~,~) delete(renderer);
+try
+    grid = uigridlayout(fig,[1 1],'Padding',0);
+    host = matlabx.ui.axes.PlotAxes(grid);
+    host.mount(renderer);
+    settings.fromStruct(options);
+    oops.app.centerDialog(fig);
+    fig.Visible = 'on';
+catch ME
+    delete(fig);
+    rethrow(ME);
+end
+end
