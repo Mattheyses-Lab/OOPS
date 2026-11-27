@@ -2,7 +2,7 @@ function [distance,profiles] = objectMidlineScan(object,sources,settings)
 %OBJECTMIDLINESCAN Sample object-only order and intensity along its midline.
 
 points = object.Midline;
-if size(points,1) < 2 || any(~isfinite(points),'all')
+if ~oops.analysis.hasUsableMidline(points)
     error('oops:plot:NoMidline','The active object has no usable midline.');
 end
 points = points([true;any(diff(points,1,1) ~= 0,2)],:);

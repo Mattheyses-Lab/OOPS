@@ -706,6 +706,8 @@ classdef GUI < handle
 
             end
 
+            obj.updateObjectCommands();
+
             if hasProject
                 dirtyMarker = "";
 
@@ -923,6 +925,34 @@ classdef GUI < handle
             if ~success
                 oops.Log.INFO("Image export cancelled.");
             end
+        end
+
+        function updateObjectCommands(obj)
+        %UPDATEOBJECTCOMMANDS Enable commands when their targets exist.
+            if ~isfield(obj.MenuUI,'MidlineScan'), return; end
+            project = obj.Project;
+            hasTargets = false;
+            hasObjects = false;
+            active = [];
+            if ~isempty(project)
+                group = project.ActiveGroup;
+                hasTargets = ~isempty(group) && ...
+                    (~isempty(group.SelectedImageIDs) || ~isempty(group.ActiveImage));
+                active = project.ActiveObject;
+                hasObjects = ~isempty(active);
+                if ~hasObjects
+                    for group = reshape(project.Groups,1,[])
+                        hasObjects = any(arrayfun(@(image) ~isempty(image.Objects),group.Images));
+                        if hasObjects, break; end
+                    end
+                end
+            end
+            obj.MenuUI.ImportMasks.Enable = matlab.lang.OnOffSwitchState(hasTargets);
+            obj.MenuUI.AuxiliaryChannels.Enable = matlab.lang.OnOffSwitchState(hasTargets);
+            obj.MenuUI.TiledOverview.Enable = matlab.lang.OnOffSwitchState(hasObjects);
+            obj.MenuUI.IntensityMontage.Enable = matlab.lang.OnOffSwitchState(~isempty(active));
+            obj.MenuUI.Plot.Enable = matlab.lang.OnOffSwitchState(~isempty(active));
+            obj.MenuUI.MidlineScan.Enable = matlab.lang.OnOffSwitchState(~isempty(active));
         end
 
         function buildWindow(obj)
@@ -2617,7 +2647,7 @@ classdef GUI < handle
             obj.MenuUI.AuxiliaryChannels = uimenu(file, ...
                 'Text','Import auxiliary channels...', ...
                 'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.chooseAuxiliaryChannels()));
-            uimenu(file,'Text','Import masks...', ...
+            obj.MenuUI.ImportMasks = uimenu(file,'Text','Import masks...', ...
                 'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.importMasks()));
             obj.MenuUI.Export = uimenu(file,'Text','Export','Separator','on');
             uimenu(obj.MenuUI.Export,'Text','Summary tables (.xlsx)...', ...
@@ -2684,16 +2714,17 @@ classdef GUI < handle
             uimenu(objects,'Text','Delete by property...', ...
                 'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.deleteByProperty()));
 
-            uimenu(objects,'Text','Tiled overview...','Separator','on', ...
+            obj.MenuUI.TiledOverview = uimenu(objects,'Text','Tiled overview...','Separator','on', ...
                 'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.openObjectImageView("Overview")));
-            uimenu(objects,'Text','Intensity montage...', ...
+            obj.MenuUI.IntensityMontage = uimenu(objects,'Text','Intensity montage...', ...
                 'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.openObjectImageView("Montage")));
 
             plots = uimenu(obj.Fig,'Text','Plot');
+            obj.MenuUI.Plot = plots;
             objectPlots = uimenu(plots,'Text','Object');
             uimenu(objectPlots,'Text','Intensity fit...', ...
                 'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.openObjectPlot("Fit")));
-            uimenu(objectPlots,'Text','Midline scan...', ...
+            obj.MenuUI.MidlineScan = uimenu(objectPlots,'Text','Midline scan...', ...
                 'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.openObjectPlot("Scan")));
 
             % Settings menu containing JSON save/load actions.
@@ -2973,6 +3004,7 @@ classdef GUI < handle
                     obj.refreshObjectViewerOverlays();
                 end
             elseif e.Name == "ObjectMidline"
+                obj.updateObjectCommands();
                 if obj.Settings.View.RightSource == "Objects", obj.refreshObjectViewerOverlays(); end
                 if obj.Settings.View.LeftSource == "ObjectPlots"
                     obj.ObjectPlotKey = "";
@@ -2999,6 +3031,7 @@ classdef GUI < handle
 
             obj.syncTree(obj.GroupsTree,p.Groups,p.ActiveGroupID,p.SelectedGroupIDs);
             obj.syncObjectLabelButtons();
+            obj.updateObjectCommands();
 
             % Active/target group supplying its owned images and bookmarks.
             group = p.ActiveGroup;
@@ -4503,7 +4536,11 @@ classdef GUI < handle
                     host.clear();
                     if ~isempty(renderer), delete(renderer); end
                     obj.ObjectPlotPanels(k).Title = titles(k)+" — Unavailable";
-                    oops.Log.DEBUG(titles(k)+" unavailable: "+string(ME.message));
+                    if strcmp(ME.identifier,'oops:plot:NoMidline')
+                        oops.Log.WARN("Midline scan unavailable for "+region.Name+": no usable midline.");
+                    else
+                        oops.Log.DEBUG(titles(k)+" unavailable: "+string(ME.message));
+                    end
                 end
             end
         end
@@ -4650,7 +4687,10 @@ classdef GUI < handle
 
             % Convert the stored parent-image [x y] midline into this crop.
             midline = region.Midline;
-            hasMidline = ~isempty(midline) && all(isfinite(midline),'all');
+            hasMidline = oops.analysis.hasUsableMidline(midline);
+            if ~hasMidline && any(cellfun(@(tool) tool.Enabled,obj.ObjectViewerMidlineTools))
+                oops.Log.WARN("Midline overlay unavailable for "+region.Name+": no usable midline.");
+            end
 
             if hasMidline
                 localRC = geometry.toLocal(midline(:,[2 1]));
@@ -6944,7 +6984,7 @@ classdef GUI < handle
             else
                 settings = obj.Settings.ObjectMidlineScan;
             end
-            oops.app.openObjectPlot(obj.Project.ActiveObject,kind,settings);
+            oops.app.openObjectPlot(obj.Project.ActiveObject,kind,settings,obj.Fig);
         end
 
         function importMasks(obj)

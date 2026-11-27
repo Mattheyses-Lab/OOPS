@@ -1,5 +1,12 @@
-function openObjectPlot(object,kind,settings)
+function openObjectPlot(object,kind,settings,parent)
 %OPENOBJECTPLOT Configure and display a standalone object fit or midline scan.
+
+if kind == "Scan" && ~oops.analysis.hasUsableMidline(object.Midline)
+    message = "Midline scan unavailable for "+object.Name+": no usable midline.";
+    oops.Log.WARN(message);
+    uialert(parent,message,"Midline scan unavailable",Icon="warning");
+    return;
+end
 
 options = oops.app.objectPlotDialog(kind,settings.toStruct());
 if isempty(options), return; end
