@@ -19,6 +19,7 @@ classdef GUIStyle < handle
         FooterBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(FooterBackgroundColor,0,1)} = [.199 .199 .199]
         FooterFontColor (1,3) double {mustBeFinite,mustBeInRange(FooterFontColor,0,1)} = [0.9 0.9 0.9]
         PanelTitleFontColor (1,3) double {mustBeFinite,mustBeInRange(PanelTitleFontColor,0,1)} = [0.9 0.9 0.9]
+        AccordionCollapsedTitleFontColor (1,3) double {mustBeFinite,mustBeInRange(AccordionCollapsedTitleFontColor,0,1)} = [.72 .72 .72]
         AccordionTitleFontColor (1,3) double {mustBeFinite,mustBeInRange(AccordionTitleFontColor,0,1)} = [0.9 0.9 0.9]
         AccordionHoverTitleBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(AccordionHoverTitleBackgroundColor,0,1)} = [0.1450980392156863 0.1450980392156863 0.1450980392156863]
         EditfieldFontColor (1,3) double {mustBeFinite,mustBeInRange(EditfieldFontColor,0,1)} = [.9 .9 .9]
@@ -158,6 +159,12 @@ classdef GUIStyle < handle
             old = obj.PanelTitleFontColor;
             obj.PanelTitleFontColor = value;
             obj.emitChange("PanelTitleFontColor",old,obj.PanelTitleFontColor);
+        end
+
+        function set.AccordionCollapsedTitleFontColor(obj,value)
+            old = obj.AccordionCollapsedTitleFontColor;
+            obj.AccordionCollapsedTitleFontColor = value;
+            obj.emitChange("AccordionCollapsedTitleFontColor",old,obj.AccordionCollapsedTitleFontColor);
         end
 
         function set.AccordionTitleFontColor(obj,value)

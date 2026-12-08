@@ -18,6 +18,8 @@ function styleControls(container,style,paneColor)
                 if ~isempty(paneColor)
                     child.BackgroundColor = paneColor;
                 end
+                child.EditFieldBackgroundColor = style.EditfieldBackgroundColor;
+                child.EditFieldFontColor = style.EditfieldFontColor;
             case {'matlab.ui.control.EditField','matlab.ui.control.NumericEditField', ...
                     'matlab.ui.control.TextArea'}
                 set(child,BackgroundColor=style.EditfieldBackgroundColor, ...
