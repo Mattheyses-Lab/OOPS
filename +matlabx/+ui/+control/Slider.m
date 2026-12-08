@@ -67,6 +67,13 @@ classdef Slider < matlab.ui.componentcontainer.ComponentContainer
     end
 
 
+    properties (SetObservable, AbortSet)
+        % Numeric field background, or [] for the native default.
+        EditFieldBackgroundColor double {matlabx.internal.mustBeOptionalRGB} = []
+        % Numeric field text color, or [] for the native default.
+        EditFieldFontColor double {matlabx.internal.mustBeOptionalRGB} = []
+    end
+
     % dependent public properties with private backing
     properties(Dependent=true)
         % format specifier for numeric editfields
@@ -181,6 +188,9 @@ classdef Slider < matlab.ui.componentcontainer.ComponentContainer
 
         % editfields for text control of slider values. Scalar mode uses field 1.
         sliderValueEditField (:,1) matlab.ui.control.NumericEditField
+        % Native numeric field colors captured before any overrides.
+        DefaultEditFieldBackgroundColor
+        DefaultEditFieldFontColor
 
         % listeners for property-based updates (ThumbFaceColor, etc.)
         L event.listener = event.listener.empty
@@ -323,6 +333,11 @@ classdef Slider < matlab.ui.componentcontainer.ComponentContainer
             obj.sliderValueEditField(2).Layout.Row    = 2;
             obj.sliderValueEditField(2).Layout.Column = 3;
 
+            % Both fields share the same native defaults and styling.
+            obj.DefaultEditFieldBackgroundColor = obj.sliderValueEditField(1).BackgroundColor;
+            obj.DefaultEditFieldFontColor = obj.sliderValueEditField(1).FontColor;
+            obj.applyEditFieldColors();
+
             % Register with FigureEventHub so dragging keeps working even when
             % the pointer moves quickly across child graphics objects.
             obj.Hub = matlabx.ui.interaction.FigureEventHub.ensure(obj.parentFig);
@@ -344,6 +359,8 @@ classdef Slider < matlab.ui.componentcontainer.ComponentContainer
             obj.L(end+1) = addlistener(obj,{'TrackColor','TrackEdgeColor'},'PostSet',@(~,~)obj.updateTrackPatchColors());
             obj.L(end+1) = addlistener(obj,{'Colormap','RangeEdgeColor'},'PostSet',@(~,~)obj.updateRangePatchColors());
             obj.L(end+1) = addlistener(obj,{'BackgroundColor','ThumbFaceColor','ThumbEdgeColor'},'PostSet',@(~,~)obj.onColorsChanged());
+            obj.L(end+1) = addlistener(obj,{'EditFieldBackgroundColor','EditFieldFontColor'}, ...
+                'PostSet',@(~,~)obj.applyEditFieldColors());
             obj.L(end+1) = addlistener(obj,{'TrackHeight','RangeHeight','Height'},'PostSet',@(~,~)obj.onDimensionsChanged());
             obj.L(end+1) = addlistener(obj,'Limits','PostSet',@(~,~)obj.onLimitsChanged());
 
@@ -575,6 +592,15 @@ classdef Slider < matlab.ui.componentcontainer.ComponentContainer
             obj.sliderThumb(2).FaceColor = obj.ThumbFaceColor;
             obj.sliderThumb(1).EdgeColor = obj.ThumbEdgeColor;
             obj.sliderThumb(2).EdgeColor = obj.ThumbEdgeColor;
+        end
+
+        function applyEditFieldColors(obj)
+        %APPLYEDITFIELDCOLORS Style both fields so mode changes retain the colors.
+            background = obj.EditFieldBackgroundColor;
+            foreground = obj.EditFieldFontColor;
+            if isempty(background), background = obj.DefaultEditFieldBackgroundColor; end
+            if isempty(foreground), foreground = obj.DefaultEditFieldFontColor; end
+            set(obj.sliderValueEditField,BackgroundColor=background,FontColor=foreground);
         end
 
         function onDimensionsChanged(obj)

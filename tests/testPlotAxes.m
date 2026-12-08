@@ -44,6 +44,37 @@ function teardown(t)
     delete(t.TestData.Figure);
 end
 
+function testScatterHullStackSurvivesSeriesChanges(t)
+%TESTSCATTERHULLSTACKSURVIVESSERIESCHANGES Keep unrelated children in the stack.
+    host = t.TestData.A;
+    renderer = t.TestData.Scatter;
+    host.mount(renderer);
+    ax = host.Axes;
+    % A descendant patch is not a direct child that can be reordered.
+    group = hggroup(ax);
+    patch(group,NaN,NaN,'k');
+    outsidePatch = patch(ax,NaN,NaN,'k');
+    for count = [1 3 2 0 3]
+        for hullVisible = [false true]
+            x = repmat({[1 2 3 4]},1,count);
+            y = repmat({[1 3 2 4]},1,count);
+            colors = repmat({[0.2 0.4 0.6]},1,count);
+            renderer.update(matlabx.ui.axes.plot.ScatterData( ...
+                XData=x,YData=y,CData=colors,SeriesNames="Group " + (1:count)), ...
+                matlabx.ui.axes.plot.ScatterStyle( ...
+                    HullVisible=hullVisible,LegendVisible=true));
+            children = ax.Children;
+            t.verifyTrue(any(children == group));
+            t.verifyTrue(any(children == outsidePatch));
+            if hullVisible && count > 0
+                t.verifyTrue(all(isgraphics(children(end-count+1:end),'patch')));
+                t.verifyFalse(any(children(end-count+1:end) == outsidePatch));
+                t.verifyTrue(isgraphics(ax.Legend));
+            end
+        end
+    end
+end
+
 function testTransferAndDisplacement(t)
     a=t.TestData.A; b=t.TestData.B;
     s=t.TestData.Scatter; v=t.TestData.Violin;
