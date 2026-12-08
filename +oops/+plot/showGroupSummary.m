@@ -1,4 +1,4 @@
-function showGroupSummary(groupNames,measurementName,series)
+function showGroupSummary(groupNames,measurementName,series,style)
 %SHOWGROUPSUMMARY Display and export descriptive statistics for a swarm plot.
 
     % The renderer uses NaN placeholders for groups with no plotted points.
@@ -26,15 +26,19 @@ function showGroupSummary(groupNames,measurementName,series)
     if isempty(data)
         title = title + " — No plotted points";
     end
-    fig = uifigure(Name=title,Position=[100 100 900 400],Visible="off");
-    layout = uigridlayout(fig,[2 1],RowHeight={'1x',24},Padding=5,RowSpacing=5);
-    uitable(layout,Data=data,RowName={},ColumnWidth="auto");
+    fig = uifigure(Name=title,Position=[100 100 900 400],Visible="off",Color=style.DialogBackgroundColor);
+    layout = uigridlayout(fig,[2 1],RowHeight={'1x',24},Padding=5,RowSpacing=5, ...
+        BackgroundColor=style.DialogBackgroundColor);
+    uitable(layout,Data=data,RowName={},ColumnWidth="auto", ...
+        BackgroundColor=style.DialogContentBackgroundColor);
     buttons = uigridlayout(layout,[1 3], ...
-        ColumnWidth={'1x',80,80},Padding=0,ColumnSpacing=5);
+        ColumnWidth={'1x',80,80},Padding=0,ColumnSpacing=5,BackgroundColor=style.DialogBackgroundColor);
     copy = uibutton(buttons,Text="Copy",ButtonPushedFcn=@(~,~) copySummary(fig,data));
     copy.Layout.Column = 2;
     export = uibutton(buttons,Text="Export",ButtonPushedFcn=@(~,~) exportSummary(fig,data));
     export.Layout.Column = 3;
+    oops.app.styleControls(ancestor(buttons,'figure'),style);
+    oops.app.styleDialogButtons(buttons,export,style);
     oops.app.centerDialog(fig);
     fig.Visible = "on";
 end

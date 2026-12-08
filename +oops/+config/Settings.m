@@ -28,6 +28,7 @@ classdef Settings < handle
         PolarHistogramAxes oops.config.PolarHistogramAxes
         ObjectIntensityProfileAxes oops.config.ObjectIntensityProfileAxes
         ObjectMidlineScanAxes oops.config.ObjectMidlineScanAxes
+        GUIStyle oops.config.GUIStyle
         Clustering oops.config.Clustering
     end
 
@@ -57,6 +58,7 @@ classdef Settings < handle
         PolarHistogramAxesChanged
         ObjectIntensityProfileAxesChanged
         ObjectMidlineScanAxesChanged
+        GUIStyleChanged
         ClusteringChanged
     end
 
@@ -85,6 +87,7 @@ classdef Settings < handle
             obj.PolarHistogramAxes = oops.config.PolarHistogramAxes();
             obj.ObjectIntensityProfileAxes = oops.config.ObjectIntensityProfileAxes();
             obj.ObjectMidlineScanAxes = oops.config.ObjectMidlineScanAxes();
+            obj.GUIStyle = oops.config.GUIStyle();
             obj.Clustering = oops.config.Clustering();
 
             % Subscribe to generic and domain-specific changes for every subsettings object.
@@ -229,7 +232,8 @@ classdef Settings < handle
                 "PolarHistogramAxes" ...
                 "ObjectIntensityProfileAxes" ...
                 "ObjectMidlineScanAxes" ...
-                "Clustering"];
+                "Clustering" ...
+                "GUIStyle"];
         end
 
         function file = defaultFile()

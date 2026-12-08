@@ -10,22 +10,24 @@ arguments
     title (1,1) string
     items table
     actions (1,1) struct
+    opts.Style (1,1) oops.config.GUIStyle = oops.config.GUIStyle()
     opts.ItemName (1,1) string = "item"
     opts.AllowMerge (1,1) logical = false
     opts.ShowID (1,1) logical = false
     opts.ShowHotkey (1,1) logical = false
 end
 
+style = opts.Style;
 applied = false;
 original = items;
 dialog = uifigure('Name',char(title),'WindowStyle','normal', ...
     'AutoResizeChildren','off','Position',[100 100 520 500], ...
-    'Color',[.12 .12 .12]);
+    'Color',style.DialogBackgroundColor);
 oops.app.centerDialog(dialog);
 
 grid = uigridlayout(dialog,[2 1], ...
     'RowHeight',{'1x','fit'},'ColumnWidth',{'1x'}, ...
-    'Padding',5,'RowSpacing',5,'BackgroundColor',[.12 .12 .12]);
+    'Padding',5,'RowSpacing',5,'BackgroundColor',style.DialogBackgroundColor);
 
 host = uigridlayout(grid,[1 1], ...
     'RowHeight',{'fit'},'ColumnWidth',{'1x'}, ...
@@ -51,6 +53,8 @@ if opts.ShowHotkey
 end
 
 tableUI = matlabx.ui.control.ControlTable(host, ...
+    HeaderBackgroundColor=style.DialogTitleBackgroundColor, ...
+    CellBackgroundColor=style.DialogContentBackgroundColor, ...
     Columns=columns,Data=items,SelectionMode="multiple",Reorderable=true);
 tableUI.RowOperationRequestedFcn = @validateRowOperation;
 tableUI.NewRowFcn = @(~) actions.New(tableUI.Data);
@@ -60,7 +64,7 @@ if opts.AllowMerge, buttonWidths{end+1} = 'fit'; end
 buttonWidths = [buttonWidths,{'1x',70,70}];
 buttons = uigridlayout(grid,[1 numel(buttonWidths)], ...
     'ColumnWidth',buttonWidths,'RowHeight',{'fit'}, ...
-    'Padding',0,'ColumnSpacing',5,'BackgroundColor',[.12 .12 .12]);
+    'Padding',0,'ColumnSpacing',5,'BackgroundColor',style.DialogBackgroundColor);
 uibutton(buttons,'Text',char("Add "+opts.ItemName), ...
     'ButtonPushedFcn',@(~,~) tableUI.addNewRow());
 deleteButton = uibutton(buttons,'Text','Delete selected', ...
@@ -75,7 +79,8 @@ cancelButton = uibutton(buttons,'Text','Cancel','ButtonPushedFcn',@(~,~) cancel(
 cancelButton.Layout.Column = numel(buttonWidths)-1;
 applyButton = uibutton(buttons,'Text','Apply','ButtonPushedFcn',@(~,~) apply());
 applyButton.Layout.Column = numel(buttonWidths);
-oops.app.styleDialogButtons(buttons,applyButton);
+oops.app.styleControls(ancestor(buttons,'figure'),style);
+oops.app.styleDialogButtons(buttons,applyButton,style);
 
 tableUI.SelectionChangedFcn = @(~,~) updateButtons();
 updateButtons();

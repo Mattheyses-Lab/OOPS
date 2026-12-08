@@ -83,6 +83,17 @@ object crops, command-window/file/UI logging, object construction from externall
 generated masks, and the first redesigned UI. Correction, puncta/filament segmentation, and four-angle polarization analysis
 are accessible through `oops.analysis.Analyzer` and the GUI.
 
+**Objects → Label using k-means…** previews clustering from selected scalar
+measurements before creating new project labels. Automatic mode compares mean
+silhouette scores using the chosen distance. Applying a preview assigns the
+new labels to clustered objects and preserves the existing label registry.
+Objects missing any selected measurement retain their labels.
+
+Each eligible object currently has equal weight. A future improvement is
+balanced fitting by image or group, so fields or conditions with many objects
+have less influence on the result. That design should consider weighting in
+feature scaling, fitting, and automatic cluster-count evaluation together.
+
 The updated matlabx GUI uses MATLAB R2026b toolbar APIs. Headless foundation
 and analysis checks also pass in R2025b. Image Processing Toolbox is required for
 `oops.analysis.segment.objectsFromMask`. matlabx and Bio-Formats are bundled;

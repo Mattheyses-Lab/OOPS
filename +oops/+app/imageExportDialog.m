@@ -2,34 +2,38 @@
 % Copyright (C) 2026 William Dean
 % SPDX-License-Identifier: GPL-3.0-or-later
 
-function options = imageExportDialog(parent)
+function options = imageExportDialog(parent,style)
 %IMAGEEXPORTDIALOG Collect an editable set of image-export recipes.
 
 arguments
     parent (1,1) matlab.ui.Figure
+    style (1,1) oops.config.GUIStyle = oops.config.GUIStyle()
 end
 
 options = [];
 dialog = uifigure(Name="Export images",WindowStyle="modal", ...
-    Visible="off",AutoResizeChildren="off",Position=[100 100 900 520],Color=[.12 .12 .12], ...
+    Visible="off",AutoResizeChildren="off",Position=[100 100 900 520],Color=style.DialogBackgroundColor, ...
     CloseRequestFcn=@cancel);
 main = uigridlayout(dialog,[3 1],ColumnWidth={'1x'}, ...
     RowHeight={'1x','fit','fit'},Padding=5,RowSpacing=5, ...
-    BackgroundColor=[.12 .12 .12]);
+    BackgroundColor=style.DialogBackgroundColor);
 
 % ControlTable retains its content height while this one-cell grid supplies
 % the scrolling viewport.
 host = uigridlayout(main,[1 1],ColumnWidth={'1x'},RowHeight={'fit'}, ...
-    Padding=0,Scrollable='on',BackgroundColor=[.12 .12 .12]);
+    Padding=0,Scrollable='on',BackgroundColor=style.DialogContentBackgroundColor);
 columns = recipeColumns();
 recipes = defaultRecipes();
-recipeTable = matlabx.ui.control.ControlTable(host,Columns=columns,Data=recipes);
+recipeTable = matlabx.ui.control.ControlTable(host, ...
+    HeaderBackgroundColor=style.DialogTitleBackgroundColor, ...
+    CellBackgroundColor=style.DialogContentBackgroundColor, ...
+    Columns=columns,Data=recipes);
 recipeTable.CellEditedFcn = @edited;
 
 folders = uicheckbox(main,Text="One folder per project image",Value=false, ...
     FontColor=[.9 .9 .9]);
 footer = uigridlayout(main,[1 6],ColumnWidth={70,70,70,'1x',70,70}, ...
-    RowHeight={'fit'},Padding=0,ColumnSpacing=5,BackgroundColor=[.12 .12 .12]);
+    RowHeight={'fit'},Padding=0,ColumnSpacing=5,BackgroundColor=style.DialogBackgroundColor);
 uibutton(footer,Text="Add",ButtonPushedFcn=@addRecipe);
 uibutton(footer,Text="Duplicate",ButtonPushedFcn=@duplicateRecipe);
 uibutton(footer,Text="Remove",ButtonPushedFcn=@removeRecipe);
@@ -37,7 +41,8 @@ cancelButton = uibutton(footer,Text="Cancel",ButtonPushedFcn=@cancel);
 cancelButton.Layout.Column = 5;
 continueButton = uibutton(footer,Text="Continue",ButtonPushedFcn=@accept);
 continueButton.Layout.Column = 6;
-oops.app.styleDialogButtons(footer,continueButton);
+oops.app.styleControls(ancestor(footer,'figure'),style);
+oops.app.styleDialogButtons(footer,continueButton,style);
 
 oops.app.centerDialog(dialog);
 dialog.Visible = 'on';

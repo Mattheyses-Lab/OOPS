@@ -1,13 +1,15 @@
-function options = tiledOverviewDialog(methods)
+function options = tiledOverviewDialog(methods,style)
 %TILEDOVERVIEWDIALOG Configure source, display transform, and tile layout.
 options = [];
-background = [.12 .12 .12];
+background = style.DialogBackgroundColor;
 dialog = uifigure(Name="Tiled overview",WindowStyle="modal",Visible="off", ...
     Position=[100 100 460 300],Color=background,CloseRequestFcn=@cancel);
 root = uigridlayout(dialog,[2 1],RowHeight={'1x','fit'},ColumnWidth={'1x'}, ...
     Padding=5,RowSpacing=5,BackgroundColor=background);
 form = uigridlayout(root,[8 2],RowHeight=repmat({'fit'},1,8), ...
-    ColumnWidth={'1x','1x'},Padding=5,RowSpacing=5,BackgroundColor=[.18 .18 .18]);
+    ColumnWidth={'1x','1x'},Padding=5,RowSpacing=5,BackgroundColor=style.DialogContentBackgroundColor);
+
+if nargin < 2, style = oops.config.GUIStyle(); end
 
 groupBy = choice("Group by",["Label","Image","Group"]);
 domain = choice("Tile source",["Average intensity","Order","Azimuth","Mask"]);
@@ -33,7 +35,8 @@ cancelButton = uibutton(footer,Text="Cancel",ButtonPushedFcn=@cancel);
 cancelButton.Layout.Column = 2;
 show = uibutton(footer,Text="Show",ButtonPushedFcn=@accept);
 show.Layout.Column = 3;
-oops.app.styleDialogButtons(footer,show);
+oops.app.styleControls(ancestor(footer,'figure'),style);
+oops.app.styleDialogButtons(footer,show,style);
 oops.app.centerDialog(dialog);
 dialog.Visible = 'on';
 uiwait(dialog);

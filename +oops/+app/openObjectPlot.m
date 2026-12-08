@@ -1,5 +1,7 @@
-function openObjectPlot(object,kind,settings,parent)
+function openObjectPlot(object,kind,settings,parent,style)
 %OPENOBJECTPLOT Configure and display a standalone object fit or midline scan.
+
+if nargin < 5, style = oops.config.GUIStyle(); end
 
 if kind == "Scan" && ~oops.analysis.hasUsableMidline(object.Midline)
     message = "Midline scan unavailable for "+object.Name+": no usable midline.";
@@ -8,7 +10,7 @@ if kind == "Scan" && ~oops.analysis.hasUsableMidline(object.Midline)
     return;
 end
 
-options = oops.app.objectPlotDialog(kind,settings.toStruct());
+options = oops.app.objectPlotDialog(kind,settings.toStruct(),style);
 if isempty(options), return; end
 
 if kind == "Fit"
@@ -27,11 +29,11 @@ else
 end
 
 fig = uifigure('Name',char(title+" — "+object.Name),'Visible','off', ...
-    'Position',[100 100 650 350]);
+    'Position',[100 100 650 350],'Color',style.DialogBackgroundColor);
 % PlotAxes detaches content on teardown. The standalone figure owns it.
 fig.DeleteFcn = @(~,~) delete(renderer);
 try
-    grid = uigridlayout(fig,[1 1],'Padding',0);
+    grid = uigridlayout(fig,[1 1],'Padding',0,'BackgroundColor',style.DialogContentBackgroundColor);
     host = matlabx.ui.axes.PlotAxes(grid);
     host.mount(renderer);
     settings.fromStruct(options);

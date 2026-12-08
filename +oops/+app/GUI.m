@@ -83,6 +83,7 @@ classdef GUI < handle
         OwnsLogger (1,1) logical = false
         Refreshing (1,1) logical = false
         SyncingOverlays (1,1) logical = false
+        ApplyingClusterLabels (1,1) logical = false
         Resizing (1,1) logical = false
         Processing (1,1) logical = false
         MenuUI struct = struct()
@@ -169,6 +170,7 @@ classdef GUI < handle
                 obj.buildObjectViewers();
                 obj.buildPlots();
                 obj.buildMenus();
+                obj.applyGUIStyle(obj.Settings.GUIStyle);
                 if ~isempty(obj.Project)
                     obj.bindEvents();
                     obj.reconcileActive();
@@ -249,7 +251,7 @@ classdef GUI < handle
             if strcmp(obj.Fig.Visible,'on')
                 delete(cleanupProgress);
                 plan = oops.app.primaryChannelImportDialog( ...
-                    obj.Fig,inputs,imageNames,obj.Project.Channels);
+                    obj.Fig,inputs,imageNames,obj.Project.Channels,obj.Settings.GUIStyle);
             else
                 plan = defaultPrimaryChannelPlan( ...
                     inputs,imageNames,obj.Project.Channels);
@@ -331,6 +333,7 @@ classdef GUI < handle
             obj.Project = oops.model.Project.empty(0,1);
             obj.OwnsProject = false;
             obj.Settings = settings;
+            obj.applyGUIStyle(obj.Settings.GUIStyle);
 
             if owned
                 delete(project);
@@ -599,6 +602,7 @@ classdef GUI < handle
             obj.Listeners = event.listener.empty();
             obj.Project = project;
             obj.Settings = project.Settings;
+            obj.applyGUIStyle(obj.Settings.GUIStyle);
             obj.OwnsProject = owned;
 
             if oldOwned && ~isempty(oldProject)
@@ -902,7 +906,7 @@ classdef GUI < handle
                 return;
             end
 
-            options = oops.app.imageExportDialog(obj.Fig);
+            options = oops.app.imageExportDialog(obj.Fig,obj.Settings.GUIStyle);
             obj.focusWindow();
             if isempty(options)
                 oops.Log.INFO("Image export cancelled.");
@@ -959,6 +963,7 @@ classdef GUI < handle
             obj.MenuUI.ImportMasks.Enable = matlab.lang.OnOffSwitchState(hasTargets);
             obj.MenuUI.AuxiliaryChannels.Enable = matlab.lang.OnOffSwitchState(hasTargets);
             obj.MenuUI.TiledOverview.Enable = matlab.lang.OnOffSwitchState(hasObjects);
+            obj.MenuUI.ClusterObjects.Enable = matlab.lang.OnOffSwitchState(hasObjects);
             obj.MenuUI.IntensityMontage.Enable = matlab.lang.OnOffSwitchState(~isempty(active));
             obj.MenuUI.Plot.Enable = matlab.lang.OnOffSwitchState(~isempty(active));
             obj.MenuUI.MidlineScan.Enable = matlab.lang.OnOffSwitchState(~isempty(active));
@@ -970,10 +975,10 @@ classdef GUI < handle
             obj.Fig = uifigure('Name','OOPS','Tag',oops.Info.MainFigureTag, ...
                 'Visible','off','AutoResizeChildren','off','Position',[80 80 1400 850],'Color',[.12 .12 .12], ...
                 'CloseRequestFcn',@(~,~) obj.requestApplicationClose());
-            paneColor = [.1294 .1294 .1294];
+            paneColor = obj.Settings.GUIStyle.BackgroundColor;
             obj.Grid = uigridlayout(obj.Fig,[2 3],'ColumnWidth',{'fit','1x','fit'}, ...
                 'RowHeight',{'1x','fit'},'Padding',[1 1 1 0],'ColumnSpacing',1,'RowSpacing',1, ...
-                'BackgroundColor',[.4902 .4902 .4902]);
+                'BackgroundColor',obj.Settings.GUIStyle.BorderColor);
             obj.LeftPane = uigridlayout(obj.Grid,[1 1],'ColumnWidth',{obj.LeftPaneWidth}, ...
                 'RowHeight',{'fit'},'Padding',0,'Scrollable','on', ...
                 'BackgroundColor',paneColor);
@@ -1055,9 +1060,10 @@ classdef GUI < handle
         function buildAccordion(obj)
         %BUILDACCORDION Match DesmoSTORM item styling and compact five-pixel spacing.
 
+            style = obj.Settings.GUIStyle;
             obj.SettingsAccordion = matlabx.ui.container.Accordion(obj.LeftPane, ...
-                'ItemSpacing',0,'BorderWidth',0,'BorderColor',[.18 .18 .18], ...
-                'Padding',0,'BackgroundColor',[.12 .12 .12]);
+                'ItemSpacing',0,'BorderWidth',0,'BorderColor',style.AccordionPaneBackgroundColor, ...
+                'Padding',0,'BackgroundColor',style.LeftPaneBackgroundColor);
 
             % Ordered item titles for navigation and settings sections.
             titles = ["Groups","Images","Objects","Labels", ...
@@ -1067,10 +1073,10 @@ classdef GUI < handle
 
             % Create the accordion items in their intended display order.
             for title = titles
-                obj.SettingsAccordion.addItem(Title=title,BorderColor=[.49 .49 .49], ...
-                    TitleBackgroundColor=[.12 .12 .12],HoverTitleBackgroundColor=[.3 .3 .3], ...
-                    PaneBackgroundColor=[.18 .18 .18],FontColor=[.85 .85 .85], ...
-                    BorderWidth=0.5,ExpandedBorderWidth=0.5,TitlePadding=1);
+                obj.SettingsAccordion.addItem(Title=title,BorderColor=style.BorderColor, ...
+                    TitleBackgroundColor=style.AccordionTitleBackgroundColor,HoverTitleBackgroundColor=style.AccordionHoverTitleBackgroundColor, ...
+                    PaneBackgroundColor=style.AccordionPaneBackgroundColor,FontColor=style.AccordionTitleFontColor, ...
+                    BorderWidth=0,ExpandedBorderWidth=0,TitlePadding=1);
             end
 
             obj.GroupsTree = obj.buildTree("Groups",140);
@@ -1464,7 +1470,8 @@ classdef GUI < handle
 
             % Plain tree selection chooses the active label; object checks remain separate.
             obj.LabelsTree = uitree(pane,'checkbox','Tag','oops.labels', ...
-                'BackgroundColor',[.18 .18 .18],'FontColor',[.9 .9 .9], ...
+                'BackgroundColor',obj.Settings.GUIStyle.TreeBackgroundColor, ...
+                'FontColor',obj.Settings.GUIStyle.TreeFontColor, ...
                 'SelectionChangedFcn',@(~,~) obj.runCallback(@() obj.onLabelSelected()), ...
                 'CheckedNodesChangedFcn',@(~,~) obj.runCallback(@() obj.onLabelChecksChanged()));
             obj.LabelsTree.Tooltip = ...
@@ -1482,7 +1489,8 @@ classdef GUI < handle
 
             % Checkbox tree separating highlighted active state from checked batch state.
             tree = uitree(pane,'checkbox','Tag',char("oops."+lower(title)), ...
-                'BackgroundColor',[.18 .18 .18],'FontColor',[.9 .9 .9], ...
+                'BackgroundColor',obj.Settings.GUIStyle.TreeBackgroundColor, ...
+                'FontColor',obj.Settings.GUIStyle.TreeFontColor, ...
                 'SelectionChangedFcn',@(src,~) obj.runCallback(@() obj.onTreeChanged(src,title,false)), ...
                 'CheckedNodesChangedFcn',@(src,~) obj.runCallback(@() obj.onTreeChanged(src,title,true)));
             tree.Tooltip = 'Highlight to activate; check boxes for batch operations.';
@@ -1953,12 +1961,12 @@ classdef GUI < handle
             host = uigridlayout(parent,[3 2], ...
                 'ColumnWidth',{'fit','1x'},'RowHeight',{'fit','fit','fit'}, ...
                 'Padding',0,'RowSpacing',4,'ColumnSpacing',5, ...
-                'BackgroundColor',[.18 .18 .18]);
+                'BackgroundColor',obj.Settings.GUIStyle.AccordionPaneBackgroundColor);
             host.Layout.Row = row;
             slider = matlabx.ui.control.Slider(host,'Title',char(title), ...
                 'ValueMode','range','Limits',[0 1],'Value',[0 1], ...
                 'ValueDisplayFormat','%.2f','FontColor',[.9 .9 .9], ...
-                'BackgroundColor',[.18 .18 .18], ...
+                'BackgroundColor',obj.Settings.GUIStyle.AccordionPaneBackgroundColor, ...
                 'ValueChangingFcn',@(src,~) obj.runCallback( ...
                     @() obj.onDisplayLimitsEdited(src,false)), ...
                 'ValueChangedFcn',@(src,~) obj.runCallback( ...
@@ -1969,7 +1977,7 @@ classdef GUI < handle
 
             buttonGrid = uigridlayout(host,[1 4], ...
                 'ColumnWidth',{'1x','1x','1x','1x'},'RowHeight',{'fit'}, ...
-                'ColumnSpacing',4,'Padding',0,'BackgroundColor',[.18 .18 .18]);
+                'ColumnSpacing',4,'Padding',0,'BackgroundColor',obj.Settings.GUIStyle.AccordionPaneBackgroundColor);
             buttonGrid.Layout.Row = 2;
             buttonGrid.Layout.Column = [1 2];
             reset = uibutton(buttonGrid,'push','Text','Reset', ...
@@ -1984,18 +1992,15 @@ classdef GUI < handle
             lock = uibutton(buttonGrid,'state','Text','Lock', ...
                 'ValueChangedFcn',@(src,~) obj.runCallback( ...
                     @() obj.onDisplayLimitModeChanged(target,"Lock",src.Value)));
-            set([reset,auto],'BackgroundColor',[.3 .3 .3],'FontColor',[.9 .9 .9]);
-            set([keepAuto,lock],'BackgroundColor',[.3 .3 .3],'FontColor',[.9 .9 .9]);
-            % Style the native numeric fields owned by the MATLABX slider.
-            fields = findall(slider,'-isa','matlab.ui.control.NumericEditField');
-            set(fields,'BackgroundColor',[.3 .3 .3],'FontColor',[.9 .9 .9]);
+            set([reset,auto],'BackgroundColor',obj.Settings.GUIStyle.ButtonBackgroundColor,'FontColor',obj.Settings.GUIStyle.ButtonFontColor);
+            set([keepAuto,lock],'BackgroundColor',obj.Settings.GUIStyle.ButtonBackgroundColor,'FontColor',obj.Settings.GUIStyle.ButtonFontColor);
 
             methodLabel = uilabel(host,'Text','Scaling method', ...
-                'FontColor',[.85 .85 .85]);
+                'FontColor',obj.Settings.GUIStyle.LabelFontColor);
             methodLabel.Layout.Row = 3;
             methodLabel.Layout.Column = 1;
             method = uidropdown(host, ...
-                'BackgroundColor',[.3 .3 .3],'FontColor',[.9 .9 .9], ...
+                'BackgroundColor',obj.Settings.GUIStyle.DropdownBackgroundColor,'FontColor',obj.Settings.GUIStyle.DropdownFontColor, ...
                 'Items',{'Light contrast','Medium contrast','Strong contrast', ...
                     'Zero to max','Data range'}, ...
                 'Value','Light contrast', ...
@@ -2425,13 +2430,13 @@ classdef GUI < handle
                 side = side(k);
                 panels(k) = uipanel(obj.CenterPane,'Title',char(side),'FontSize',12, ...
                     'BorderWidth',0, ...
-                    'Tag',char("oops."+lower(side)+"Panel"),'BackgroundColor',[.12 .12 .12]);
+                    'Tag',char("oops."+lower(side)+"Panel"),'BackgroundColor',obj.Settings.GUIStyle.PanelTitleBackgroundColor);
                 panels(k).Layout.Row = 1;
                 panels(k).Layout.Column = k;
 
                 % Nested grid allocating the ImageAxes inside its panel.
-                grid = uigridlayout(panels(k),[1 1],'Padding',[0 0 0 1], ...
-                    'RowHeight',{'1x'},'ColumnWidth',{'1x'},'BackgroundColor',obj.Grid.BackgroundColor);
+                grid = uigridlayout(panels(k),[1 1],'Padding',0, ...
+                    'RowHeight',{'1x'},'ColumnWidth',{'1x'},'BackgroundColor',obj.Settings.GUIStyle.PanelBackgroundColor);
                 obj.ViewerGrids{k} = grid;
 
                 % Persistent ImageAxes created for the current panel.
@@ -2486,13 +2491,13 @@ classdef GUI < handle
 
             % Log panel spanning the full width beneath the two viewers.
             panel = uipanel(obj.CenterPane,'Title','Log','BorderWidth',0, ...
-                'BackgroundColor',[.12 .12 .12]);
+                'BackgroundColor',obj.Settings.GUIStyle.PanelTitleBackgroundColor);
             panel.Layout.Row = 2;
             panel.Layout.Column = [1 2];
             grid = uigridlayout(panel,[1 1],'Padding',0, ...
                 'RowHeight',{'1x'},'ColumnWidth',{'1x'});
             obj.LogTextArea = uitextarea(grid,'Editable','off','Value',{''}, ...
-                'BackgroundColor',[.18 .18 .18],'FontColor',[.9 .9 .9]);
+                'BackgroundColor',obj.Settings.GUIStyle.PanelBackgroundColor,'FontColor',[.9 .9 .9]);
             obj.Fig.SizeChangedFcn = @(~,~) obj.runCallback(@() obj.resizeViewers());
         end
 
@@ -2522,13 +2527,13 @@ classdef GUI < handle
 
                 % Titled panel and zero-padding host preserve ImageAxes chrome sizing.
                 panels(k) = uipanel(objectGrid,'Title',char(titles(k)), ...
-                    'FontSize',12,'BorderWidth',0,'BackgroundColor',[.12 .12 .12]);
+                    'FontSize',12,'BorderWidth',0,'BackgroundColor',obj.Settings.GUIStyle.PanelTitleBackgroundColor);
                 panels(k).Layout.Row = row;
                 panels(k).Layout.Column = column;
 
                 host = uigridlayout(panels(k),[1 1], ...
-                    'Padding',[0 0 0 1],'RowHeight',{'1x'},'ColumnWidth',{'1x'}, ...
-                    'BackgroundColor',obj.Grid.BackgroundColor);
+                    'Padding',0,'RowHeight',{'1x'},'ColumnWidth',{'1x'}, ...
+                    'BackgroundColor',obj.Settings.GUIStyle.PanelBackgroundColor);
 
                 % Object viewers need navigation, mask flicker, and display inspection.
                 viewers{k} = matlabx.ui.axes.ImageAxes(host, ...
@@ -2634,6 +2639,7 @@ classdef GUI < handle
                 'Tooltip','Delete active object', ...
                 'ButtonPushedFcn',@(~,~) obj.runCallback(@() obj.deleteActiveObject()));
             remove.Layout.Row = numel(labels)+5;
+            oops.app.styleControls(grid,obj.Settings.GUIStyle);
             obj.syncObjectLabelButtons();
         end
 
@@ -2684,7 +2690,7 @@ classdef GUI < handle
             obj.ObjectPlotPanels = gobjects(1,2);
             for k = 1:2
                 panel = uipanel(obj.ObjectPlotGrid,'Title',titles(k), ...
-                    'BorderWidth',0,'BackgroundColor',[.12 .12 .12]);
+                    'BorderWidth',0,'BackgroundColor',obj.Settings.GUIStyle.PanelTitleBackgroundColor);
                 panel.Layout.Row = k;
                 grid = uigridlayout(panel,[1 1],'Padding',[0 0 0 1], ...
                     'RowHeight',{'1x'},'ColumnWidth',{'1x'},'BackgroundColor',obj.Grid.BackgroundColor);
@@ -2790,6 +2796,10 @@ classdef GUI < handle
             uimenu(objects,'Text','Delete by property...', ...
                 'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.deleteByProperty()));
 
+            obj.MenuUI.ClusterObjects = uimenu(objects,'Text','Label using k-means...', ...
+                'Separator','on','MenuSelectedFcn', ...
+                @(~,~) obj.runCallback(@() obj.clusterObjects()));
+
             obj.MenuUI.TiledOverview = uimenu(objects,'Text','Tiled overview...','Separator','on', ...
                 'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.openObjectImageView("Overview")));
             obj.MenuUI.IntensityMontage = uimenu(objects,'Text','Intensity montage...', ...
@@ -2805,6 +2815,8 @@ classdef GUI < handle
 
             % Settings menu containing JSON save/load actions.
             settings = uimenu(obj.Fig,'Text','Settings');
+            uimenu(settings,'Text','GUI styles...','MenuSelectedFcn', ...
+                @(~,~) obj.runCallback(@() obj.editGUIStyle()));
             uimenu(settings,'Text','Save as app defaults','MenuSelectedFcn', ...
                 @(~,~) obj.runCallback(@() obj.Settings.save()));
             uimenu(settings,'Text','Load app defaults','MenuSelectedFcn', ...
@@ -3468,6 +3480,13 @@ classdef GUI < handle
         function onSettingsChanged(obj,e)
         %ONSETTINGSCHANGED Sync the bound control and execute domain-specific refresh policy.
 
+            if e.Domain == "GUIStyle"
+                if ~startsWith(e.Name,"Dialog")
+                    obj.applyGUIStyle(obj.Settings.GUIStyle);
+                end
+                return;
+            end
+
             if isfield(obj.SettingsUI,e.Domain) && isfield(obj.SettingsUI.(e.Domain),e.Name)
 
                 % Bound UI component being constructed or synchronized.
@@ -3750,6 +3769,10 @@ classdef GUI < handle
 
         function onLabelsChanged(obj)
         %ONLABELSCHANGED Refresh label presentation and affected object appearance.
+
+            if obj.ApplyingClusterLabels
+                return;
+            end
 
             obj.refreshLabels();
             obj.refreshSummary();
@@ -6029,7 +6052,7 @@ classdef GUI < handle
             viewerChrome = obj.UICal.uipanelTopChromeHeightPx(12);
             panel = obj.ViewerPanels(1);
             chrome = viewerChrome+obj.UICal.uipanelTopChromeHeightPx( ...
-                panel.FontSize,FontUnits=panel.FontUnits)+obj.ViewerGrids{1}.Padding(4);
+                panel.FontSize,FontUnits=panel.FontUnits);
 
             if obj.Settings.View.RightSource == "Objects"
                 % Two square crop interiors plus their two sets of chrome
@@ -6124,7 +6147,8 @@ classdef GUI < handle
             obj.ColormapPreview = uiimage(pane,'ScaleMethod','stretch');
             obj.ColormapPreview.Layout.Row = 4;
             obj.ColormapPreview.Layout.Column = 2;
-            obj.ColormapTree = uitree(pane,'BackgroundColor',[.18 .18 .18],'FontColor',[.9 .9 .9], ...
+            obj.ColormapTree = uitree(pane,'BackgroundColor',obj.Settings.GUIStyle.TreeBackgroundColor, ...
+                'FontColor',obj.Settings.GUIStyle.TreeFontColor, ...
                 'SelectionChangedFcn',@(src,~) obj.runCallback(@() obj.onColormapChosen(src)));
             obj.ColormapTree.Layout.Row = 5;
             obj.ColormapTree.Layout.Column = [1 2];
@@ -6660,7 +6684,7 @@ classdef GUI < handle
 
             obj.Settings.IO.DefaultFolder = string(folder);
             plan = oops.app.auxiliaryChannelImportDialog( ...
-                obj.Fig,images,files,obj.Project.Channels);
+                obj.Fig,images,files,obj.Project.Channels,obj.Settings.GUIStyle);
 
             if isempty(plan)
                 return;
@@ -6851,16 +6875,19 @@ classdef GUI < handle
             end
 
             % Modal editor centered on the active display.
+            style = obj.Settings.GUIStyle;
             width = 520;
             height = 420;
             dialog = uifigure('Name',char(group.Name + " — Calibration assignment"), ...
-                'Position',[0 0 width height],'WindowStyle','modal','Resize','on');
+                'Position',[0 0 width height],'WindowStyle','modal','Resize','on','Color',style.DialogBackgroundColor);
             oops.app.centerDialog(dialog);
 
             % Simple tree-and-buttons layout leaves room for longer source paths.
             grid = uigridlayout(dialog,[2 1], ...
-                'RowHeight',{'1x','fit'},'ColumnWidth',{'1x'},'Padding',10,'RowSpacing',10);
-            tree = uitree(grid,'checkbox');
+                'RowHeight',{'1x','fit'},'ColumnWidth',{'1x'},'Padding',10,'RowSpacing',10, ...
+                'BackgroundColor',style.DialogBackgroundColor);
+            tree = uitree(grid,'checkbox','BackgroundColor',style.TreeBackgroundColor, ...
+                'FontColor',style.TreeFontColor);
             tree.Layout.Row = 1;
             tree.Tooltip = 'Check every imported calibration stack to average for this group.';
 
@@ -6893,14 +6920,16 @@ classdef GUI < handle
 
             % Right-aligned confirmation controls for the modal assignment editor.
             buttons = uigridlayout(grid,[1 3], ...
-                'ColumnWidth',{'1x',70,70},'RowHeight',{'fit'},'Padding',0,'ColumnSpacing',5);
+                'ColumnWidth',{'1x',70,70},'RowHeight',{'fit'},'Padding',0,'ColumnSpacing',5, ...
+                'BackgroundColor',style.DialogBackgroundColor);
             buttons.Layout.Row = 2;
             cancel = uibutton(buttons,'Text','Cancel','ButtonPushedFcn',@(~,~) delete(dialog));
             cancel.Layout.Column = 2;
             assign = uibutton(buttons,'Text','Assign','ButtonPushedFcn', ...
                 @(~,~) obj.runCallback(@() obj.commitRegisteredCalibrations(dialog,tree,groupID)));
             assign.Layout.Column = 3;
-            oops.app.styleDialogButtons(buttons,assign);
+            oops.app.styleControls(ancestor(buttons,'figure'),style);
+            oops.app.styleDialogButtons(buttons,assign,style);
         end
 
         function commitRegisteredCalibrations(obj,dialog,tree,groupID)
@@ -7074,7 +7103,7 @@ classdef GUI < handle
             else
                 settings = obj.Settings.ObjectMidlineScan;
             end
-            oops.app.openObjectPlot(obj.Project.ActiveObject,kind,settings,obj.Fig);
+            oops.app.openObjectPlot(obj.Project.ActiveObject,kind,settings,obj.Fig,obj.Settings.GUIStyle);
         end
 
         function importMasks(obj)
@@ -7260,7 +7289,7 @@ classdef GUI < handle
             applied = oops.app.collectionManagerDialog( ...
                 obj.Fig,"Edit "+lower(kind),items,actions, ...
                 ItemName=lower(extractBefore(kind,strlength(kind))), ...
-                AllowMerge=kind == "Labels", ...
+                Style=obj.Settings.GUIStyle,AllowMerge=kind == "Labels", ...
                 ShowID=kind == "Labels", ...
                 ShowHotkey=kind == "Labels");
 
@@ -8186,6 +8215,108 @@ classdef GUI < handle
                 count,added));
         end
 
+        function clusterObjects(obj)
+        %CLUSTEROBJECTS Preview a partition and apply its exact assignments.
+
+            project = obj.Project;
+            result = oops.app.objectClusteringDialog(project, ...
+                @(scope,features) obj.collectClusteringData(scope,features));
+            obj.focusWindow();
+            if isempty(result) || isempty(obj.Project) || obj.Project ~= project
+                return;
+            end
+
+            images = obj.projectImages();
+            [found, index] = ismember(obj.objectIDsByImage(images),result.ObjectIDs);
+            if nnz(found) ~= numel(result.ObjectIDs)
+                error('oops:app:StaleClustering','Objects changed after the clustering preview.');
+            end
+
+            obj.runObjectBatch(@() obj.applyClusterLabels(images,result,index),"ClusterLabels");
+            oops.Log.INFO(sprintf('Labeled %d objects in %d k-means clusters (%d excluded).', ...
+                numel(result.ObjectIDs),result.K,nnz(~result.Eligible)));
+        end
+
+        function ids = objectIDsByImage(~,images)
+        %OBJECTIDSBYIMAGE Flatten object IDs in image and object order.
+
+            byImage = arrayfun(@(image) oops.model.internal.ids(image.Objects), ...
+                images,'UniformOutput',false);
+            ids = vertcat(byImage{:});
+        end
+
+        function [values,ids,groups] = collectClusteringData(obj,scope,features)
+        %COLLECTCLUSTERINGDATA Gather scalar measurements and aligned object IDs.
+
+            switch scope
+                case "Active group"
+                    images = obj.objectScopeImages("Group");
+                case "Active image"
+                    images = obj.objectScopeImages("Image");
+                otherwise
+                    images = obj.projectImages();
+            end
+
+            byImage = cell(numel(images),1);
+            groupNames = cell(numel(images),1);
+            for k = 1:numel(images)
+                image = images(k);
+                members = image.Objects(:);
+                if scope == "Checked objects"
+                    members = members(ismember(oops.model.internal.ids(members), ...
+                        image.SelectedObjectIDs));
+                end
+                byImage{k} = members;
+                groupNames{k} = repmat(image.Parent.Name,numel(members),1);
+            end
+            members = vertcat(oops.model.Object.empty(0,1),byImage{:});
+            groups = vertcat(strings(0,1),groupNames{:});
+            ids = oops.model.internal.ids(members);
+            values = NaN(numel(members),numel(features));
+            for k = 1:numel(features)
+                values(:,k) = obj.objectValues(members,features(k));
+            end
+        end
+
+        function applyClusterLabels(obj,images,result,index)
+        %APPLYCLUSTERLABELS Preserve existing labels and update one batch per label and image.
+
+            obj.ApplyingClusterLabels = true;
+            restore = onCleanup(@() obj.endClusterLabelApplication());
+            labels = obj.Project.Labels.labels();
+            names = string({labels.Name});
+            colors = lines(result.K);
+            labelIDs = strings(result.K,1);
+            for k = 1:result.K
+                base = "Cluster " + k;
+                name = base;
+                suffix = 2;
+                while any(strcmpi(name,names))
+                    name = base + " (" + suffix + ")";
+                    suffix = suffix+1;
+                end
+                labelIDs(k) = obj.Project.addLabel(name,Color=colors(k,:));
+                names(end+1) = name;
+            end
+
+            offset = 0;
+            for k = 1:numel(images)
+                count = numel(images(k).Objects);
+                rows = index(offset+(1:count));
+                rows = rows(rows > 0);
+                clusters = result.Assignments(rows);
+                for cluster = reshape(unique(clusters),1,[])
+                    images(k).setObjectLabels(result.ObjectIDs(rows(clusters == cluster)), ...
+                        labelIDs(cluster));
+                end
+                offset = offset+count;
+            end
+        end
+
+        function endClusterLabelApplication(obj)
+            obj.ApplyingClusterLabels = false;
+        end
+
         function labelSelectedObjects(obj)
         %LABELSELECTEDOBJECTS Apply one label to checked objects across the project.
 
@@ -8300,7 +8431,7 @@ classdef GUI < handle
             arguments
                 obj
                 operation (1,1) function_handle
-                kind (1,1) string {mustBeMember(kind,["Selection","Labels","Objects"])}
+                kind (1,1) string {mustBeMember(kind,["Selection","Labels","ClusterLabels","Objects"])}
             end
 
             previous = obj.Processing;
@@ -8334,7 +8465,10 @@ classdef GUI < handle
                     case "Selection"
                         obj.refreshNavigation();
                         obj.syncOverlayState();
-                    case "Labels"
+                    case {"Labels","ClusterLabels"}
+                        if kind == "ClusterLabels"
+                            obj.refreshLabels();
+                        end
                         obj.refreshSummary();
 
                         if any(ismember([obj.Settings.View.LeftSource, ...
@@ -8527,6 +8661,58 @@ classdef GUI < handle
             obj.addFiles(fullfile(folder,string(files)));
         end
 
+        function editGUIStyle(obj)
+        %EDITGUISTYLE Preview appearance locally and commit through settings.
+
+            % Restore committed styling after the modal figure is gone, even
+            % if applying a preview or saving a setting raises an error.
+            restore = onCleanup(@() obj.applyGUIStyle(obj.Settings.GUIStyle));
+            selected = oops.app.guiStyleDialog(obj.Settings.GUIStyle, ...
+                @(draft) obj.applyGUIStyle(draft));
+            if ~isempty(selected)
+                obj.Settings.GUIStyle.fromStruct(selected);
+            end
+        end
+
+        function applyGUIStyle(obj,style)
+        %APPLYGUISTYLE Update the existing surfaces without rebuilding viewers.
+
+            obj.SwarmRenderer.DialogStyle = obj.Settings.GUIStyle;
+            obj.Fig.Color = style.BackgroundColor;
+            set([obj.Grid,obj.CenterPane,obj.ObjectViewerGrid,obj.ObjectPlotGrid], ...
+                'BackgroundColor',style.BorderColor);
+            obj.LeftPane.BackgroundColor = style.LeftPaneBackgroundColor;
+            obj.RightPane.BackgroundColor = style.RightPaneBackgroundColor;
+            set(findall(obj.ObjectNavigationGrid,'-isa','matlab.ui.container.GridLayout'), ...
+                'BackgroundColor',style.BorderColor);
+            obj.ObjectNavigationGrid.BackgroundColor = style.RightPaneBackgroundColor;
+            obj.Footer.BackgroundColor = style.FooterBackgroundColor;
+            set(findall(obj.Footer,'-isa','matlab.ui.container.GridLayout'), ...
+                'BackgroundColor',style.FooterBackgroundColor);
+            set(findall(obj.Footer,'-isa','matlab.ui.control.Label'), ...
+                'FontColor',style.FooterFontColor);
+            oops.app.styleControls(obj.ObjectNavigationGrid,style);
+
+            panels = [obj.ViewerPanels(:);obj.ObjectViewerPanels(:); ...
+                obj.ObjectPlotPanels(:);obj.LogTextArea.Parent.Parent];
+            for panel = reshape(panels,1,[])
+                panel.BackgroundColor = style.PanelTitleBackgroundColor;
+                panel.ForegroundColor = style.PanelTitleFontColor;
+                panel.Children.BackgroundColor = style.PanelBackgroundColor;
+            end
+            set(obj.LogTextArea,BackgroundColor=style.LogBackgroundColor,FontColor=style.LogFontColor);
+
+            obj.SettingsAccordion.BackgroundColor = style.LeftPaneBackgroundColor;
+            for item = reshape(obj.SettingsAccordion.Items,1,[])
+                item.TitleBackgroundColor = style.AccordionTitleBackgroundColor;
+                item.HoverTitleBackgroundColor = style.AccordionHoverTitleBackgroundColor;
+                item.FontColor = style.AccordionTitleFontColor;
+                item.PaneBackgroundColor = style.AccordionPaneBackgroundColor;
+                item.BorderColor = style.BorderColor;
+                oops.app.styleControls(item.Pane,style,style.AccordionPaneBackgroundColor);
+            end
+        end
+
         function loadSettings(obj)
         %LOADSETTINGS Apply saved defaults to the existing root, retaining subscriptions.
 
@@ -8536,6 +8722,7 @@ classdef GUI < handle
             % Cleanup guard releasing the temporary refresh/processing state.
             cleaner = onCleanup(@() delete(loaded));
             obj.Settings.fromStruct(loaded.toStruct());
+            obj.applyGUIStyle(obj.Settings.GUIStyle);
             if ~isempty(obj.Project)
                 obj.PanelContentNames(:) = "";
                 obj.refreshViewers(false);

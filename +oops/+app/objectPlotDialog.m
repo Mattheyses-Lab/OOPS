@@ -1,5 +1,7 @@
-function options = objectPlotDialog(kind,defaults)
+function options = objectPlotDialog(kind,defaults,style)
 %OBJECTPLOTDIALOG Edit sampling and line appearance before opening a plot.
+
+if nargin < 3, style = oops.config.GUIStyle(); end
 
 options = [];
 isFit = kind == "Fit";
@@ -11,8 +13,8 @@ else
     tabs = ["Sampling","Order","Intensity"];
 end
 
-background = [.12 .12 .12];
-paneColor = [.18 .18 .18];
+background = style.DialogBackgroundColor;
+paneColor = style.DialogContentBackgroundColor;
 controlColor = [.3 .3 .3];
 textColor = [.9 .9 .9];
 dialog = uifigure(Name=title,WindowStyle="modal",Visible="off", ...
@@ -56,7 +58,8 @@ cancelButton = uibutton(footer,Text="Cancel",ButtonPushedFcn=@cancel);
 cancelButton.Layout.Column = 2;
 accept = uibutton(footer,Text="Plot",ButtonPushedFcn=@confirm);
 accept.Layout.Column = 3;
-oops.app.styleDialogButtons(footer,accept);
+oops.app.styleControls(ancestor(footer,'figure'),style);
+oops.app.styleDialogButtons(footer,accept,style);
 oops.app.centerDialog(dialog);
 dialog.Visible = 'on';
 uiwait(dialog);

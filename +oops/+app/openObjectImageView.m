@@ -29,11 +29,11 @@ if kind == "Montage"
     limits = displayRange(samples,string(options.Scaling));
     map = colorMap(settings,"Intensity",options);
     [canvas,dividers] = oops.render.tileObjectImages(tiles,[],4,false,limits);
-    showViewer("Intensity montage — "+object.Name,canvas,dividers,[],[],map,limits);
+    showViewer("Intensity montage — "+object.Name,canvas,dividers,[],[],map,limits,settings.GUIStyle);
     return;
 end
 
-options = oops.app.tiledOverviewDialog(methods);
+options = oops.app.tiledOverviewDialog(methods,settings.GUIStyle);
 if isempty(options), return; end
 domain = string(options.Domain);
 if domain == "Average intensity", domain = "Intensity"; end
@@ -64,7 +64,7 @@ else
 end
 map = colorMap(settings,domain,options);
 [pixels,dividers] = renderGroup(1);
-showViewer("Tiled overview",pixels,dividers,groupNames,@renderGroup,map,limits);
+showViewer("Tiled overview",pixels,dividers,groupNames,@renderGroup,map,limits,settings.GUIStyle);
 
     function [pixels,dividers] = renderGroup(index)
         selected = groupIndex == index;
@@ -150,10 +150,11 @@ else
 end
 end
 
-function showViewer(title,pixels,dividers,groups,renderGroup,map,limits)
-fig = uifigure(Name=title,Visible="off",Position=[100 100 900 600]);
+function showViewer(title,pixels,dividers,groups,renderGroup,map,limits,style)
+fig = uifigure(Name=title,Visible="off",Position=[100 100 900 600],Color=style.DialogBackgroundColor);
 try
-    grid = uigridlayout(fig,[1 1],Padding=0,RowHeight={'1x'},ColumnWidth={'1x'});
+    grid = uigridlayout(fig,[1 1],Padding=0,RowHeight={'1x'},ColumnWidth={'1x'}, ...
+        BackgroundColor=style.DialogContentBackgroundColor);
     if ~isempty(groups)
         grid.RowHeight = {'fit','1x'};
         picker = uidropdown(grid,Items=groups,ItemsData=1:numel(groups),Value=1, ...
