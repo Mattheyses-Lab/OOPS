@@ -6,6 +6,8 @@ function file = get(varargin)
 %   The circle occupies 75 percent of the canvas diameter, preserving the
 %   original swatch's two-pixel margin at Size=16. There is no border.
 %
+%   Use Shape="chevron" with Direction="right", "down", "left", or "up".
+%
 %   file = matlabx.ui.icon.get(name) resolves an encoded basename or path.
 %   Only the basename is used; files are always generated in the local cache.
 %   Encoded names cannot be combined with name-value overrides.
@@ -61,6 +63,8 @@ function file = get(varargin)
     switch options.Shape
         case "circle"
             body = circleSVG(hex);
+        case "chevron"
+            body = chevronSVG(hex,options.Direction);
     end
     % A fixed viewBox preserves proportions independently of pixel size.
     svg = sprintf(['<svg xmlns="http://www.w3.org/2000/svg" ' ...
@@ -81,6 +85,24 @@ end
 function svg = circleSVG(hex)
 %CIRCLESVG One closed filled circle, without a background or stroke.
     svg = sprintf('  <circle cx="8" cy="8" r="6" fill="#%s"/>',hex);
+end
+
+function svg = chevronSVG(hex,direction)
+%CHEVRONSVG Recolor and rotate the outline from the bundled right chevron.
+    directions = ["right","down","left","up"];
+    angle = 90 * (find(directions == direction) - 1);
+    outline = [ ...
+        'm446.7 229 318.35 318.37c13.184 13.184 20.594 31.062 20.594 49.707' ...
+        's-7.4102 36.527-20.594 49.711l-318.35 318.35' ...
+        'c-5.9219 5.9219-14.551 8.2344-22.641 6.0664-8.0859-2.1641-14.406-8.4844-16.57-16.57-2.168-8.0898 0.14453-16.719 6.0625-22.641' ...
+        'l318.37-318.35c9.1406-9.1406 9.1406-23.992 0-33.129l-318.37-318.37' ...
+        'c-4.3945-4.3945-6.8672-10.355-6.8672-16.574 0-6.2148 2.4727-12.176 6.8672-16.57 9.1406-9.1406 23.992-9.1406 33.148 0' ...
+        'z' ...
+    ];
+    % Center the artwork's bounds and map its 1200-unit canvas to 16 units.
+    svg = sprintf(['  <path d="%s" fill="#%s" ' ...
+        'transform="translate(8 8) rotate(%d) scale(0.0133333333) translate(-596 -597)"/>'], ...
+        outline,hex,angle);
 end
 
 function writeSVG(file,svg)

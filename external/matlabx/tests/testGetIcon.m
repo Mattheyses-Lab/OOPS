@@ -112,3 +112,24 @@ function testInvalidEncodedNames(t)
     t.verifyError(@() matlabx.ui.icon.decode("v1-square-0072BD-16.svg"), ...
         'matlabx:ui:UnsupportedIconShape');
 end
+
+function testChevronDirectionsAndCache(t)
+    directions = ["right","down","left","up"];
+    for index = 1:numel(directions)
+        direction = directions(index);
+        name = "v1-chevron-" + direction + "-123456-19.svg";
+        options = matlabx.ui.icon.decode(name);
+        t.verifyEqual(options.Direction,direction);
+        pairs = namedargs2cell(options);
+        t.verifyEqual(matlabx.ui.icon.encode(pairs{:}),name);
+        file = matlabx.ui.icon.get(name);
+        svg = fileread(file);
+        t.verifyTrue(contains(svg,sprintf('rotate(%d)',90*(index-1))));
+        t.verifyTrue(contains(svg,'fill="#123456"'));
+        t.verifyEqual(matlabx.ui.icon.get(pairs{:}),file);
+    end
+    t.verifyEqual(matlabx.ui.icon.encode(Shape="chevron"),"v1-chevron-right-0072BD-16.svg");
+    t.verifyError(@() matlabx.ui.icon.encode(Direction="up"),'matlabx:ui:InvalidIconDirection');
+    t.verifyError(@() matlabx.ui.icon.decode("v1-chevron-diagonal-123456-19.svg"), ...
+        'matlabx:ui:InvalidIconName');
+end

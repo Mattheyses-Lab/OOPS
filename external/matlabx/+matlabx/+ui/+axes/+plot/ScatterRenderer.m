@@ -176,8 +176,15 @@ classdef ScatterRenderer < matlabx.ui.axes.PlotContent
 
             % Hull patches remain behind points and legend proxy graphics.
             if style.HullVisible
-                axes.Children = [findobj(axes.Children,'-not','Type','patch'); ...
-                    findobj(axes.Children,'Type','patch')];
+                children = axes.Children;
+                isHull = false(size(children));
+                for k = 1:numel(obj.Plots)
+                    graphics = obj.Plots(k).exportGraphics();
+                    isHull = isHull | children == graphics{2};
+                end
+                if any(isHull)
+                    axes.Children = [children(~isHull); children(isHull)];
+                end
             end
         end
 

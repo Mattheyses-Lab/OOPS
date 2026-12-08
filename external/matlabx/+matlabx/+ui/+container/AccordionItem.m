@@ -46,6 +46,14 @@ properties(AbortSet,SetObservable=true)
     TitleBackgroundColor (1,3) double = [0.95 0.95 0.95]
     HoverTitleBackgroundColor (1,3) double = [1 1 1]
     FontColor (1,3) double = [0 0 0]
+    % Collapsed title text color, or [] to inherit FontColor.
+    CollapsedTitleFontColor double {matlabx.internal.mustBeOptionalRGB} = []
+    % Expanded title text color, or [] to inherit FontColor.
+    ExpandedTitleFontColor double {matlabx.internal.mustBeOptionalRGB} = []
+    % Collapsed chevron color, or [] for automatic contrast.
+    CollapsedChevronColor double {matlabx.internal.mustBeOptionalRGB} = []
+    % Expanded chevron color, or [] for automatic contrast.
+    ExpandedChevronColor double {matlabx.internal.mustBeOptionalRGB} = []
     PaneBackgroundColor (1,3) double = [1 1 1]
     BorderColor (1,3) double = [0.7 0.7 0.7]
 end
@@ -198,6 +206,10 @@ methods(Access=protected)
             {'TitleBackgroundColor',...
             'HoverTitleBackgroundColor',...
             'FontColor',...
+            'CollapsedTitleFontColor',...
+            'ExpandedTitleFontColor',...
+            'CollapsedChevronColor',...
+            'ExpandedChevronColor',...
             'PaneBackgroundColor',...
             'BorderColor'}, ...
             'PostSet', @(~,~) obj.updateColors());
@@ -217,6 +229,8 @@ methods(Access=protected)
         % set up listener for expanded status
         obj.L(5) = addlistener(obj, 'expanded', ...
             'PostSet', @(~,~) obj.updateOnExpand());
+
+        obj.updateOnExpand();
 
     end
 
@@ -257,9 +271,7 @@ methods (Access=private)
         % update border colors
         obj.expandedGrid.BackgroundColor = obj.BorderColor;
         % update item label colors
-        obj.itemLabel.FontColor = obj.FontColor;
-        % update titleIcon images
-        obj.titleIcon.ImageSource = obj.buttonIcon;
+        obj.updateTitleFontColor();
         % update itemGrid BackgroundColor
         obj.updateOnHover();
     end
@@ -275,29 +287,42 @@ methods (Access=private)
     end
 
     function updateOnHover(obj)
-        % update the BackgroundColor of specific components based on Hover status
-        if obj.Hover
-            obj.itemGrid.BackgroundColor = obj.HoverTitleBackgroundColor;
-            obj.itemLabel.BackgroundColor = obj.HoverTitleBackgroundColor;
+        % Match the chevron to the same background used by the title bar.
+        color = obj.effectiveTitleBackgroundColor();
+        obj.itemGrid.BackgroundColor = color;
+        obj.itemLabel.BackgroundColor = color;
+        obj.titleIcon.ImageSource = obj.buttonIcon;
+    end
+
+    function color = effectiveTitleBackgroundColor(obj)
+        color = obj.TitleBackgroundColor;
+        if obj.Hover, color = obj.HoverTitleBackgroundColor; end
+    end
+
+    function updateTitleFontColor(obj)
+        % Hover has no effect on the expansion-specific text color.
+        if obj.expanded
+            color = obj.ExpandedTitleFontColor;
         else
-            obj.itemGrid.BackgroundColor = obj.TitleBackgroundColor;
-            obj.itemLabel.BackgroundColor = obj.TitleBackgroundColor;
+            color = obj.CollapsedTitleFontColor;
         end
+        if isempty(color), color = obj.FontColor; end
+        obj.itemLabel.FontColor = color;
     end
 
     function updateOnExpand(obj)
+        obj.updateTitleFontColor();
+        obj.titleIcon.ImageSource = obj.buttonIcon;
         switch obj.expanded
             case true
                 obj.mainGrid.RowHeight{1} = 'fit';
                 obj.itemLabel.FontWeight = 'bold';
                 obj.expandedGrid.Padding = obj.expandedGridPadding;
-                obj.titleIcon.ImageSource = obj.buttonIcon;
                 obj.Pane.Visible = 'on';
             case false
                 obj.mainGrid.RowHeight{1} = obj.nodeSizeWithBorders;
                 obj.itemLabel.FontWeight = 'normal';
                 obj.expandedGrid.Padding = obj.gridPadding;
-                obj.titleIcon.ImageSource = obj.buttonIcon;
                 obj.Pane.Visible = 'off';
         end
     end
@@ -334,7 +359,21 @@ methods
     end
 
     function buttonIcon = get.buttonIcon(obj)
-        if isequal(matlabx.colors.ops.getBWContrastColor(obj.TitleBackgroundColor),[0 0 0])
+        % Custom colors use the SVG cache. Empty overrides keep the
+        % contrast-selected assets, including user-supplied icon paths.
+        if obj.expanded
+            color = obj.ExpandedChevronColor;
+            direction = "down";
+        else
+            color = obj.CollapsedChevronColor;
+            direction = "right";
+        end
+        if ~isempty(color)
+            buttonIcon = char(matlabx.ui.icon.get(Shape="chevron", ...
+                Direction=direction,Color=color));
+            return;
+        end
+        if isequal(matlabx.colors.ops.getBWContrastColor(obj.effectiveTitleBackgroundColor()),[0 0 0])
             if obj.expanded
                 buttonIcon = obj.expandedIconDark;
             else

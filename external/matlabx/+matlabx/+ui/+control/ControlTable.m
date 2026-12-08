@@ -135,6 +135,16 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
         ControlBackgroundColor (1,3) double {mustBeBetween(ControlBackgroundColor,0,1)} = [0.30 0.30 0.30]
         % Foreground color applied to headers, labels, and cell controls.
         FontColor (1,3) double {mustBeBetween(FontColor,0,1)} = [0.90 0.90 0.90]
+        % Column header text color, or [] to inherit FontColor.
+        HeaderFontColor double {matlabx.internal.mustBeOptionalRGB} = []
+        % Text and numeric editor background, or [] to inherit ControlBackgroundColor.
+        EditFieldBackgroundColor double {matlabx.internal.mustBeOptionalRGB} = []
+        % Text and numeric editor text color, or [] to inherit FontColor.
+        EditFieldFontColor double {matlabx.internal.mustBeOptionalRGB} = []
+        % Dropdown and color picker background, or [] to inherit ControlBackgroundColor.
+        DropdownBackgroundColor double {matlabx.internal.mustBeOptionalRGB} = []
+        % Dropdown text color, or [] to inherit FontColor.
+        DropdownFontColor double {matlabx.internal.mustBeOptionalRGB} = []
         % Color visible in spacing between adjacent table cells.
         CellBorderColor (1,3) double {mustBeBetween(CellBorderColor,0,1)} = [0.28 0.29 0.32]
         % Color of the inner table border.
@@ -768,7 +778,7 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
                 header.Layout.Column = column + columnOffset;
                 label = uilabel(header,Text=definition.Label, ...
                     BackgroundColor=obj.HeaderBackgroundColor, ...
-                    FontColor=obj.FontColor,FontSize=obj.HeaderFontSize, ...
+                    FontColor=inheritColor_(obj.HeaderFontColor,obj.FontColor),FontSize=obj.HeaderFontSize, ...
                     FontWeight='bold',VerticalAlignment='center');
                 obj.HeaderGrids{column} = header;
                 obj.HeaderLabels{column} = label;
@@ -1122,7 +1132,7 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
                 end
                 if isvalidHandle_(obj.HeaderLabels{i})
                     obj.HeaderLabels{i}.BackgroundColor = obj.HeaderBackgroundColor;
-                    obj.HeaderLabels{i}.FontColor = obj.FontColor;
+                    obj.HeaderLabels{i}.FontColor = inheritColor_(obj.HeaderFontColor,obj.FontColor);
                     obj.HeaderLabels{i}.FontSize = obj.HeaderFontSize;
                 end
             end
@@ -1148,12 +1158,20 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
 
         function applyControlAppearance_(obj,control)
         %APPLYCONTROLAPPEARANCE_ Apply supported colors to one native control.
-            if isprop(control,'BackgroundColor')
-                control.BackgroundColor = obj.ControlBackgroundColor;
+            background = obj.ControlBackgroundColor;
+            foreground = obj.FontColor;
+            switch class(control)
+                case {'matlab.ui.control.EditField','matlab.ui.control.NumericEditField'}
+                    background = inheritColor_(obj.EditFieldBackgroundColor,background);
+                    foreground = inheritColor_(obj.EditFieldFontColor,foreground);
+                case 'matlab.ui.control.DropDown'
+                    background = inheritColor_(obj.DropdownBackgroundColor,background);
+                    foreground = inheritColor_(obj.DropdownFontColor,foreground);
+                case 'matlab.ui.control.ColorPicker'
+                    background = inheritColor_(obj.DropdownBackgroundColor,background);
             end
-            if isprop(control,'FontColor')
-                control.FontColor = obj.FontColor;
-            end
+            if isprop(control,'BackgroundColor'), control.BackgroundColor = background; end
+            if isprop(control,'FontColor'), control.FontColor = foreground; end
         end
 
         function value = headerNodeSize_(obj)
@@ -2122,4 +2140,10 @@ end
 function value = onOff_(tf)
 %ONOFF_ Convert a logical condition to a MATLAB on/off character value.
     if tf, value='on'; else, value='off'; end
+end
+
+function color = inheritColor_(override,defaultColor)
+%INHERITCOLOR_ Resolve an optional color against the table palette.
+    color = override;
+    if isempty(color), color = defaultColor; end
 end

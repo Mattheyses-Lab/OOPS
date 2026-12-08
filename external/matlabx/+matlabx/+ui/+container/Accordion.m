@@ -226,6 +226,11 @@ classdef Accordion < matlab.ui.componentcontainer.ComponentContainer
     methods
 
         function addItem(obj,Options)
+        %ADDITEM Add an accordion section with optional state-specific title colors.
+        %   CollapsedTitleFontColor and ExpandedTitleFontColor accept RGB
+        %   triples. An empty value inherits FontColor for that state.
+        %   CollapsedChevronColor and ExpandedChevronColor accept RGB triples
+        %   or [] for automatic contrast against the title background.
             arguments
                 obj (1,1) matlabx.ui.container.Accordion
                 Options.TitleFontSize (1,1) double = 12
@@ -238,6 +243,10 @@ classdef Accordion < matlab.ui.componentcontainer.ComponentContainer
                 Options.HoverTitleBackgroundColor (1,3) double = [1 1 1]
                 Options.TitlePadding (1,1) double = 1
                 Options.FontColor (1,3) double = [0 0 0]
+                Options.CollapsedTitleFontColor double {matlabx.internal.mustBeOptionalRGB} = []
+                Options.ExpandedTitleFontColor double {matlabx.internal.mustBeOptionalRGB} = []
+                Options.CollapsedChevronColor double {matlabx.internal.mustBeOptionalRGB} = []
+                Options.ExpandedChevronColor double {matlabx.internal.mustBeOptionalRGB} = []
                 Options.PaneBackgroundColor (1,3) double = [1 1 1]
                 Options.BorderColor (1,3) double = [0.7 0.7 0.7]
                 Options.BorderWidth (1,1) double = 1
