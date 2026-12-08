@@ -25,6 +25,8 @@ function styleControls(container,style,paneColor)
             case 'matlab.ui.control.DropDown'
                 set(child,BackgroundColor=style.DropdownBackgroundColor, ...
                     FontColor=style.DropdownFontColor);
+            case 'matlab.ui.control.ColorPicker'
+                child.BackgroundColor = style.DropdownBackgroundColor;
             case 'matlab.ui.control.ListBox'
                 set(child,BackgroundColor=style.ListboxBackgroundColor, ...
                     FontColor=style.ListboxFontColor);
