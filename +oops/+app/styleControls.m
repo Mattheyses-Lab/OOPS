@@ -14,6 +14,10 @@ function styleControls(container,style,paneColor)
                     child.BackgroundColor = paneColor;
                 end
                 oops.app.styleControls(child,style,paneColor);
+            case 'matlabx.ui.control.Slider'
+                if ~isempty(paneColor)
+                    child.BackgroundColor = paneColor;
+                end
             case {'matlab.ui.control.EditField','matlab.ui.control.NumericEditField', ...
                     'matlab.ui.control.TextArea'}
                 set(child,BackgroundColor=style.EditfieldBackgroundColor, ...
