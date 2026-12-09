@@ -4,7 +4,7 @@ function name = encode(options)
 %   "v1-circle-0072BD-16.svg". RGB values are rounded to eight-bit channels.
 %   Decode returns those quantized values, not the original precision.
 %   Shape="chevron" adds a Direction (right by default), for example
-%   "v1-chevron-down-0072BD-16.svg".
+%   "v2-chevron-down-0072BD-16.svg".
 %   The version identifies rendering semantics as well as filename syntax.
 
 % matlabx - MATLAB utilities for app building, image display, and analysis.
@@ -31,7 +31,9 @@ function name = encode(options)
     end
 
     shape = options.Shape;
+    version = "v1";
     if shape == "chevron"
+        version = "v2";
         direction = options.Direction;
         if direction == "", direction = "right"; end
         shape = shape + "-" + direction;
@@ -40,6 +42,6 @@ function name = encode(options)
     end
 
     hex = upper(string(sprintf('%02X%02X%02X',round(255*options.Color))));
-    name = "v1-" + shape + "-" + hex + "-" + ...
+    name = version + "-" + shape + "-" + hex + "-" + ...
         string(sprintf('%.0f',options.Size)) + ".svg";
 end

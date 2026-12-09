@@ -1,5 +1,6 @@
 function accordion = accordionDemo()
 %ACCORDIONDEMO Create an interactive Accordion demonstration.
+%   Try the collapsed and expanded chevron colors in Accordion item properties.
 
 % matlabx - MATLAB utilities for app building, image display, and analysis.
 % Copyright (C) 2026 William Dean
@@ -42,6 +43,9 @@ function accordion = accordionDemo()
         'BackgroundColor',[1 1 1]);
 
     ActiveItem = 1:5;
+    % Distinct starting colors make the two chevron states easy to compare.
+    collapsedChevron = [0.15 0.35 0.75];
+    expandedChevron = [0.65 0.25 0.15];
 
     %% ACCORDION ITEM 1
 
@@ -51,11 +55,13 @@ function accordion = accordionDemo()
         "TitleBackgroundColor",[0.95 0.95 0.95],...
         "PaneBackgroundColor",[1 1 1],...
         "FontColor",[0 0 0],...
+        "CollapsedChevronColor",collapsedChevron,...
+        "ExpandedChevronColor",expandedChevron,...
         "BorderWidth",1,...
         "ExpandedBorderWidth",1,...
         "TitlePadding",1);
     % set size and spacing of pane grid
-    accordion.Items(1).Pane.RowHeight = repmat({'fit'},1,10);
+    accordion.Items(1).Pane.RowHeight = repmat({'fit'},1,13);
     accordion.Items(1).Pane.ColumnWidth = {'fit','1x'};
     accordion.Items(1).Pane.RowSpacing = 5;
     accordion.Items(1).Pane.ColumnSpacing = 5;
@@ -87,6 +93,14 @@ function accordion = accordionDemo()
         'ValueChangedFcn',@setAccordionItemProperties,...
         "UserData",accordion.Items(1));
 
+    % Chevron controls apply to the items selected above.
+    pane = accordion.Items(1).Pane;
+    uilabel(pane,Text="Collapsed chevron",FontColor=[0 0 0]);
+    uicolorpicker(pane,Value=collapsedChevron,Tag="CollapsedChevronColor", ...
+        ValueChangedFcn=@setAccordionItemProperties);
+    uilabel(pane,Text="Expanded chevron",FontColor=[0 0 0]);
+    uicolorpicker(pane,Value=expandedChevron,Tag="ExpandedChevronColor", ...
+        ValueChangedFcn=@setAccordionItemProperties);
     % BorderColor
     uilabel(accordion.Items(1).Pane,"Text","Border Color","FontColor",[0 0 0]);
     uicolorpicker(...
@@ -155,6 +169,12 @@ function accordion = accordionDemo()
         "Value",12,...
         "UserData",accordion.Items(1));
 
+
+    % Use the last row across both columns for the reset action.
+    resetChevrons = uibutton(pane,Text="Use automatic chevron colors", ...
+        ButtonPushedFcn=@resetChevronColors);
+    resetChevrons.Layout.Row = 13;
+    resetChevrons.Layout.Column = [1 2];
 
     %% ACCORDION ITEM 2
 
@@ -298,6 +318,8 @@ function accordion = accordionDemo()
         "TitleBackgroundColor",[0.95 0.95 0.95],...
         "PaneBackgroundColor",[1 1 1],...
         "FontColor",[0 0 0],...
+        "CollapsedChevronColor",collapsedChevron,...
+        "ExpandedChevronColor",expandedChevron,...
         "BorderWidth",1,...
         "ExpandedBorderWidth",1,...
         "TitlePadding",1);
@@ -350,6 +372,12 @@ function accordion = accordionDemo()
 
     function setAccordionProperties(source,~)
         source.UserData.(source.Tag) = source.Value;
+    end
+
+    function resetChevronColors(~,~)
+        % Restore contrast-based colors for both states of each selected item.
+        set(accordion.Items(ActiveItem),'CollapsedChevronColor',[], ...
+            'ExpandedChevronColor',[]);
     end
 
     % plot update callback

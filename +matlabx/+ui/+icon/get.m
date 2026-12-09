@@ -58,18 +58,17 @@ function file = get(varargin)
         end
     end
 
-    % Keep shape construction separate from file/cache handling. Additional
-    % shapes can be dispatched here when there are callers for them.
+    % Keep the original coordinate system for each shape.
     switch options.Shape
         case "circle"
             body = circleSVG(hex);
+            viewBox = '0 0 16 16';
         case "chevron"
-            body = chevronSVG(hex,options.Direction);
+            [body,viewBox] = chevronSVG(hex,options.Direction);
     end
-    % A fixed viewBox preserves proportions independently of pixel size.
     svg = sprintf(['<svg xmlns="http://www.w3.org/2000/svg" ' ...
-        'width="%.0f" height="%.0f" viewBox="0 0 16 16">\n' ...
-        '%s\n</svg>\n'],options.Size,options.Size,body);
+        'width="%.0f" height="%.0f" viewBox="%s">\n' ...
+        '%s\n</svg>\n'],options.Size,options.Size,viewBox,body);
 
     % Write beside the destination and publish only after closing the file.
     % An interrupted write must not become a reusable partial cache entry.
@@ -87,22 +86,19 @@ function svg = circleSVG(hex)
     svg = sprintf('  <circle cx="8" cy="8" r="6" fill="#%s"/>',hex);
 end
 
-function svg = chevronSVG(hex,direction)
-%CHEVRONSVG Recolor and rotate the outline from the bundled right chevron.
+function [svg,viewBox] = chevronSVG(hex,direction)
+%CHEVRONSVG Keep the bundled artwork, including its clipping and padding.
+    template = fileread(matlabx.internal.Paths.icons('ChevronRightBlackFGTransparentBG.svg'));
+    parts = regexp(template,'(?s)<svg\s([^>]*)>(.*)</svg>','tokens','once');
+    bounds = regexp(parts{1},'viewBox="([^"]+)"','tokens','once');
+    viewBox = bounds{1};
+    canvas = sscanf(viewBox,'%f');
+    center = canvas(1:2) + canvas(3:4)/2;
+
     directions = ["right","down","left","up"];
     angle = 90 * (find(directions == direction) - 1);
-    outline = [ ...
-        'm446.7 229 318.35 318.37c13.184 13.184 20.594 31.062 20.594 49.707' ...
-        's-7.4102 36.527-20.594 49.711l-318.35 318.35' ...
-        'c-5.9219 5.9219-14.551 8.2344-22.641 6.0664-8.0859-2.1641-14.406-8.4844-16.57-16.57-2.168-8.0898 0.14453-16.719 6.0625-22.641' ...
-        'l318.37-318.35c9.1406-9.1406 9.1406-23.992 0-33.129l-318.37-318.37' ...
-        'c-4.3945-4.3945-6.8672-10.355-6.8672-16.574 0-6.2148 2.4727-12.176 6.8672-16.57 9.1406-9.1406 23.992-9.1406 33.148 0' ...
-        'z' ...
-    ];
-    % Center the artwork's bounds and map its 1200-unit canvas to 16 units.
-    svg = sprintf(['  <path d="%s" fill="#%s" ' ...
-        'transform="translate(8 8) rotate(%d) scale(0.0133333333) translate(-596 -597)"/>'], ...
-        outline,hex,angle);
+    svg = sprintf('  <g fill="#%s" transform="rotate(%d %g %g)">%s  </g>', ...
+        hex,angle,center(1),center(2),parts{2});
 end
 
 function writeSVG(file,svg)

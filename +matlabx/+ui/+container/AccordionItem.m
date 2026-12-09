@@ -22,11 +22,11 @@ properties
     % Title (1,:) char = 'Title'
     Title (1,1) string
 
-    % expand/collapse indicator icons
-    expandedIconLight (1,:) char = matlabx.internal.Paths.icons('ExpandedWhite.png')
-    collapsedIconLight (1,:) char = matlabx.internal.Paths.icons('CollapsedWhite.png')
-    expandedIconDark (1,:) char = matlabx.internal.Paths.icons('ExpandedBlack.png')
-    collapsedIconDark (1,:) char = matlabx.internal.Paths.icons('CollapsedBlack.png')
+    % Optional icon paths for automatic colors. Empty uses the chevron template.
+    expandedIconLight (1,:) char = ''
+    collapsedIconLight (1,:) char = ''
+    expandedIconDark (1,:) char = ''
+    collapsedIconDark (1,:) char = ''
 end
 
 %% Fonts
@@ -167,7 +167,6 @@ methods(Access=protected)
         % button to open/close the item
         obj.titleIcon = uiimage(obj.itemGrid,...
             "BackgroundColor","none",...
-            "ImageSource",matlabx.internal.Paths.icons('ExpandIcon.png'),...
             "Tag","TitleBar",...
             "UserData",obj.ID);
         obj.titleIcon.Layout.Column = 1;
@@ -359,33 +358,28 @@ methods
     end
 
     function buttonIcon = get.buttonIcon(obj)
-        % Custom colors use the SVG cache. Empty overrides keep the
-        % contrast-selected assets, including user-supplied icon paths.
+        % Explicit colors use the same artwork as automatic contrast.
         if obj.expanded
             color = obj.ExpandedChevronColor;
             direction = "down";
+            lightIcon = obj.expandedIconLight;
+            darkIcon = obj.expandedIconDark;
         else
             color = obj.CollapsedChevronColor;
             direction = "right";
+            lightIcon = obj.collapsedIconLight;
+            darkIcon = obj.collapsedIconDark;
         end
-        if ~isempty(color)
-            buttonIcon = char(matlabx.ui.icon.get(Shape="chevron", ...
-                Direction=direction,Color=color));
-            return;
-        end
-        if isequal(matlabx.colors.ops.getBWContrastColor(obj.effectiveTitleBackgroundColor()),[0 0 0])
-            if obj.expanded
-                buttonIcon = obj.expandedIconDark;
+        if isempty(color)
+            color = matlabx.colors.ops.getBWContrastColor(obj.effectiveTitleBackgroundColor());
+            if isequal(color,[0 0 0])
+                buttonIcon = darkIcon;
             else
-                buttonIcon = obj.collapsedIconDark;
+                buttonIcon = lightIcon;
             end
-        else
-            if obj.expanded
-                buttonIcon = obj.expandedIconLight;
-            else
-                buttonIcon = obj.collapsedIconLight;
-            end
+            if ~isempty(buttonIcon), return; end
         end
+        buttonIcon = char(matlabx.ui.icon.get(Shape="chevron",Direction=direction,Color=color));
     end
 
     function nodeSize = get.nodeSize(obj)
