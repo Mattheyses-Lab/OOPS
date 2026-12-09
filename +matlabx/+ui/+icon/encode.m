@@ -5,7 +5,7 @@ function name = encode(options)
 %   Decode returns those quantized values, not the original precision.
 %   Shape="chevron" adds a Direction (right by default), for example
 %   "v2-chevron-down-0072BD-16.svg".
-%   The version identifies rendering semantics as well as filename syntax.
+%   Shape="ring" draws a hollow circle. The version identifies rendering semantics as well as filename syntax.
 
 % matlabx - MATLAB utilities for app building, image display, and analysis.
 % Copyright (C) 2026 William Dean
@@ -24,7 +24,7 @@ function name = encode(options)
 % with this program; if not, see <https://www.gnu.org/licenses/>.
 
     arguments
-        options.Shape (1,1) string {mustBeMember(options.Shape,["circle","chevron"])} = "circle"
+        options.Shape (1,1) string {mustBeMember(options.Shape,["circle","ring","chevron"])} = "circle"
         options.Direction (1,1) string {mustBeMember(options.Direction,["","right","down","left","up"])} = ""
         options.Color (1,3) double {mustBeReal,mustBeFinite,mustBeBetween(options.Color,0,1)} = [0 0.4470 0.7410]
         options.Size (1,1) double {mustBeReal,mustBeFinite,mustBeInteger,mustBePositive} = 16

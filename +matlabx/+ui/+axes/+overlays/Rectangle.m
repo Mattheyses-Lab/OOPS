@@ -366,11 +366,9 @@ classdef Rectangle < matlabx.ui.axes.ImageAxesOverlay
             obj.updateVisibility();
         end
 
-        function tf = isInsideRectangle(obj, rect)
-        %ISINSIDERECTANGLE True when rectangle center lies inside rect.
+        function xy = selectionPoint(obj)
+        %SELECTIONPOINT Return the overlay center for area selection.
             xy = obj.Center;
-            tf = xy(1) >= rect(1) && xy(1) <= rect(2) ...
-                && xy(2) >= rect(3) && xy(2) <= rect(4);
         end
     end
 
@@ -382,9 +380,8 @@ classdef Rectangle < matlabx.ui.axes.ImageAxesOverlay
             end
 
             effectiveVisible = obj.Visible == "on" && obj.ViewVisible == "on";
-            obj.RectPatch.Visible = matlab.lang.OnOffSwitchState(effectiveVisible);
-            obj.HandleMarkerLine.Visible = matlab.lang.OnOffSwitchState( ...
-                effectiveVisible && obj.handlesShouldShow());
+            obj.setPickableVisibility(obj.RectPatch, effectiveVisible, "all");
+            obj.setPickableVisibility(obj.HandleMarkerLine, effectiveVisible && obj.handlesShouldShow(), "all");
             obj.CenterHandleMarkerLine.Visible = matlab.lang.OnOffSwitchState( ...
                 effectiveVisible && obj.handlesShouldShow());
         end

@@ -388,8 +388,17 @@ Current first-party tools include:
   resizing, square/center-constrained resizing, selection, and deletion
 - `RectangleSelect`: drag-box selection of existing overlays, with shift
   toggling selection membership
+- `LassoSelect`: select overlays with a freehand or click-by-click loop.
+  Start on the image background, then click the first marker or release a
+  stroke over it to close. Hold Shift or Alt when starting to toggle or
+  remove enclosed overlays. Press Escape to cancel.
 - `DrawRectangle`: specialized push-style rotated rectangle drawing and
   measurement annotations
+
+Toolbar icons follow the parent figure's theme when a tool supplies
+`LightThemeIcon` and `DarkThemeIcon`. These constructor options are available
+on both `ImageAxesTool` and `PlotAxesTool`. An empty theme-specific path uses
+the tool's `Icon` for that theme.
 
 The interactive overlay tools share a deliberately consistent gesture grammar:
 
@@ -517,9 +526,10 @@ Try the complete rice segmentation demo (requires Image Processing Toolbox):
 ax = matlabx.ui.axes.ImageAxes.demoSegmentation();
 ```
 
-It displays `rice.png` through `quickshow`, with a background-corrected binary
-mask, one polygon per rice region, and Zoom, Mask, Overlays, Polygon, and
-RectangleSelect tools. Polygon deletion leaves the mask unchanged.
+It displays `rice.png` through `quickshow` with a background-corrected binary
+mask and one shared `BoundaryCollection` for the grains. Use **Boundaries**
+to interact with individual grains, or **Rectangle Select** and **Lasso Select**
+for batch selection.
 
 ### Overlays
 

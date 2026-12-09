@@ -332,11 +332,9 @@ classdef Line < matlabx.ui.axes.ImageAxesOverlay
             obj.updateVisibility();
         end
 
-        function tf = isInsideRectangle(obj, rect)
-        %ISINSIDERECTANGLE True when line midpoint lies inside rect.
+        function xy = selectionPoint(obj)
+        %SELECTIONPOINT Return the overlay midpoint for area selection.
             xy = obj.Midpoint;
-            tf = xy(1) >= rect(1) && xy(1) <= rect(2) ...
-                && xy(2) >= rect(3) && xy(2) <= rect(4);
         end
     end
 
@@ -348,10 +346,9 @@ classdef Line < matlabx.ui.axes.ImageAxesOverlay
             end
 
             effectiveVisible = obj.Visible == "on" && obj.ViewVisible == "on";
-            obj.HitPatch.Visible = matlab.lang.OnOffSwitchState(effectiveVisible);
-            obj.SegmentLine.Visible = matlab.lang.OnOffSwitchState(effectiveVisible);
-            obj.HandleMarkerLine.Visible = matlab.lang.OnOffSwitchState( ...
-                effectiveVisible && obj.handlesShouldShow());
+            obj.setPickableVisibility(obj.HitPatch, effectiveVisible, "all");
+            obj.setPickableVisibility(obj.SegmentLine, effectiveVisible, "all");
+            obj.setPickableVisibility(obj.HandleMarkerLine, effectiveVisible && obj.handlesShouldShow(), "all");
         end
     end
 

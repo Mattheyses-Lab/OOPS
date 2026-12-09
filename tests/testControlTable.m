@@ -188,7 +188,7 @@ classdef testControlTable < matlab.unittest.TestCase
             component.ActiveRow = 2;
             event = getappdata(fig,'Selection');
             testCase.verifyEqual([event.OldActiveRow event.NewActiveRow],[0 2]);
-            testCase.verifyEqual(event.NewSelectedRows,2);
+            testCase.verifyEmpty(event.NewSelectedRows);
 
             component.addRow(component.Data(1,:));
             component.insertRow(2,component.Data(1,:));
@@ -236,7 +236,7 @@ classdef testControlTable < matlab.unittest.TestCase
             state = component.debug();
 
             testCase.verifyEqual(state.SizingGrid.ColumnWidth, ...
-                {'2x',110,130,'1x','fit'});
+                {component.GripWidth,'2x',110,130,'1x','fit'});
             testCase.verifyEqual(component.BorderWidth,[1 1 1 1]);
             testCase.verifyEqual(component.InnerBorderWidth,[1 1 1 1]);
             testCase.verifyEqual(component.InnerPadding,[0 0 0 0]);
@@ -259,10 +259,10 @@ classdef testControlTable < matlab.unittest.TestCase
             testCase.verifyEqual(string(cellData.RowID),component.RowIDs(1));
             testCase.verifyEqual(string(cellData.ColumnID),component.ColumnIDs(1));
             for column = 1:numel(columns)
-                testCase.verifyEqual(state.HeaderGrids{column}.Layout.Column,column);
+                testCase.verifyEqual(state.HeaderGrids{column}.Layout.Column,column+1);
                 testCase.verifyEqual(string(state.HeaderLabels{column}.Text), ...
                     columns(column).Label);
-                testCase.verifyEqual(state.CellGrids{1,column}.Layout.Column,column);
+                testCase.verifyEqual(state.CellGrids{1,column}.Layout.Column,column+1);
             end
             testCase.verifyTrue(isfinite(state.RouterId));
 
@@ -365,6 +365,70 @@ classdef testControlTable < matlab.unittest.TestCase
             testCase.verifyEqual(event.NewActiveRowID,component.RowIDs(1));
         end
 
+        function selectionColumnSeparatesActiveRowAndSelection(testCase)
+            data = testCase.data_();
+            [fig,component] = testCase.make_([data;data(1,:)]);
+            testCase.addTeardown(@() delete(fig));
+            component.SelectionMode = "multiple";
+            component.Reorderable = true;
+            state = component.debug();
+            testCase.verifyTrue(contains(state.SelectionImages{1}.ImageSource,"-ring-"));
+
+            click(state.SelectionGrids{1},"normal");
+            testCase.verifyEqual(component.SelectedRows,1);
+            testCase.verifyTrue(contains(state.SelectionImages{1}.ImageSource,"-circle-"));
+
+            % A shift click on a native dropdown still only activates its row.
+            click(state.Controls{3,2},"extend","shift");
+            testCase.verifyEqual(component.ActiveRow,3);
+            testCase.verifyEqual(component.SelectedRows,1);
+            testCase.verifyEqual(state.CellGrids{1,1}.BackgroundColor,component.CellBackgroundColor);
+
+            % Using that editor did not move the range anchor.
+            click(state.SelectionImages{2},"extend","shift");
+            testCase.verifyEqual(component.SelectedRows,[1 2]);
+            click(state.GripImages{3},"alt");
+            testCase.verifyEqual(component.ActiveRow,3);
+            testCase.verifyEqual(component.SelectedRows,[1 2]);
+
+            % A stale tracked modifier cannot make a normal click extend.
+            click(state.SelectionGrids{1},"normal","shift");
+            testCase.verifyEqual(component.SelectedRows,2);
+            click(state.SelectionGrids{1},"normal");
+
+            % Preserve selection and indicator handles across row reordering.
+            selectedIDs = component.SelectedRowIDs;
+            activeID = component.ActiveRowID;
+            component.moveRow(3,1);
+            testCase.verifyEqual(component.debug().SelectionImages{1},state.SelectionImages{3});
+            testCase.verifyEqual(component.SelectedRowIDs,selectedIDs);
+            testCase.verifyEqual(component.ActiveRowID,activeID);
+            testCase.verifyEqual(component.ActiveRow,2);
+
+            component.SelectionMode = "single";
+            state = component.debug();
+            click(state.SelectionGrids{1},"normal");
+            testCase.verifyEqual(component.SelectedRows,1);
+            click(state.SelectionGrids{1},"normal");
+            testCase.verifyEmpty(component.SelectedRows);
+            testCase.verifyEqual(component.ActiveRow,1);
+
+            component.SelectionMode = "none";
+            state = component.debug();
+            testCase.verifyEmpty(state.SelectionHeader);
+            testCase.verifyEqual(state.GripGrids{1}.Layout.Column,1);
+            click(state.Controls{2,1},"normal");
+            testCase.verifyEqual(component.ActiveRow,2);
+            testCase.verifyEmpty(component.SelectedRows);
+
+            function click(target,selectionType,modifiers)
+                if nargin < 3, modifiers = string.empty; end
+                fig.SelectionType = selectionType;
+                event = matlabx.ui.interaction.HubEvent(fig,target,"Down",[],ModifierState=modifiers);
+                component.onDown(event);
+            end
+        end
+
         function structuralOperationsPreserveIdentityAndEmitOnce(testCase)
             [fig,component] = testCase.make_(testCase.data_());
             testCase.addTeardown(@() delete(fig));
@@ -382,6 +446,8 @@ classdef testControlTable < matlab.unittest.TestCase
             testCase.verifyEqual(component.ActiveRowID,duplicateID);
             component.moveRow(component.ActiveRow,height(component.Data));
             testCase.verifyEqual(component.RowIDs(end),duplicateID);
+            testCase.verifyEmpty(component.SelectedRows);
+            component.SelectedRows = component.ActiveRow;
             component.removeSelectedRows();
             testCase.verifyFalse(ismember(duplicateID,component.RowIDs));
             counts = getappdata(fig,'Counts');
@@ -403,6 +469,7 @@ classdef testControlTable < matlab.unittest.TestCase
             component.insertRow(2,component.Data(1,:));
             duplicateID = component.duplicateRow(1);
             component.moveRow(component.ActiveRow,height(component.Data));
+            component.SelectedRows = component.ActiveRow;
             component.removeSelectedRows();
 
             operations = strings(1,numel(requests));
@@ -437,6 +504,7 @@ classdef testControlTable < matlab.unittest.TestCase
             testCase.addTeardown(@() delete(fig));
             component.SelectionMode = "multiple";
             component.ActiveRow = 1;
+            component.SelectedRows = 1;
             component.NewRowFcn = @(~) component.Data(1,:);
             originalData = component.Data;
             originalIDs = component.RowIDs;
@@ -502,8 +570,9 @@ classdef testControlTable < matlab.unittest.TestCase
             testCase.verifyEqual(component.DropTargetThickness,1);
             testCase.verifyEqual(state.SizingGrid.RowHeight{6},0);
             testCase.verifyTrue(isvalid(state.ContextMenu));
-            testCase.verifyEqual(state.CellGrids{1,1}.Layout.Column,2);
-            testCase.verifyEqual(state.GripGrids{1}.Layout.Column,1);
+            testCase.verifyEqual(state.CellGrids{1,1}.Layout.Column,3);
+            testCase.verifyEqual(state.GripGrids{1}.Layout.Column,2);
+            testCase.verifyEqual(state.SelectionGrids{1}.Layout.Column,1);
 
             component.debugPointerTarget(state.GripImages{1},"move");
             testCase.verifyEqual(string(fig.Pointer),"hand");
@@ -526,6 +595,7 @@ classdef testControlTable < matlab.unittest.TestCase
             testCase.verifyEqual(component.debug().SizingGrid.RowHeight{6},0);
 
             component.DragThreshold = 0;
+            fig.SelectionType = "normal";
             down = matlabx.ui.interaction.HubEvent( ...
                 fig,state.GripImages{1},"Down",[]);
             move = matlabx.ui.interaction.HubEvent( ...

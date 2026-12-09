@@ -479,9 +479,10 @@ classdef ImageAxes < matlab.ui.componentcontainer.ComponentContainer
                 'Padding',[0 0 0 0],...
                 'BackgroundColor',[0 0 0]);
 
-            % Panel to hold the axes
+            % The black panel also shows through masked image pixels.
             obj.Panel = uipanel(obj.sizingGrid, ...
                 'BackgroundColor',[0 0 0],...
+                'ForegroundColor',[1 1 1],...
                 'AutoResizeChildren','off',...
                 'BorderWidth',0,...
                 'FontUnits','pixels',...
@@ -630,6 +631,10 @@ classdef ImageAxes < matlab.ui.componentcontainer.ComponentContainer
 
         function update(obj)
         %UPDATE Apply ComponentContainer property changes to hosted graphics.
+            % getTheme tracks the parent figure without replacing its callback.
+            figureTheme = obj.getTheme();
+            obj.ToolManager.updateToolbarIcons(string(figureTheme.BaseColorStyle));
+
             isFirstUpdate = obj.FirstUpdatePending;
             obj.FirstUpdatePending = false;
 
@@ -3951,6 +3956,14 @@ classdef ImageAxes < matlab.ui.componentcontainer.ComponentContainer
         function routeEventToTools(obj,E)
         %ROUTEEVENTTOTOOLS Route event to tools.
 
+            % A lasso in progress owns its next vertex even over an overlay.
+            if E.Kind == "Down"
+                tool = obj.getPriorityInterceptor("Down");
+                if isa(tool,'matlabx.ui.axes.tools.image.LassoSelect') && tool.Mode.DrawingLasso
+                    tool.onDown(E);
+                    if E.StopPropagation, return; end
+                end
+            end
             obj.routeToPassiveInterceptors(E);
             if E.StopPropagation, return; end
 
@@ -4311,6 +4324,8 @@ classdef ImageAxes < matlab.ui.componentcontainer.ComponentContainer
             obj.metadataWindow = matlabx.app.TextWindow( ...
                 "Title","Metadata", ...
                 "Text",metadataLines, ...
+                "WordWrap","on", ...
+                "Position",[0 0 600 600], ...
                 "ClosedFcn",@(~,~) obj.onMetadataWindowClosed());
 
             obj.metadataWindowOpen = true;
@@ -4335,6 +4350,8 @@ classdef ImageAxes < matlab.ui.componentcontainer.ComponentContainer
             obj.imagePropertiesWindow = matlabx.app.TextWindow( ...
                 "Title","Image Properties", ...
                 "Text",propertyLines, ...
+                "WordWrap","on", ...
+                "Position",[0 0 600 600], ...
                 "ClosedFcn",@(~,~) obj.onImagePropertiesWindowClosed());
 
             obj.imagePropertiesWindowOpen = true;
@@ -4359,6 +4376,8 @@ classdef ImageAxes < matlab.ui.componentcontainer.ComponentContainer
             obj.statusWindow = matlabx.app.TextWindow( ...
                 "Title","ImageAxes Status", ...
                 "Text",statusLines, ...
+                "WordWrap","on", ...
+                "Position",[0 0 600 600], ...
                 "ClosedFcn",@(~,~) obj.onStatusWindowClosed());
 
             obj.statusWindowOpen = true;
@@ -4703,11 +4722,11 @@ classdef ImageAxes < matlab.ui.componentcontainer.ComponentContainer
 
 
         function [ax,fig] = demoSegmentation(opts)
-        %DEMOSEGMENTATION Inspect segmented rice with a mask and polygon regions.
+        %DEMOSEGMENTATION Inspect segmented rice with a mask and boundary collection.
         %
         %   ax = matlabx.ui.axes.ImageAxes.demoSegmentation() displays rice.png.
-        %   Use Mask/Overlays to flicker the results, RectangleSelect for batch
-        %   selection, and the Polygon context menu to delete regions.
+        %   Use Mask/Overlays to flicker the results, RectangleSelect or
+        %   LassoSelect for batch selection, and Boundaries for individual grains.
         %   Deleting a polygon leaves the display mask unchanged.
         %   Requires Image Processing Toolbox.
             arguments
@@ -4721,24 +4740,22 @@ classdef ImageAxes < matlab.ui.componentcontainer.ComponentContainer
             mask = bwareaopen(mask, 50, 8);
             mask = imfill(mask, 'holes');
             % Pixel-edge tracing avoids backtracking along thin pixel centers.
-            boundaries = bwboundaries(mask, 8, 'noholes', 'TraceStyle', 'pixeledge');
+            [loops, labels] = bwboundaries(mask, 8, 'noholes', 'TraceStyle', 'pixeledge');
+            % Convert [row column] traces to [x y] and keep label indices aligned.
+            vertices = cellfun(@(loop) loop(:,[2 1]), loops, 'UniformOutput', false);
+            ids = "rice-" + (1:numel(vertices));
 
             [ax,fig] = matlabx.app.quickshow(I, ...
                 "Title", "Rice Segmentation", ...
-                "Tools", {'Zoom','Mask','Overlays','Polygon','RectangleSelect'}, ...
+                "Tools", {'Zoom','Mask','Overlays','Boundaries','RectangleSelect','LassoSelect'}, ...
                 "Visible", "off");
             ax.Mask = mask;
             ax.MaskEnabled = "on";
-            ax.Tools.RectangleSelect.TargetTypes = "Polygon";
-
-            for i = 1:numel(boundaries)
-                % bwboundaries returns [row column]; overlays use [x y].
-                vertices = boundaries{i}(:,[2 1]);
-                ax.Tools.Polygon.addPolygon("rice-" + i, vertices, ...
-                    "Label", "Grain " + i, ...
-                    "EdgeColor", [0 1 0], ...
-                    "FaceColor", [0 1 0]);
-            end
+            collection = ax.Overlays.createBoundaryCollection();
+            colors = repmat([0 1 0], numel(vertices), 1);
+            collection.setData(ids,vertices,HitMap=uint32(labels),Colors=colors);
+            ax.Tools.RectangleSelect.TargetTypes = "Boundary";
+            ax.Tools.LassoSelect.TargetTypes = "Boundary";
 
             fig.Visible = opts.Visible;
         end
