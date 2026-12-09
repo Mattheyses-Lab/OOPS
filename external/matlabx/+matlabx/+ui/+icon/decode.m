@@ -34,12 +34,13 @@ function options = decode(name)
     if isempty(tokens)
         error('matlabx:ui:InvalidIconName','Invalid encoded icon name: %s',basename);
     end
-    if ~strcmp(tokens{1},'1')
+    isChevron = startsWith(string(tokens{2}),"chevron-");
+    if ~strcmp(tokens{1},'1') && ~(strcmp(tokens{1},'2') && isChevron)
         error('matlabx:ui:UnsupportedIconVersion','Unsupported icon version: %s',tokens{1});
     end
     shape = string(tokens{2});
     direction = "";
-    if startsWith(shape,"chevron-")
+    if isChevron
         direction = extractAfter(shape,"chevron-");
         if ~ismember(direction,["right","down","left","up"])
             error('matlabx:ui:InvalidIconName','Invalid chevron direction in: %s',basename);
