@@ -422,20 +422,37 @@ classdef PlotAxesToolManager < handle
             end
         end
 
+        function updateToolbarIcons(obj, themeStyle)
+        %UPDATETOOLBARICONS Refresh existing buttons without changing tool state.
+            buttons = obj.Host.ToolbarButtons;
+            for name = string(fieldnames(buttons)).'
+                button = buttons.(name);
+                tool = obj.getInstalled(name);
+                if isempty(tool) || ~isgraphics(button), continue; end
+                icon = tool.getToolbarIcon(themeStyle);
+                if ~isequal(button.Icon,icon), button.Icon = icon; end
+            end
+        end
+
         function addToolbarButton(obj, tool)
         %ADDTOOLBARBUTTON Create a MATLAB axes toolbar button for an installed tool.
             host = obj.Host;
+
+            % Resolve the initial icon when tools are installed at runtime.
+            fig = ancestor(host,'figure');
+            figureTheme = fig.Theme;
+            icon = tool.getToolbarIcon(string(figureTheme.BaseColorStyle));
 
             switch tool.Style
                 case 'push'
                     host.ToolbarButtons.(tool.Name) = axtoolbarbtn(host.MainAxes.Toolbar, 'push', ...
                         'Tooltip', tool.Tooltip, ...
-                        'Icon', tool.Icon, ...
+                        'Icon', icon, ...
                         'ButtonPushedFcn', @(~,~) host.onToolPush(tool.Name));
                 case 'state'
                     host.ToolbarButtons.(tool.Name) = axtoolbarbtn(host.MainAxes.Toolbar, 'state', ...
                         'Tooltip', tool.Tooltip, ...
-                        'Icon', tool.Icon, ...
+                        'Icon', icon, ...
                         'Value', tool.Enabled, ...
                         'ValueChangedFcn', @(btn,~) host.onToolToggle(btn.Value, tool.Name));
             end

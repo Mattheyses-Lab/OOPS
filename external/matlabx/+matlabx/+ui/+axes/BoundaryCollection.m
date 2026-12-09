@@ -179,7 +179,8 @@ classdef BoundaryCollection < handle
         function id = idAt(obj, xy)
         %IDAT Resolve an image coordinate using the configured hit geometry.
             id = "";
-            if isempty(xy) || any(~isfinite(xy)), return; end
+            if obj.Visible == "off" || obj.Host.OverlaysVisible == "off" ...
+                    || isempty(xy) || any(~isfinite(xy)), return; end
             mode=obj.HitTestGeometry;
             if mode=="auto"
                 if obj.DisplayGeometry=="boundingbox", mode="display"; else, mode="hitmap"; end
@@ -194,6 +195,11 @@ classdef BoundaryCollection < handle
                         ys = max(1,y-r):min(size(obj.HitMap,1),y+r);
                         xs = max(1,x-r):min(size(obj.HitMap,2),x+r);
                         block = obj.HitMap(ys,xs);
+                        % Exclude hidden regions before choosing the nearest hit.
+                        values = unique(block(block > 0));
+                        for index = reshape(values,1,[])
+                            if ~obj.isVisibleHitIndex(index), block(block == index) = 0; end
+                        end
                         [ry,rx] = find(block>0);
                         if ~isempty(ry)
                             d = hypot(double(xs(rx)-x),double(ys(ry)-y));
@@ -201,10 +207,7 @@ classdef BoundaryCollection < handle
                             value = double(block(ry(j),rx(j)));
                         end
                     end
-                    if value >= 1 && value <= numel(obj.IDs)
-                        candidate = obj.IDs(value);
-                        if obj.Host.Overlays.has(candidate), id = candidate; end
-                    end
+                    if obj.isVisibleHitIndex(value), id = obj.IDs(value); end
                 end
                 return
             end
@@ -369,6 +372,9 @@ classdef BoundaryCollection < handle
                     FaceVertexCData=vertexColors,EdgeColor="flat",LineWidth=widths(g), ...
                     EdgeAlpha=alphas(g),Visible=matlab.lang.OnOffSwitchState(visible && ~isempty(idx)));
             end
+            pickable = "none";
+            if visible && ~isempty(groups{1}), pickable = "all"; end
+            obj.StatePatches(1).PickableParts = pickable;
             obj.renderActiveBounds(visible);
         end
 
@@ -400,6 +406,14 @@ classdef BoundaryCollection < handle
                 Visible=matlab.lang.OnOffSwitchState(visible && all(isfinite(x))));
         end
 
+        function tf = isVisibleHitIndex(obj,index)
+        %ISVISIBLEHITINDEX Resolve a label only when its overlay is shown.
+            tf = false;
+            if index < 1 || index > numel(obj.IDs), return; end
+            overlay = obj.Host.Overlays.get(obj.IDs(index));
+            tf = ~isempty(overlay) && isvalid(overlay) && overlay.isVisibleForInteraction();
+        end
+
         function id = displayGeometryHit(obj,xy)
             id="";
             if obj.DisplayGeometry=="boundingbox"
@@ -407,8 +421,7 @@ classdef BoundaryCollection < handle
                 areas=zeros(1,0);
                 for i=1:numel(obj.IDs)
                     item=obj.Host.Overlays.get(obj.IDs(i));
-                    if isempty(item) || item.Visible=="off" ...
-                            || ~item.appliesToView(obj.Host.C,obj.Host.Z,obj.Host.T,obj.Host.ShowComposite)
+                    if isempty(item) || ~item.isVisibleForInteraction()
                         continue
                     end
                     b=item.Bounds;
@@ -425,8 +438,7 @@ classdef BoundaryCollection < handle
             end
             for i=numel(obj.IDs):-1:1
                 item=obj.Host.Overlays.get(obj.IDs(i));
-                if isempty(item) || item.Visible=="off" ...
-                        || ~item.appliesToView(obj.Host.C,obj.Host.Z,obj.Host.T,obj.Host.ShowComposite)
+                if isempty(item) || ~item.isVisibleForInteraction()
                     continue
                 end
                 b=item.Bounds;

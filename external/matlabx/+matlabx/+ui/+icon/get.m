@@ -6,6 +6,7 @@ function file = get(varargin)
 %   The circle occupies 75 percent of the canvas diameter, preserving the
 %   original swatch's two-pixel margin at Size=16. There is no border.
 %
+%   Use Shape="ring" for a hollow circle.
 %   Use Shape="chevron" with Direction="right", "down", "left", or "up".
 %
 %   file = matlabx.ui.icon.get(name) resolves an encoded basename or path.
@@ -62,6 +63,9 @@ function file = get(varargin)
     switch options.Shape
         case "circle"
             body = circleSVG(hex);
+            viewBox = '0 0 16 16';
+        case "ring"
+            body = sprintf('  <circle cx="8" cy="8" r="5.25" fill="none" stroke="#%s" stroke-width="1.5"/>',hex);
             viewBox = '0 0 16 16';
         case "chevron"
             [body,viewBox] = chevronSVG(hex,options.Direction);

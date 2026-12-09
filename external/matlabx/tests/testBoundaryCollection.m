@@ -190,3 +190,24 @@ function testExportStyleScaleWithBoundaryAndMixedOverlayGraphics(testCase)
     cleanup=ax.Overlays.beginExportStyleScale(1.5);
     clear cleanup;
 end
+
+function testHiddenBoundariesDoNotClaimHitMap(testCase)
+    ax = testCase.TestData.Axes;
+    collection = testCase.TestData.Collection;
+    first = ax.Overlays.get("first");
+    first.Visible = "off";
+    base = findall(ax.getAxes(),Tag="BoundaryCollectionBase");
+    verifyEqual(testCase,size(base.Faces,1),1);
+    verifyEqual(testCase,collection.idAt([2 2]),"");
+    collection.HitTestRadius = 2;
+    verifyEqual(testCase,collection.idAt([5 2]),"");
+    verifyEqual(testCase,collection.idAt([8 7]),"second");
+    collection.Visible = "off";
+    verifyEqual(testCase,collection.idAt([8 7]),"");
+    verifyEmpty(testCase,ax.Overlays.idsInsideRectangle([0 12 0 10]));
+    collection.Visible = "on";
+    ax.OverlaysVisible = "off";
+    verifyEqual(testCase,collection.idAt([8 7]),"");
+    ax.OverlaysVisible = "on";
+    verifyEqual(testCase,collection.idAt([8 7]),"second");
+end

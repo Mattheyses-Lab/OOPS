@@ -81,6 +81,9 @@ classdef ImageAxesTool < handle
         Name (1,1) string = ""                                  % name of the tool
         Tooltip (1,:) = ''                                      % tooltip for toolbar buttons
         Icon (1,:) char = matlabx.internal.Paths.icons('QuestionMark.png')   % icon for toolbar buttons, question mark by default
+        % Optional icon paths for the figure theme. An empty path uses Icon.
+        LightThemeIcon (1,:) char = ''
+        DarkThemeIcon (1,:) char = ''
         ToggleHotkey (1,1) string = ""
 
         Style (1,:) char {mustBeMember(Style,{'push','state'})} = 'state'
@@ -132,6 +135,18 @@ classdef ImageAxesTool < handle
     end
 
     methods
+        function icon = getToolbarIcon(obj, themeStyle)
+        %GETTOOLBARICON Resolve the icon for the effective figure theme.
+            icon = obj.Icon;
+            if themeStyle == "light" && ~isempty(obj.LightThemeIcon)
+                icon = obj.LightThemeIcon;
+            elseif themeStyle == "dark" && ~isempty(obj.DarkThemeIcon)
+                icon = obj.DarkThemeIcon;
+            end
+        end
+    end
+
+    methods
 
         function cleanup = beginExportStyleScale(~,~)
         %BEGINEXPORTSTYLESCALE Optionally scale owned graphics for one export.
@@ -150,6 +165,8 @@ classdef ImageAxesTool < handle
             p = inputParser;
             p.addParameter('Tooltip', '', @(x)ischar(x));
             p.addParameter('Icon', obj.Icon, @(x)ischar(x));
+            p.addParameter('LightThemeIcon', obj.LightThemeIcon, @(x)ischar(x) || (isstring(x) && isscalar(x) && ~ismissing(x)));
+            p.addParameter('DarkThemeIcon', obj.DarkThemeIcon, @(x)ischar(x) || (isstring(x) && isscalar(x) && ~ismissing(x)));
             p.addParameter('ToggleHotkey', "", @(x)isstring(x)&&isscalar(x));
             p.addParameter('Style', 'state', @(x)ischar(x));
             p.addParameter('Priority', 1, @(x)isnumeric(x)&&isscalar(x));
@@ -172,6 +189,8 @@ classdef ImageAxesTool < handle
 
             obj.Tooltip = p.Results.Tooltip;
             obj.Icon = p.Results.Icon;
+            obj.LightThemeIcon = char(p.Results.LightThemeIcon);
+            obj.DarkThemeIcon = char(p.Results.DarkThemeIcon);
             obj.ToggleHotkey = p.Results.ToggleHotkey;
             obj.Style = p.Results.Style;
             obj.Priority = p.Results.Priority;

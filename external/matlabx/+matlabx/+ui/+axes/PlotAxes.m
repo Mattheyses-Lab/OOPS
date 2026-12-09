@@ -1279,6 +1279,10 @@ classdef PlotAxes < matlab.ui.componentcontainer.ComponentContainer
                 return;
             end
 
+            % getTheme tracks the parent figure without replacing its callback.
+            figureTheme = obj.getTheme();
+            obj.ToolManager.updateToolbarIcons(string(figureTheme.BaseColorStyle));
+
             isFirstUpdate = obj.FirstUpdatePending_;
             obj.applyHostAppearance();
             obj.MainAxes.Tag = char(obj.Name);

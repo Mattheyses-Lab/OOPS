@@ -199,11 +199,19 @@ classdef Box < matlabx.ui.axes.ImageAxesOverlay
             end
         end
 
-        function tf = isInsideRectangle(obj, rect)
-        %ISINSIDERECTANGLE True when box center lies inside rect.
+        function xy = selectionPoint(obj)
+        %SELECTIONPOINT Return the overlay center for area selection.
             xy = obj.Center;
-            tf = xy(1) >= rect(1) && xy(1) <= rect(2) ...
-                && xy(2) >= rect(3) && xy(2) <= rect(4);
+        end
+    end
+
+    methods (Access=protected)
+        function updateVisibility(obj)
+        %UPDATEVISIBILITY Disable native picking when the box is hidden.
+            updateVisibility@matlabx.ui.axes.ImageAxesOverlay(obj);
+            if isgraphics(obj.BoxPatch)
+                obj.setPickableVisibility(obj.BoxPatch,obj.isVisibleForInteraction(),"all");
+            end
         end
     end
 

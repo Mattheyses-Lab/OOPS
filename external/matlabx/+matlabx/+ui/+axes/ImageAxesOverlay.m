@@ -104,7 +104,7 @@ classdef ImageAxesOverlay < handle & matlab.mixin.SetGetExactNames
         function set.Visible(obj, value)
         %SET.VISIBLE Update visibility for all graphics handles.
             obj.Visible = value;
-            obj.updateVisibility();
+            obj.updateOwnVisibility();
         end
 
         function set.Hovered(obj, value)
@@ -162,13 +162,24 @@ classdef ImageAxesOverlay < handle & matlab.mixin.SetGetExactNames
             obj.updateVisibility();
         end
 
-        function tf = isInsideRectangle(~, ~)
-        %ISINSIDERECTANGLE True when overlay selection point lies in rectangle.
-        %
-        %   Subclasses override this for rectangle/lasso-style selection.
-        %   RECT is [xmin xmax ymin ymax] in image data coordinates.
-            tf = false;
+        function tf = isVisibleForInteraction(obj)
+        %ISVISIBLEFORINTERACTION True when the overlay is shown in this view.
+            tf = obj.Visible == "on" && obj.ViewVisible == "on";
         end
+
+        function xy = selectionPoint(~)
+        %SELECTIONPOINT Return the image point used for area selection.
+        %   Return [] when the overlay does not participate.
+            xy = [];
+        end
+
+        function tf = isInsideRectangle(obj, rect)
+        %ISINSIDERECTANGLE Test the selection point against [xmin xmax ymin ymax].
+            xy = obj.selectionPoint();
+            tf = ~isempty(xy) && xy(1) >= rect(1) && xy(1) <= rect(2) ...
+                && xy(2) >= rect(3) && xy(2) <= rect(4);
+        end
+
     end
 
     methods (Access=protected)
@@ -194,6 +205,17 @@ classdef ImageAxesOverlay < handle & matlab.mixin.SetGetExactNames
                 delete(h);
             end
             obj.Graphics = matlab.graphics.Graphics.empty();
+        end
+
+        function updateOwnVisibility(obj)
+        %UPDATEOWNVISIBILITY Apply an explicit overlay visibility change.
+            obj.updateVisibility();
+        end
+
+        function setPickableVisibility(~, h, visible, pickableParts)
+        %SETPICKABLEVISIBILITY Preserve hit geometry only while it is shown.
+            if ~visible, pickableParts = "none"; end
+            set(h,Visible=matlab.lang.OnOffSwitchState(visible),PickableParts=pickableParts);
         end
 
         function updateVisibility(obj)

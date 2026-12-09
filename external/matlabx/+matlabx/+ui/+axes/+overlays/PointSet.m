@@ -178,7 +178,7 @@ classdef PointSet < matlabx.ui.axes.ImageAxesOverlay
             end
 
             obj.PointLine.HitTest = obj.HitTest;
-            obj.PointLine.PickableParts = obj.PickableParts;
+            obj.setPickableVisibility(obj.PointLine,obj.isVisibleForInteraction(),obj.PickableParts);
             obj.PointLine.ButtonDownFcn = obj.ButtonDownFcn;
         end
 
@@ -193,6 +193,14 @@ classdef PointSet < matlabx.ui.axes.ImageAxesOverlay
             obj.PointLine.MarkerSize = obj.MarkerSize;
             obj.PointLine.MarkerEdgeColor = obj.MarkerEdgeColor;
             obj.PointLine.MarkerFaceColor = obj.MarkerFaceColor;
+        end
+
+        function updateVisibility(obj)
+        %UPDATEVISIBILITY Keep labels synchronized and disable hidden picking.
+            updateVisibility@matlabx.ui.axes.ImageAxesOverlay(obj);
+            if isgraphics(obj.PointLine)
+                obj.setPickableVisibility(obj.PointLine,obj.isVisibleForInteraction(),obj.PickableParts);
+            end
         end
 
         function refresh(obj)

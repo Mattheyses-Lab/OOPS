@@ -46,7 +46,7 @@ function options = decode(name)
             error('matlabx:ui:InvalidIconName','Invalid chevron direction in: %s',basename);
         end
         shape = "chevron";
-    elseif shape ~= "circle"
+    elseif ~ismember(shape,["circle","ring"])
         error('matlabx:ui:UnsupportedIconShape','Unsupported icon shape: %s',tokens{2});
     end
     sizeValue = str2double(tokens{4});

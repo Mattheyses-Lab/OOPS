@@ -243,11 +243,9 @@ classdef Point < matlabx.ui.axes.ImageAxesOverlay
             obj.updateVisibility();
         end
 
-        function tf = isInsideRectangle(obj, rect)
-        %ISINSIDERECTANGLE True when point position lies inside rect.
+        function xy = selectionPoint(obj)
+        %SELECTIONPOINT Return the overlay position for area selection.
             xy = obj.Position;
-            tf = xy(1) >= rect(1) && xy(1) <= rect(2) ...
-                && xy(2) >= rect(3) && xy(2) <= rect(4);
         end
     end
 
@@ -259,7 +257,7 @@ classdef Point < matlabx.ui.axes.ImageAxesOverlay
             end
 
             effectiveVisible = obj.Visible == "on" && obj.ViewVisible == "on";
-            obj.PointLine.Visible = matlab.lang.OnOffSwitchState(effectiveVisible);
+            obj.setPickableVisibility(obj.PointLine, effectiveVisible, "all");
             obj.HandleMarkerLine.Visible = matlab.lang.OnOffSwitchState( ...
                 effectiveVisible && (obj.Hovered || obj.Active));
         end

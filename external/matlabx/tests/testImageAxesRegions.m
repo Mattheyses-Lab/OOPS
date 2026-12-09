@@ -167,7 +167,7 @@ function testPolygonAppearanceAndHandleMarker(testCase)
     verifyEqual(testCase, marker.Marker, 'square');
     verifyEqual(testCase, string(marker.HitTest), "on");
     verifyEqual(testCase, string(marker.PickableParts), "visible");
-    verifyEqual(testCase, ax.Overlays.overlayForTarget(marker), p);
+    verifyEmpty(testCase, ax.Overlays.overlayForTarget(marker));
     verifyEqual(testCase, [marker.XData(:) marker.YData(:)], vertices);
     verifyEqual(testCase, string(marker.Visible), "off");
     verifyEqual(testCase, patch.FaceAlpha, p.FaceAlpha);
@@ -184,6 +184,7 @@ function testPolygonAppearanceAndHandleMarker(testCase)
     verifyEqual(testCase, patch.FaceAlpha, p.SelectionFaceAlpha);
     verifyEqual(testCase, patch.LineWidth, p.ActiveLineWidth);
     verifyEqual(testCase, string(marker.Visible), "on");
+    verifyEqual(testCase, ax.Overlays.overlayForTarget(marker), p);
     verifyEqual(testCase, marker.MarkerSize, p.HandleMarkerSize);
 
     p.Hovered = true;
@@ -532,4 +533,30 @@ function testGlobalOverlayVisibility(testCase)
     verifyEqual(testCase, string(added.ViewVisible), "on");
     verifyEqual(testCase, ax.Overlays.getActiveID(), "p");
     verifyEqual(testCase, ax.Overlays.getSelectedIDs(), "p");
+end
+
+function testHiddenOverlaysDoNotClaimPointerOrAreaSelection(testCase)
+    ax = testCase.TestData.Axes;
+    visible = ax.Overlays.add("Point",ID="shown",Position=[3 3]);
+    hidden = ax.Overlays.add("Point",ID="hidden",Position=[4 4]);
+    otherView = ax.Overlays.add("Point",ID="otherView",Position=[5 5],Z=2);
+    markers = findall(ax.getAxes(),Tag="OverlayPoint");
+    hiddenMarker = markers(arrayfun(@(h)hidden.containsGraphics(h),markers));
+    visibleMarker = markers(arrayfun(@(h)visible.containsGraphics(h),markers));
+    otherMarker = markers(arrayfun(@(h)otherView.containsGraphics(h),markers));
+    verifyEqual(testCase,ax.Overlays.overlayForTarget(hiddenMarker),hidden);
+    hidden.Visible = "off";
+    verifyEqual(testCase,string(hiddenMarker.PickableParts),"none");
+    verifyEmpty(testCase,ax.Overlays.overlayForTarget(hiddenMarker));
+    verifyEmpty(testCase,ax.Overlays.overlayForTarget(otherMarker));
+    verifyEqual(testCase,ax.Overlays.idsInsideRectangle([0 8 0 8]),"shown");
+    ax.Overlays.selectInsidePolygon([0 0;8 0;8 8;0 8]);
+    verifyEqual(testCase,ax.Overlays.getSelectedIDs(),"shown");
+    ax.OverlaysVisible = "off";
+    verifyEmpty(testCase,ax.Overlays.overlayForTarget(visibleMarker));
+    verifyEqual(testCase,string(visibleMarker.PickableParts),"none");
+    verifyEqual(testCase,ax.Overlays.getSelectedIDs(),"shown");
+    ax.OverlaysVisible = "on";
+    verifyEqual(testCase,ax.Overlays.overlayForTarget(visibleMarker),visible);
+    verifyEqual(testCase,string(visibleMarker.PickableParts),"all");
 end

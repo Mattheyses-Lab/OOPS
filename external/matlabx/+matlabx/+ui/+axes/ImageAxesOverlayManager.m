@@ -78,7 +78,11 @@ classdef ImageAxesOverlayManager < handle
             collection=[];
             collections=obj.getBoundaryCollections();
             for i=1:numel(collections)
-                if collections{i}.ownsTarget(target), collection=collections{i}; return; end
+                if collections{i}.Visible == "on" && obj.Host.OverlaysVisible == "on" ...
+                        && collections{i}.ownsTarget(target)
+                    collection=collections{i};
+                    return;
+                end
             end
         end
 
@@ -264,17 +268,21 @@ classdef ImageAxesOverlayManager < handle
         end
 
         function overlay = overlayForTarget(obj, h)
-        %OVERLAYFORTARGET Return the overlay that owns a graphics target.
+        %OVERLAYFORTARGET Return the visible overlay that owns a graphics target.
             overlay = [];
 
-            if isempty(h)
+            if isempty(h) || obj.Host.OverlaysVisible == "off"
                 return
             end
 
             try
+                if isprop(h,"Visible") && h.Visible == "off", return; end
                 id = getappdata(h, "matlabxOverlayID");
                 if ~isempty(id) && obj.has(id)
-                    overlay = obj.get(id);
+                    candidate = obj.get(id);
+                    if isvalid(candidate) && candidate.isVisibleForInteraction()
+                        overlay = candidate;
+                    end
                     return
                 end
             catch
@@ -283,7 +291,8 @@ classdef ImageAxesOverlayManager < handle
             vals = obj.Registry.values;
             for i = 1:numel(vals)
                 candidate = vals{i};
-                if isvalid(candidate) && candidate.containsGraphics(h)
+                if isvalid(candidate) && candidate.isVisibleForInteraction() ...
+                        && candidate.containsGraphics(h)
                     overlay = candidate;
                     return
                 end
@@ -494,7 +503,8 @@ classdef ImageAxesOverlayManager < handle
 
             for i = 1:numel(candidateIDs)
                 overlay = obj.get(candidateIDs(i));
-                keep(i) = isvalid(overlay) && overlay.isInsideRectangle(rect);
+                keep(i) = isvalid(overlay) && overlay.isVisibleForInteraction() ...
+                    && overlay.isInsideRectangle(rect);
             end
 
             ids = candidateIDs(keep);
@@ -514,17 +524,37 @@ classdef ImageAxesOverlayManager < handle
             end
 
             enclosed = obj.idsInsideRectangle(rect, Type=opts.Type);
-            switch opts.Mode
-                case "toggle"
-                    obj.toggleSelected(enclosed);
-                case "remove"
-                    obj.deselect(enclosed);
-                case "replace"
-                    current = obj.getSelectedIDs();
-                    targeted = obj.filterIDsByType(current, opts.Type);
-                    survivors = current(~ismember(current, targeted));
-                    obj.setSelected([survivors, enclosed]);
+            obj.applyAreaSelection_(enclosed, opts.Mode, opts.Type);
+        end
+
+        function selectInsidePolygon(obj, vertices, opts)
+        %SELECTINSIDEPOLYGON Batch-select overlay points inside or on a loop.
+        %   VERTICES is an N-by-2 array of image coordinates. The final edge
+        %   closes the loop automatically. Mode and Type match rectangle selection.
+            arguments
+                obj
+                vertices (:,2) double {mustBeReal,mustBeFinite}
+                opts.Mode (1,1) string {mustBeMember(opts.Mode, ...
+                    ["replace","toggle","remove"])} = "replace"
+                opts.Type (1,:) string = ""
             end
+
+            if size(vertices,1) < 3, return; end
+            enclosed = string.empty(1,0);
+            if obj.Host.OverlaysVisible == "on"
+                ids = obj.idsForTypes(opts.Type);
+                % Gather points first so the polygon is evaluated in one pass.
+                points = NaN(numel(ids),2);
+                for i = 1:numel(ids)
+                    overlay = obj.get(ids(i));
+                    if ~isvalid(overlay) || ~overlay.isVisibleForInteraction(), continue; end
+                    xy = overlay.selectionPoint();
+                    if ~isempty(xy), points(i,:) = xy; end
+                end
+                inside = inpolygon(points(:,1),points(:,2),vertices(:,1),vertices(:,2));
+                enclosed = ids(inside);
+            end
+            obj.applyAreaSelection_(enclosed, opts.Mode, opts.Type);
         end
 
         function refreshVisibility(obj)
@@ -544,6 +574,18 @@ classdef ImageAxesOverlayManager < handle
     end
 
     methods (Access=private)
+        function applyAreaSelection_(obj, enclosed, mode, type)
+        %APPLYAREASELECTION_ Update membership once for either area tool.
+            switch mode
+                case "toggle"
+                    obj.toggleSelected(enclosed);
+                case "remove"
+                    obj.deselect(enclosed);
+                case "replace"
+                    obj.setSelected(enclosed, Type=type);
+            end
+        end
+
         function ids = filterIDsByType(obj, ids, typeName)
         %FILTERIDSBYTYPE Keep only IDs whose overlays match typeName.
             ids = obj.normalizeIds(ids);

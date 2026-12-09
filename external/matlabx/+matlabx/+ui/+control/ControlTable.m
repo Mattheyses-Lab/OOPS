@@ -16,10 +16,11 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
 %   component is intended for modest configuration tables rather than large,
 %   virtualized datasets.
 %
-%   SelectionMode controls single- or multiple-row interaction. ActiveRow is
-%   the primary row for single-row operations, while SelectedRows is the
-%   complete ordered batch target. Reorderable adds a structural grip column;
-%   row moves preserve RowIDs and selection identity.
+%   SelectionMode is "none", "single", or "multiple". Click the left column
+%   to toggle selection or Shift-click it to select a range in multiple mode.
+%   ActiveRow is independent of SelectedRows. Editors, the row context menu,
+%   and reorder grips can activate a row while preserving selection.
+%   Row moves preserve both states by RowID.
 %   RowOperationRequestedFcn can cancel add, duplicate, remove, and reorder
 %   operations before any table state changes.
 %
@@ -75,7 +76,7 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
         Data table
         % Selection policy used by pointer gestures and assignments.
         SelectionMode (1,1) string
-        % Primary selected row index, or zero when selection is empty.
+        % Active row index for single-row actions, or zero when no row is active.
         ActiveRow (1,1) double
         % Ordered numeric indices of every selected row.
         SelectedRows (1,:) double
@@ -125,9 +126,9 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
         AlternateRowColor (1,3) double {mustBeBetween(AlternateRowColor,0,1)} = [0.22 0.22 0.22]
         % Background color used by the row beneath the pointer.
         HoverBackgroundColor (1,3) double {mustBeBetween(HoverBackgroundColor,0,1)} = [0.30 0.30 0.30]
-        % Background color used by the selected row.
+        % Background color used by the active row.
         SelectedBackgroundColor (1,3) double {mustBeBetween(SelectedBackgroundColor,0,1)} = [0.00 0.36 0.60]
-        % Background color used when the selected row is also hovered.
+        % Background color used when the active row is also hovered.
         SelectedHoverBackgroundColor (1,3) double {mustBeBetween(SelectedHoverBackgroundColor,0,1)} = [0.00 0.45 0.74]
         % Background color of column header cells.
         HeaderBackgroundColor (1,3) double {mustBeBetween(HeaderBackgroundColor,0,1)} = [0.12 0.12 0.12]
@@ -157,7 +158,7 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
         DropTargetBackgroundColor (1,3) double {mustBeBetween(DropTargetBackgroundColor,0,1)} = [1.0 0.45 0.0]
         % Minimum thickness of the expanded insertion slot during dragging.
         DropTargetThickness (1,1) double {mustBePositive} = 1
-        % Width in pixels of the optional row-reorder grip column.
+        % Width in pixels of the selection and reorder columns.
         GripWidth (1,1) double {mustBePositive} = 24
         % Pointer travel required before a primed grip begins dragging.
         DragThreshold (1,1) double {mustBeNonnegative} = 4
@@ -227,7 +228,12 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
         HeaderGrids cell = {}
         % Per-column header label handles.
         HeaderLabels cell = {}
-        % Header cell occupying the optional structural grip column.
+        % Header cell occupying the selection column.
+        SelectionHeader = []
+        % Per-row selection cell grids and their indicator images.
+        SelectionGrids cell = {}
+        SelectionImages cell = {}
+        % Header cell occupying the optional reorder grip column.
         GripHeader = []
         % Per-row grid containers hosting reorder grip icons.
         GripGrids cell = {}
@@ -338,6 +344,9 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
                 'SizingGrid',obj.SizingGrid, ...
                 'HeaderGrids',{obj.HeaderGrids}, ...
                 'HeaderLabels',{obj.HeaderLabels}, ...
+                'SelectionHeader',obj.SelectionHeader, ...
+                'SelectionGrids',{obj.SelectionGrids}, ...
+                'SelectionImages',{obj.SelectionImages}, ...
                 'GripHeader',obj.GripHeader, ...
                 'GripGrids',{obj.GripGrids}, ...
                 'GripImages',{obj.GripImages}, ...
@@ -366,7 +375,11 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
                 obj.updateHover_(row);
                 obj.updateGripPointer_(target);
             elseif action == "down" && row > 0
-                obj.ActiveRow = row;
+                if obj.isSelectionTarget_(target)
+                    obj.applySelectionFlags_(row,false,false,false);
+                else
+                    obj.ActiveRow = row;
+                end
             end
         end
 
@@ -450,18 +463,20 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
         function set.SelectionMode(obj,value)
         %SET.SELECTIONMODE Change the gesture policy and normalize selection.
             value = string(value);
-            if ~isscalar(value) || ~ismember(value,["single","multiple"])
+            if ~isscalar(value) || ~ismember(value,["none","single","multiple"])
                 error('matlabx:ui:control:ControlTable:InvalidSelectionMode', ...
-                    'SelectionMode must be "single" or "multiple".');
+                    'SelectionMode must be "none", "single", or "multiple".');
             end
             if obj.SelectionMode_ == value, return; end
+            oldState = obj.selectionState_();
+            hadSelectionColumn = obj.hasSelectionColumn_();
             obj.SelectionMode_ = value;
-            if value == "single" && numel(obj.SelectedRowIDs_) > 1
-                active = obj.ActiveRowID_;
-                if active == "", active = obj.SelectedRowIDs_(1); end
-                obj.setSelectionByIDs_(active,active,active,true);
+            obj.setSelectionByIDs_(obj.SelectedRowIDs_,obj.ActiveRowID_,obj.AnchorRowID_,false);
+            if obj.SetupComplete_ && hadSelectionColumn ~= obj.hasSelectionColumn_()
+                obj.rebuild_();
             end
             obj.refreshContextMenu_();
+            obj.notifySelectionChange_(oldState);
         end
 
         function value = get.ActiveRow(obj)
@@ -470,19 +485,11 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
         end
 
         function set.ActiveRow(obj,value)
-        %SET.ACTIVEROW Select and activate one row, or clear with zero.
+        %SET.ACTIVEROW Activate one row, or clear with zero.
             value = obj.validateSelectionRows_(value,true);
-            if value == 0
-                obj.setSelectionByIDs_(string.empty(1,0),"","",true);
-            else
-                id = obj.RowIDs(value);
-                selected = obj.SelectedRowIDs_;
-                if ~ismember(id,selected)
-                    if obj.SelectionMode_ == "single", selected = id;
-                    else, selected(end+1) = id; end
-                end
-                obj.setSelectionByIDs_(selected,id,id,true);
-            end
+            id = "";
+            if value > 0, id = obj.RowIDs(value); end
+            obj.setSelectionByIDs_(obj.SelectedRowIDs_,id,obj.AnchorRowID_,true);
         end
 
         function value = get.SelectedRows(obj)
@@ -491,17 +498,12 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
         end
 
         function set.SelectedRows(obj,value)
-        %SET.SELECTEDROWS Replace the complete selected-row set.
+        %SET.SELECTEDROWS Replace selection while preserving the active row.
             rows = obj.validateSelectionRows_(value,false);
             ids = obj.RowIDs(rows);
-            if isempty(ids)
-                active = "";
-            elseif ismember(obj.ActiveRowID_,ids)
-                active = obj.ActiveRowID_;
-            else
-                active = ids(1);
-            end
-            obj.setSelectionByIDs_(ids,active,active,true);
+            anchor = "";
+            if ~isempty(ids), anchor = ids(1); end
+            obj.setSelectionByIDs_(ids,obj.ActiveRowID_,anchor,true);
         end
 
         function value = get.Reorderable(obj)
@@ -630,7 +632,7 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
                 return
             end
             rowID = obj.insertRowCore_(newIndex,row,newUUIDs_(1));
-            obj.setSelectionByIDs_(rowID,rowID,rowID,true);
+            obj.ActiveRow = newIndex;
             notify(obj,'RowDuplicated',matlabx.ui.control.ControlTableRowsChangedData( ...
                 rowID,sourceID,index,newIndex));
         end
@@ -669,6 +671,8 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
             obj.SelectedRowIDs_ = obj.RowIDs(ismember(obj.RowIDs,obj.SelectedRowIDs_));
             obj.CellGrids = obj.CellGrids(order,:);
             obj.CellControls = obj.CellControls(order,:);
+            obj.SelectionGrids = obj.SelectionGrids(order);
+            obj.SelectionImages = obj.SelectionImages(order);
             if obj.Reorderable_
                 obj.GripGrids = obj.GripGrids(order);
                 obj.GripImages = obj.GripImages(order);
@@ -688,14 +692,12 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
                 error('matlabx:ui:control:ControlTable:SingleSelection', ...
                     'selectAll requires SelectionMode="multiple".');
             end
-            active = obj.ActiveRowID_;
-            if active == "" && ~isempty(obj.RowIDs), active = obj.RowIDs(1); end
-            obj.setSelectionByIDs_(obj.RowIDs,active,active,true);
+            obj.setSelectionByIDs_(obj.RowIDs,obj.ActiveRowID_,obj.AnchorRowID_,true);
         end
 
         function clearSelection(obj)
-        %CLEARSELECTION Clear active, selected, and range-anchor state.
-            obj.setSelectionByIDs_(string.empty(1,0),"","",true);
+        %CLEARSELECTION Clear selected rows and the range anchor.
+            obj.setSelectionByIDs_(string.empty(1,0),obj.ActiveRowID_,"",true);
         end
 
         function invertSelection(obj)
@@ -705,8 +707,7 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
                     'invertSelection requires SelectionMode="multiple".');
             end
             ids = obj.RowIDs(~ismember(obj.RowIDs,obj.SelectedRowIDs_));
-            active = obj.promoteActiveID_(ids,obj.ActiveRow);
-            obj.setSelectionByIDs_(ids,active,active,true);
+            obj.setSelectionByIDs_(ids,obj.ActiveRowID_,obj.AnchorRowID_,true);
         end
     end
 
@@ -743,6 +744,9 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
             delete(obj.SizingGrid.Children);
             obj.HeaderGrids = cell(1,numel(obj.Columns_));
             obj.HeaderLabels = cell(1,numel(obj.Columns_));
+            obj.SelectionHeader = [];
+            obj.SelectionGrids = cell(height(obj.Data_),1);
+            obj.SelectionImages = cell(height(obj.Data_),1);
             obj.GripHeader = [];
             obj.GripGrids = cell(height(obj.Data_),1);
             obj.GripImages = cell(height(obj.Data_),1);
@@ -759,14 +763,20 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
                 return
             end
 
+            if obj.hasSelectionColumn_()
+                obj.SelectionHeader = uigridlayout(obj.SizingGrid,[1 1], ...
+                    Padding=0,BackgroundColor=obj.HeaderBackgroundColor);
+                obj.SelectionHeader.Layout.Row = 1;
+                obj.SelectionHeader.Layout.Column = 1;
+            end
             if obj.Reorderable_
                 obj.GripHeader = uigridlayout(obj.SizingGrid,[1 1], ...
                     Padding=0,RowSpacing=0,ColumnSpacing=0, ...
                     BackgroundColor=obj.HeaderBackgroundColor);
                 obj.GripHeader.Layout.Row = 1;
-                obj.GripHeader.Layout.Column = 1;
+                obj.GripHeader.Layout.Column = 1 + obj.hasSelectionColumn_();
             end
-            columnOffset = double(obj.Reorderable_);
+            columnOffset = obj.leadingColumnCount_();
             for column = 1:numel(obj.Columns_)
                 definition = obj.Columns_(column);
                 header = uigridlayout(obj.SizingGrid,[1 1], ...
@@ -803,22 +813,14 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
         function createRowGraphics_(obj,row)
         %CREATEROWGRAPHICS_ Create and synchronize every cell in one row.
             rowID = obj.RowIDs(row);
-            columnOffset = double(obj.Reorderable_);
+            columnOffset = obj.leadingColumnCount_();
+            if obj.hasSelectionColumn_()
+                [obj.SelectionGrids{row},obj.SelectionImages{row}] = ...
+                    obj.createIndicatorCell_(row,1,"IsSelection");
+            end
             if obj.Reorderable_
-                gripGrid = uigridlayout(obj.SizingGrid,[1 1], ...
-                    Padding=[2 2 2 2],RowSpacing=0,ColumnSpacing=0, ...
-                    BackgroundColor=obj.baseRowColor_(row));
-                gripGrid.Layout.Row = obj.dataTrack_(row);
-                gripGrid.Layout.Column = 1;
-                metadata = struct('TableID',obj.ID,'RowID',rowID, ...
-                    'ColumnID',"",'IsGrip',true);
-                setappdata(gripGrid,'matlabxControlTableCell',metadata);
-                grip = uiimage(gripGrid,ScaleMethod='fit',BackgroundColor='none');
-                grip.Layout.Row = 1;
-                grip.Layout.Column = 1;
-                setappdata(grip,'matlabxControlTableCell',metadata);
-                obj.GripGrids{row} = gripGrid;
-                obj.GripImages{row} = grip;
+                [obj.GripGrids{row},obj.GripImages{row}] = ...
+                    obj.createIndicatorCell_(row,1 + obj.hasSelectionColumn_(),"IsGrip");
             end
             for column = 1:numel(obj.Columns_)
                 definition = obj.Columns_(column);
@@ -846,13 +848,37 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
             end
         end
 
+        function [grid,icon] = createIndicatorCell_(obj,row,column,kind)
+        %CREATEINDICATORCELL_ Create a whole-cell hit target for an icon.
+            grid = uigridlayout(obj.SizingGrid,[1 1], ...
+                Padding=[2 2 2 2],RowSpacing=0,ColumnSpacing=0, ...
+                BackgroundColor=obj.baseRowColor_(row));
+            grid.Layout.Row = obj.dataTrack_(row);
+            grid.Layout.Column = column;
+            metadata = struct('TableID',obj.ID,'RowID',obj.RowIDs(row),'ColumnID',"");
+            metadata.(kind) = true;
+            setappdata(grid,'matlabxControlTableCell',metadata);
+            icon = uiimage(grid,ScaleMethod='fit',BackgroundColor='none');
+            setappdata(icon,'matlabxControlTableCell',metadata);
+        end
+
+        function tf = hasSelectionColumn_(obj)
+        %HASSELECTIONCOLUMN_ Report whether selection has its own column.
+            tf = obj.SelectionMode_ ~= "none";
+        end
+
+        function count = leadingColumnCount_(obj)
+        %LEADINGCOLUMNCOUNT_ Return the number of columns before the editors.
+            count = double(obj.hasSelectionColumn_()) + double(obj.Reorderable_);
+        end
+
         function createDropSlot_(obj,slot)
         %CREATEDROPSLOT_ Create one independently paintable insertion gap.
             panel = uipanel(obj.SizingGrid,BorderType='none', ...
                 BackgroundColor=obj.CellBorderColor);
             panel.Layout.Row = obj.slotTrack_(slot);
             panel.Layout.Column = gridColumnSpan_( ...
-                max(1,numel(obj.Columns_)+double(obj.Reorderable_)));
+                max(1,numel(obj.Columns_)+obj.leadingColumnCount_()));
             setappdata(panel,'matlabxControlTableDropSlot',obj.ID);
             obj.DropSlotPanels{slot} = panel;
         end
@@ -1073,6 +1099,9 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
         function positionRowsFrom_(obj,firstRow)
         %POSITIONROWSFROM_ Update graphics row positions after a structural edit.
             for row = max(1,firstRow):height(obj.Data_)
+                if isvalidHandle_(obj.SelectionGrids{row})
+                    obj.SelectionGrids{row}.Layout.Row = obj.dataTrack_(row);
+                end
                 if obj.Reorderable_ && isvalidHandle_(obj.GripGrids{row})
                     obj.GripGrids{row}.Layout.Row = obj.dataTrack_(row);
                 end
@@ -1101,7 +1130,7 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
                 FontColor=obj.FontColor);
             obj.EmptyLabel.Layout.Row = 2;
             obj.EmptyLabel.Layout.Column = gridColumnSpan_( ...
-                max(1,numel(obj.Columns_)+double(obj.Reorderable_)));
+                max(1,numel(obj.Columns_)+obj.leadingColumnCount_()));
         end
 
         function [row,column] = indicesForIDs_(obj,rowID,columnID)
@@ -1124,6 +1153,9 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
             obj.SizingGrid.RowSpacing = 0;
             obj.SizingGrid.ColumnSpacing = obj.ColumnSpacing;
             obj.applySizingTracks_();
+            for header = {obj.SelectionHeader,obj.GripHeader}
+                if isvalidHandle_(header{1}), header{1}.BackgroundColor = obj.HeaderBackgroundColor; end
+            end
             for i = 1:numel(obj.HeaderGrids)
                 if isvalidHandle_(obj.HeaderGrids{i})
                     obj.HeaderGrids{i}.RowHeight = {obj.headerNodeSize_()};
@@ -1209,7 +1241,7 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
                 obj.SizingGrid.ColumnWidth = {'1x'};
             else
                 widths = {obj.Columns_.Width};
-                if obj.Reorderable_, widths = [{obj.GripWidth},widths]; end
+                widths = [repmat({obj.GripWidth},1,obj.leadingColumnCount_()), widths];
                 obj.SizingGrid.ColumnWidth = widths;
             end
             if height(obj.Data_) == 0
@@ -1240,6 +1272,15 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
         %APPLYROWAPPEARANCE_ Paint every cell background in one row.
             if row < 1 || row > size(obj.CellGrids,1), return; end
             color = obj.resolveRowColor_(row);
+            if isvalidHandle_(obj.SelectionGrids{row})
+                obj.SelectionGrids{row}.BackgroundColor = color;
+                shape = "ring";
+                if ismember(obj.RowIDs(row),obj.SelectedRowIDs_), shape = "circle"; end
+                foreground = matlabx.colors.ops.getBWContrastColor(color);
+                icon = matlabx.ui.icon.get(Shape=shape,Color=foreground);
+                image = obj.SelectionImages{row};
+                if string(image.ImageSource) ~= icon, image.ImageSource = icon; end
+            end
             if obj.Reorderable_ && row <= numel(obj.GripGrids)
                 if isvalidHandle_(obj.GripGrids{row})
                     obj.GripGrids{row}.BackgroundColor = color;
@@ -1282,18 +1323,18 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
                 color = obj.DropTargetBackgroundColor;
                 return
             end
-            selected = ismember(obj.RowIDs(row),obj.SelectedRowIDs_);
+            active = obj.RowIDs(row) == obj.ActiveRowID_;
             hovered = row == obj.HoveredRow_;
-            if selected && hovered
+            if active && hovered
                 color = obj.SelectedHoverBackgroundColor;
-            elseif selected
+            elseif active
                 color = obj.SelectedBackgroundColor;
             elseif hovered
                 color = obj.HoverBackgroundColor;
             else
                 color = obj.baseRowColor_(row);
             end
-            if obj.RowIDs(row) == obj.ActiveRowID_
+            if active
                 color = tintColor_(color,obj.ActiveTint);
             end
         end
@@ -1320,14 +1361,17 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
         %ONDOWN Apply row selection or prime a reorder grip drag.
             row = obj.rowForTarget_(event.Target);
             if row == 0, return; end
-            if obj.isGripTarget_(event.Target) && obj.Reorderable_
+            action = string(event.MouseAction);
+            if obj.isSelectionTarget_(event.Target)
                 obj.applyPointerSelection_(row,event);
+                return
+            end
+            obj.ActiveRow = row;
+            if obj.isGripTarget_(event.Target) && action == "click"
                 obj.DragPrimed_ = true;
                 obj.DragRowID_ = obj.RowIDs(row);
                 obj.DragStartPoint_ = event.CurrentPointFigure;
-                return
             end
-            obj.applyPointerSelection_(row,event);
         end
 
         function onMove(obj,event)
@@ -1481,6 +1525,16 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
 
         function tf = isGripTarget_(obj,target)
         %ISGRIPTARGET_ Return true when TARGET belongs to this table's grip.
+            tf = obj.isIndicatorTarget_(target,"IsGrip");
+        end
+
+        function tf = isSelectionTarget_(obj,target)
+        %ISSELECTIONTARGET_ Return true within the selection column.
+            tf = obj.isIndicatorTarget_(target,"IsSelection");
+        end
+
+        function tf = isIndicatorTarget_(obj,target,kind)
+        %ISINDICATORTARGET_ Check which leading column owns a hit target.
             tf = false;
             current = target;
             while ~isempty(current) && isvalidHandle_(current)
@@ -1489,7 +1543,7 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
                         metadata = getappdata(current,'matlabxControlTableCell');
                         tf = isfield(metadata,'TableID') && ...
                             string(metadata.TableID) == obj.ID && ...
-                            isfield(metadata,'IsGrip') && metadata.IsGrip;
+                            isfield(metadata,kind) && metadata.(kind);
                         return
                     end
                     current = current.Parent;
@@ -1501,60 +1555,40 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
 
         function applyPointerSelection_(obj,row,event)
         %APPLYPOINTERSELECTION_ Apply explorer-style selection modifiers.
-            isContext = string(event.MouseAction) == "contextclick";
-            toggle = event.hasModifier("meta") || event.hasModifier("control");
-            extend = event.hasModifier("shift");
-            obj.applySelectionFlags_(row,isContext,toggle,extend);
+            action = string(event.MouseAction);
+            if ~ismember(action,["click","extendclick","contextclick"]), return; end
+            toggleRange = event.hasModifier("meta") || event.hasModifier("control");
+            extend = action == "extendclick" && event.hasModifier("shift");
+            obj.applySelectionFlags_(row,action == "contextclick",toggleRange,extend);
         end
 
-        function applySelectionFlags_(obj,row,isContext,toggle,extend)
-        %APPLYSELECTIONFLAGS_ Commit one normalized explorer-style gesture.
+        function applySelectionFlags_(obj,row,isContext,toggleRange,extend)
+        %APPLYSELECTIONFLAGS_ Apply one selection-cell gesture.
+            if isContext || obj.SelectionMode_ == "none"
+                obj.ActiveRow = row;
+                return
+            end
             clickedID = obj.RowIDs(row);
-            if isContext
-                if ismember(clickedID,obj.SelectedRowIDs_)
-                    obj.setSelectionByIDs_(obj.SelectedRowIDs_,clickedID, ...
-                        obj.AnchorRowID_,true);
+            selected = obj.SelectedRowIDs_;
+            anchorID = clickedID;
+            if extend && obj.SelectionMode_ == "multiple"
+                anchor = obj.rowForID_(obj.AnchorRowID_);
+                if anchor == 0, anchor = row; end
+                anchorID = obj.RowIDs(anchor);
+                range = obj.RowIDs(min(anchor,row):max(anchor,row));
+                if toggleRange
+                    selected = setxor(selected,range,'stable');
                 else
-                    obj.setSelectionByIDs_(clickedID,clickedID,clickedID,true);
+                    selected = range;
                 end
-                return
-            end
-            if obj.SelectionMode_ == "single"
-                obj.setSelectionByIDs_(clickedID,clickedID,clickedID,true);
-                return
-            end
-            anchor = obj.rowForID_(obj.AnchorRowID_);
-            if anchor == 0, anchor = row; end
-            if extend
-                range = min(anchor,row):max(anchor,row);
-                rangeIDs = obj.RowIDs(range);
-                if toggle
-                    selected = setxor(obj.SelectedRowIDs_,rangeIDs,'stable');
-                else
-                    selected = rangeIDs;
-                end
-                active = clickedID;
-                if ~ismember(active,selected)
-                    active = obj.promoteActiveID_(selected,row);
-                end
-                obj.setSelectionByIDs_(selected,active,obj.RowIDs(anchor),true);
-            elseif toggle
-                selected = obj.SelectedRowIDs_;
-                if ismember(clickedID,selected)
-                    selected(selected == clickedID) = [];
-                    if obj.ActiveRowID_ == clickedID
-                        active = obj.promoteActiveID_(selected,row);
-                    else
-                        active = obj.ActiveRowID_;
-                    end
-                else
-                    selected(end+1) = clickedID;
-                    active = clickedID;
-                end
-                obj.setSelectionByIDs_(selected,active,clickedID,true);
+            elseif ismember(clickedID,selected)
+                selected(selected == clickedID) = [];
+            elseif obj.SelectionMode_ == "single"
+                selected = clickedID;
             else
-                obj.setSelectionByIDs_(clickedID,clickedID,clickedID,true);
+                selected(end+1) = clickedID;
             end
+            obj.setSelectionByIDs_(selected,clickedID,anchorID,true);
         end
 
         function slot = dropSlotForEvent_(obj,event,row)
@@ -1708,7 +1742,8 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
 
         function attachContextMenu_(obj)
         %ATTACHCONTEXTMENU_ Attach the menu without replacing explicit menus.
-            targets = [{obj.SizingGrid,obj.EmptyLabel},obj.GripGrids(:)', ...
+            targets = [{obj.SizingGrid,obj.EmptyLabel},obj.SelectionGrids(:)', ...
+                obj.SelectionImages(:)',obj.GripGrids(:)', ...
                 obj.GripImages(:)',obj.DropSlotPanels(:)', ...
                 obj.CellGrids(:)',obj.CellControls(:)'];
             for i = 1:numel(targets)
@@ -1767,6 +1802,8 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
             obj.RowIDs = [obj.RowIDs(1:index-1),rowID,obj.RowIDs(index:end)];
             obj.CellGrids = [obj.CellGrids(1:index-1,:);cell(1,columnCount);obj.CellGrids(index:end,:)];
             obj.CellControls = [obj.CellControls(1:index-1,:);cell(1,columnCount);obj.CellControls(index:end,:)];
+            obj.SelectionGrids = [obj.SelectionGrids(1:index-1);{[]};obj.SelectionGrids(index:end)];
+            obj.SelectionImages = [obj.SelectionImages(1:index-1);{[]};obj.SelectionImages(index:end)];
             if obj.Reorderable_
                 obj.GripGrids = [obj.GripGrids(1:index-1);{[]};obj.GripGrids(index:end)];
                 obj.GripImages = [obj.GripImages(1:index-1);{[]};obj.GripImages(index:end)];
@@ -1807,9 +1844,9 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
             if ~obj.requestOperation_(request), return; end
             obj.cancelDrag_();
             oldState = obj.selectionState_();
-            formerActive = obj.ActiveRow;
             cleanup = obj.beginRefresh_(); %#ok<NASGU>
             for row = rows
+                if isvalidHandle_(obj.SelectionGrids{row}), delete(obj.SelectionGrids{row}); end
                 if obj.Reorderable_ && isvalidHandle_(obj.GripGrids{row})
                     delete(obj.GripGrids{row});
                 end
@@ -1827,24 +1864,21 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
             obj.RowIDs(rows) = [];
             obj.CellGrids(rows,:) = [];
             obj.CellControls(rows,:) = [];
+            obj.SelectionGrids(rows) = [];
+            obj.SelectionImages(rows) = [];
             if obj.Reorderable_
                 obj.GripGrids(rows) = [];
                 obj.GripImages(rows) = [];
             end
             obj.DropSlotPanels(slotsToDelete) = [];
             obj.SelectedRowIDs_ = obj.SelectedRowIDs_(ismember(obj.SelectedRowIDs_,obj.RowIDs));
-            if ~ismember(obj.ActiveRowID_,obj.SelectedRowIDs_)
-                if ~isempty(obj.SelectedRowIDs_)
-                    obj.ActiveRowID_ = obj.promoteActiveID_(obj.SelectedRowIDs_,formerActive);
-                elseif ~isempty(obj.RowIDs)
-                    neighbor = min(max(1,min(rows)),height(obj.Data_));
-                    obj.ActiveRowID_ = obj.RowIDs(neighbor);
-                    obj.SelectedRowIDs_ = obj.ActiveRowID_;
-                else
-                    obj.ActiveRowID_ = "";
+            if ismember(obj.ActiveRowID_,removedIDs)
+                obj.ActiveRowID_ = "";
+                if ~isempty(obj.RowIDs)
+                    obj.ActiveRowID_ = obj.RowIDs(min(rows(1),height(obj.Data_)));
                 end
             end
-            if ~ismember(obj.AnchorRowID_,obj.RowIDs), obj.AnchorRowID_=obj.ActiveRowID_; end
+            if ismember(obj.AnchorRowID_,removedIDs), obj.AnchorRowID_ = ""; end
             obj.publishSelectionProperties_();
             obj.HoveredRow_ = 0;
             obj.positionRowsFrom_(min(rows));
@@ -1878,15 +1912,16 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
             oldState = obj.selectionState_();
             ids = reshape(string(ids),1,[]);
             ids = obj.RowIDs(ismember(obj.RowIDs,unique(ids,'stable')));
-            if obj.SelectionMode_ == "single" && numel(ids)>1
+            if obj.SelectionMode_ == "none"
+                ids = string.empty(1,0);
+                anchorID = "";
+            elseif obj.SelectionMode_ == "single" && numel(ids)>1
                 if ismember(string(activeID),ids), ids=string(activeID); else, ids=ids(1); end
             end
             activeID = string(activeID);
-            if ~ismember(activeID,ids)
-                if isempty(ids), activeID=""; else, activeID=ids(1); end
-            end
+            if ~ismember(activeID,obj.RowIDs), activeID = ""; end
             anchorID = string(anchorID);
-            if ~ismember(anchorID,obj.RowIDs), anchorID=activeID; end
+            if ~ismember(anchorID,obj.RowIDs), anchorID = ""; end
             if isequal(ids,obj.SelectedRowIDs_) && activeID==obj.ActiveRowID_ && ...
                     anchorID==obj.AnchorRowID_
                 return
@@ -1943,16 +1978,6 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
             end
             rows = reshape(double(rows),1,[]);
             rows = unique(rows,'stable');
-        end
-
-        function id = promoteActiveID_(obj,ids,referenceRow)
-        %PROMOTEACTIVEID_ Choose the nearest selected row, preferring preceding.
-            ids = reshape(string(ids),1,[]);
-            if isempty(ids), id=""; return; end
-            rows = obj.rowsForIDs_(ids);
-            preceding = rows(rows<referenceRow);
-            if ~isempty(preceding), row=preceding(end); else, row=rows(1); end
-            id = obj.RowIDs(row);
         end
 
         function validateData_(~,data,columns)

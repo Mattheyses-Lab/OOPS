@@ -287,12 +287,12 @@ classdef Polygon < matlabx.ui.axes.ImageAxesOverlay
             obj.updateVisibility();
         end
 
-        function tf = isInsideRectangle(obj, rect)
-        %ISINSIDERECTANGLE Use the region centroid, like other centered overlays.
+        function xy = selectionPoint(obj)
+        %SELECTIONPOINT Return the overlay center for area selection.
             xy = obj.Center;
-            tf = obj.Visible == "on" && obj.ViewVisible == "on" ...
-                && xy(1) >= rect(1) && xy(1) <= rect(2) ...
-                && xy(2) >= rect(3) && xy(2) <= rect(4);
+            if ~obj.isVisibleForInteraction()
+                xy = [];
+            end
         end
     end
 
@@ -304,7 +304,7 @@ classdef Polygon < matlabx.ui.axes.ImageAxesOverlay
             end
 
             effectiveVisible = obj.Visible == "on" && obj.ViewVisible == "on";
-            obj.PolygonPatch.Visible = matlab.lang.OnOffSwitchState(effectiveVisible);
+            obj.setPickableVisibility(obj.PolygonPatch, effectiveVisible, "all");
             obj.HandleMarkerLine.Visible = matlab.lang.OnOffSwitchState( ...
                 effectiveVisible && (obj.Hovered || obj.Active));
         end

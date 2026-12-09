@@ -93,13 +93,18 @@ classdef Boundary < matlabx.ui.axes.ImageAxesOverlay
             end
         end
 
-        function tf = isInsideRectangle(obj, rect)
-        %ISINSIDERECTANGLE Select boundaries by their stable center point.
+        function tf = isVisibleForInteraction(obj)
+        %ISVISIBLEFORINTERACTION Include the shared collection's visibility.
+            tf = isVisibleForInteraction@matlabx.ui.axes.ImageAxesOverlay(obj) ...
+                && isvalid(obj.Collection) && obj.Collection.Visible == "on";
+        end
+
+        function xy = selectionPoint(obj)
+        %SELECTIONPOINT Return the overlay center for area selection.
             xy = obj.Center;
-            tf = obj.Visible == "on" && obj.ViewVisible == "on" ...
-                && obj.Collection.Visible == "on" ...
-                && xy(1) >= rect(1) && xy(1) <= rect(2) ...
-                && xy(2) >= rect(3) && xy(2) <= rect(4);
+            if ~obj.isVisibleForInteraction()
+                xy = [];
+            end
         end
 
         function updateAppearance(obj)
@@ -116,6 +121,13 @@ classdef Boundary < matlabx.ui.axes.ImageAxesOverlay
         %UPDATEVISIBILITY Defer visibility rendering to the shared collection.
             if ~isempty(obj.Collection) && isvalid(obj.Collection)
                 obj.Collection.requestStateRefresh();
+            end
+        end
+
+        function updateOwnVisibility(obj)
+        %UPDATEOWNVISIBILITY Refresh shared patches after an individual toggle.
+            if ~isempty(obj.Collection) && isvalid(obj.Collection)
+                obj.Collection.refresh();
             end
         end
     end
