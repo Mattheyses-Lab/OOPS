@@ -28,7 +28,7 @@ else
     title = "Midline scan";
 end
 
-fig = uifigure('Name',char(title+" — "+object.Name),'Visible','off', ...
+fig = uifigure('Theme',style.MATLABTheme,'Name',char(title+" — "+object.Name),'Visible','off', ...
     'Position',[100 100 650 350],'Color',style.DialogBackgroundColor);
 % PlotAxes detaches content on teardown. The standalone figure owns it.
 fig.DeleteFcn = @(~,~) delete(renderer);

@@ -151,7 +151,7 @@ end
 end
 
 function showViewer(title,pixels,dividers,groups,renderGroup,map,limits,style)
-fig = uifigure(Name=title,Visible="off",Position=[100 100 900 600],Color=style.DialogBackgroundColor);
+fig = uifigure(Theme=style.MATLABTheme,Name=title,Visible="off",Position=[100 100 900 600],Color=style.DialogBackgroundColor);
 try
     grid = uigridlayout(fig,[1 1],Padding=0,RowHeight={'1x'},ColumnWidth={'1x'}, ...
         BackgroundColor=style.DialogContentBackgroundColor);

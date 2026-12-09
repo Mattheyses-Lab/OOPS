@@ -67,6 +67,7 @@ classdef GUI < handle
         FooterPath
         FooterCounts
         LeftPaneWidth (1,1) double = 300
+        AccordionControlWidth (1,1) double = 130
         RightPaneWidth (1,1) double = 0
         ObjectNavigationButtonSize (1,1) double = 28
         ObjectLabelButtons cell = {}
@@ -87,6 +88,7 @@ classdef GUI < handle
         Resizing (1,1) logical = false
         Processing (1,1) logical = false
         MenuUI struct = struct()
+        ApplyingGUITheme (1,1) logical = false
         Closing (1,1) logical = false
         ViewerKeys (1,2) string = ["",""]
         PanelContentNames (1,2) string = ["",""]
@@ -171,6 +173,7 @@ classdef GUI < handle
                 obj.buildPlots();
                 obj.buildMenus();
                 obj.applyGUIStyle(obj.Settings.GUIStyle);
+                obj.refreshGUIThemeMenu();
                 if ~isempty(obj.Project)
                     obj.bindEvents();
                     obj.reconcileActive();
@@ -334,6 +337,7 @@ classdef GUI < handle
             obj.OwnsProject = false;
             obj.Settings = settings;
             obj.applyGUIStyle(obj.Settings.GUIStyle);
+            obj.refreshGUIThemeMenu();
 
             if owned
                 delete(project);
@@ -603,6 +607,7 @@ classdef GUI < handle
             obj.Project = project;
             obj.Settings = project.Settings;
             obj.applyGUIStyle(obj.Settings.GUIStyle);
+            obj.refreshGUIThemeMenu();
             obj.OwnsProject = owned;
 
             if oldOwned && ~isempty(oldProject)
@@ -973,7 +978,8 @@ classdef GUI < handle
         %BUILDWINDOW Use a fixed settings column and a non-scrolling viewer/log grid.
 
             obj.Fig = uifigure('Name','OOPS','Tag',oops.Info.MainFigureTag, ...
-                'Visible','off','AutoResizeChildren','off','Position',[80 80 1400 850],'Color',[.12 .12 .12], ...
+                'Visible','off','Theme',obj.Settings.GUIStyle.MATLABTheme, ...
+                'AutoResizeChildren','off','Position',[80 80 1400 850],'Color',[.12 .12 .12], ...
                 'CloseRequestFcn',@(~,~) obj.requestApplicationClose());
             paneColor = obj.Settings.GUIStyle.BackgroundColor;
             obj.Grid = uigridlayout(obj.Fig,[2 3],'ColumnWidth',{'fit','1x','fit'}, ...
@@ -1114,8 +1120,10 @@ classdef GUI < handle
                 ["Auto","Custom"],"Custom");
             obj.addSetting("Object Selection","Hover width", ...
                 "ObjectSelection","HoverLineWidth");
-            obj.addSetting("Object Selection","Show active when selected", ...
+            obj.addSetting("Object Selection","Always show active", ...
                 "ObjectSelection","ShowActiveWhenSelected");
+            obj.SettingsUI.ObjectSelection.ShowActiveWhenSelected.Tooltip = ...
+                "Show the active highlight even when the object is selected.";
 
             % Axial orientation-field appearance and spatial sampling controls.
             obj.addSetting("Orientation Lines","Color by","AzimuthDisplay", ...
@@ -1389,7 +1397,7 @@ classdef GUI < handle
             pane = obj.SettingsAccordion.getItem(title).Pane;
 
             if isempty(pane.Children)
-                set(pane,'ColumnWidth',{'fit','1x'},'RowHeight',{}, ...
+                set(pane,'ColumnWidth',{'1x',obj.AccordionControlWidth},'RowHeight',{}, ...
                     'Padding',[5 5 5 5],'ColumnSpacing',5,'RowSpacing',5);
             end
 
@@ -1423,7 +1431,7 @@ classdef GUI < handle
             end
 
             if isempty(pane.Children)
-                set(pane,'ColumnWidth',{'fit','1x'},'RowHeight',{}, ...
+                set(pane,'ColumnWidth',{'1x',obj.AccordionControlWidth},'RowHeight',{}, ...
                     'Padding',[5 5 5 5],'ColumnSpacing',5,'RowSpacing',5);
             end
 
@@ -1574,7 +1582,7 @@ classdef GUI < handle
             end
 
             if isempty(pane.Children)
-                set(pane,'ColumnWidth',{'fit','1x'},'RowHeight',{},'Padding',[5 5 5 5], ...
+                set(pane,'ColumnWidth',{'1x',obj.AccordionControlWidth},'RowHeight',{},'Padding',[5 5 5 5], ...
                     'ColumnSpacing',5,'RowSpacing',5);
             end
 
@@ -1965,7 +1973,7 @@ classdef GUI < handle
         %CREATEDISPLAYLIMITBLOCK Build one complete range and policy editor.
 
             host = uigridlayout(parent,[3 2], ...
-                'ColumnWidth',{'fit','1x'},'RowHeight',{'fit','fit','fit'}, ...
+                'ColumnWidth',{'1x',obj.AccordionControlWidth},'RowHeight',{'fit','fit','fit'}, ...
                 'Padding',0,'RowSpacing',4,'ColumnSpacing',5, ...
                 'BackgroundColor',obj.Settings.GUIStyle.AccordionPaneBackgroundColor);
             host.Layout.Row = row;
@@ -2502,10 +2510,11 @@ classdef GUI < handle
                 'BackgroundColor',obj.Settings.GUIStyle.PanelTitleBackgroundColor);
             panel.Layout.Row = 2;
             panel.Layout.Column = [1 2];
+            style = obj.Settings.GUIStyle;
             grid = uigridlayout(panel,[1 1],'Padding',0, ...
-                'RowHeight',{'1x'},'ColumnWidth',{'1x'});
+                'RowHeight',{'1x'},'ColumnWidth',{'1x'},'BackgroundColor',style.LogBackgroundColor);
             obj.LogTextArea = uitextarea(grid,'Editable','off','Value',{''}, ...
-                'BackgroundColor',obj.Settings.GUIStyle.PanelBackgroundColor,'FontColor',[.9 .9 .9]);
+                'BackgroundColor',style.LogBackgroundColor,'FontColor',style.LogFontColor);
             obj.Fig.SizeChangedFcn = @(~,~) obj.runCallback(@() obj.resizeViewers());
         end
 
@@ -2644,13 +2653,23 @@ classdef GUI < handle
                     'BackgroundColor',obj.Grid.BackgroundColor);
                 divider.Layout.Row = row;
             end
-            remove = uibutton(grid,'Text','', ...
-                'Icon',matlabx.internal.Paths.icons('TrashWhiteFGTransparentBG.svg'), ...
+            remove = uibutton(grid,'Text','','Tag','oops.objectTrash', ...
+                'Icon',obj.objectTrashIcon(obj.Settings.GUIStyle), ...
                 'Tooltip','Delete active object', ...
                 'ButtonPushedFcn',@(~,~) obj.runCallback(@() obj.deleteActiveObject()));
             remove.Layout.Row = numel(labels)+5;
             oops.app.styleControls(grid,obj.Settings.GUIStyle);
             obj.syncObjectLabelButtons();
+        end
+
+        function icon = objectTrashIcon(~,style)
+        %OBJECTTRASHICON Choose a trash icon that contrasts with the button fill.
+
+            foreground = "White";
+            if isequal(matlabx.colors.ops.getBWContrastColor(style.ButtonBackgroundColor),[0 0 0])
+                foreground = "Black";
+            end
+            icon = matlabx.internal.Paths.icons(char("Trash"+foreground+"FGTransparentBG.svg"));
         end
 
         function syncObjectLabelButtons(obj)
@@ -2825,8 +2844,16 @@ classdef GUI < handle
 
             % Settings menu containing JSON save/load actions.
             settings = uimenu(obj.Fig,'Text','Settings');
-            uimenu(settings,'Text','GUI styles...','MenuSelectedFcn', ...
-                @(~,~) obj.runCallback(@() obj.editGUIStyle()));
+            themeMenu = uimenu(settings,'Text','GUI theme');
+            obj.MenuUI.GUITheme = themeMenu;
+            for preset = oops.config.themes.Preset.catalog()
+                uimenu(themeMenu,Text=preset.Name,UserData=preset.ID, ...
+                    MenuSelectedFcn=@(src,~) obj.runCallback(@() obj.selectGUITheme(src.UserData)));
+            end
+            uimenu(themeMenu,Text="Custom",UserData="custom", ...
+                MenuSelectedFcn=@(~,~) obj.runCallback(@() obj.editGUIStyle(true)));
+            uimenu(themeMenu,Text="Edit GUI styles...",Separator="on", ...
+                MenuSelectedFcn=@(~,~) obj.runCallback(@() obj.editGUIStyle(false)));
             uimenu(settings,'Text','Save as app defaults','MenuSelectedFcn', ...
                 @(~,~) obj.runCallback(@() obj.Settings.save()));
             uimenu(settings,'Text','Load app defaults','MenuSelectedFcn', ...
@@ -3491,8 +3518,11 @@ classdef GUI < handle
         %ONSETTINGSCHANGED Sync the bound control and execute domain-specific refresh policy.
 
             if e.Domain == "GUIStyle"
-                if ~startsWith(e.Name,"Dialog")
-                    obj.applyGUIStyle(obj.Settings.GUIStyle);
+                if ~obj.ApplyingGUITheme
+                    if ~startsWith(e.Name,"Dialog")
+                        obj.applyGUIStyle(obj.Settings.GUIStyle);
+                    end
+                    obj.refreshGUIThemeMenu();
                 end
                 return;
             end
@@ -6115,7 +6145,7 @@ classdef GUI < handle
 
             % Accordion item grid that owns the controls being created or updated.
             pane = obj.SettingsAccordion.getItem("Image Display").Pane;
-            set(pane,'ColumnWidth',{70,'1x'},'RowHeight',{24,24,24,24,200}, ...
+            set(pane,'ColumnWidth',{'1x',obj.AccordionControlWidth},'RowHeight',{24,24,24,24,200}, ...
                 'Padding',5,'RowSpacing',5,'ColumnSpacing',5);
             obj.ColormapTypeLabel = uilabel(pane,'Text','Type','FontColor',[.85 .85 .85]);
             obj.ColormapTypeLabel.Layout.Row = 1;
@@ -6889,7 +6919,8 @@ classdef GUI < handle
             width = 520;
             height = 420;
             dialog = uifigure('Name',char(group.Name + " — Calibration assignment"), ...
-                'Position',[0 0 width height],'WindowStyle','modal','Resize','on','Color',style.DialogBackgroundColor);
+                'Position',[0 0 width height],'WindowStyle','modal','Resize','on','Theme',style.MATLABTheme, ...
+                'Color',style.DialogBackgroundColor);
             oops.app.centerDialog(dialog);
 
             % Simple tree-and-buttons layout leaves room for longer source paths.
@@ -8671,16 +8702,49 @@ classdef GUI < handle
             obj.addFiles(fullfile(folder,string(files)));
         end
 
-        function editGUIStyle(obj)
-        %EDITGUISTYLE Preview appearance locally and commit through settings.
+        function editGUIStyle(obj,custom)
+        %EDITGUISTYLE Preview a style draft and commit it after the editor closes.
 
-            % Restore committed styling after the modal figure is gone, even
-            % if applying a preview or saving a setting raises an error.
             restore = onCleanup(@() obj.applyGUIStyle(obj.Settings.GUIStyle));
             selected = oops.app.guiStyleDialog(obj.Settings.GUIStyle, ...
-                @(draft) obj.applyGUIStyle(draft));
+                @(draft) obj.applyGUIStyle(draft),custom);
             if ~isempty(selected)
-                obj.Settings.GUIStyle.fromStruct(selected);
+                obj.commitGUIStyle(selected);
+            end
+        end
+
+        function selectGUITheme(obj,id)
+        %SELECTGUITHEME Resolve the current palette for the selected menu item.
+
+            presets = oops.config.themes.Preset.catalog();
+            preset = presets([presets.ID] == id);
+            obj.commitGUIStyle(preset.Palette);
+        end
+
+        function commitGUIStyle(obj,palette)
+        %COMMITGUISTYLE Store the complete palette and refresh once.
+            obj.ApplyingGUITheme = true;
+            finish = onCleanup(@() obj.finishGUITheme());
+            obj.Settings.GUIStyle.fromStruct(palette);
+        end
+
+        function finishGUITheme(obj)
+        %FINISHGUITHEME Release the batch guard and refresh the committed appearance.
+
+            obj.ApplyingGUITheme = false;
+            obj.applyGUIStyle(obj.Settings.GUIStyle);
+            obj.refreshGUIThemeMenu();
+        end
+
+        function refreshGUIThemeMenu(obj)
+        %REFRESHGUITHEMEMENU Derive the check mark from the committed palette.
+            if ~isfield(obj.MenuUI,'GUITheme'), return; end
+            id = oops.config.themes.Preset.match(obj.Settings.GUIStyle.toStruct(), ...
+                oops.config.themes.Preset.catalog());
+            for item = reshape(obj.MenuUI.GUITheme.Children,1,[])
+                if isstring(item.UserData)
+                    item.Checked = matlab.lang.OnOffSwitchState(item.UserData == id);
+                end
             end
         end
 
@@ -8688,6 +8752,9 @@ classdef GUI < handle
         %APPLYGUISTYLE Update the existing surfaces without rebuilding viewers.
 
             obj.SwarmRenderer.DialogStyle = obj.Settings.GUIStyle;
+            if string(obj.Fig.Theme.BaseColorStyle) ~= style.MATLABTheme
+                obj.Fig.Theme = style.MATLABTheme;
+            end
             obj.Fig.Color = style.BackgroundColor;
             set([obj.Grid,obj.CenterPane,obj.ObjectViewerGrid,obj.ObjectPlotGrid], ...
                 'BackgroundColor',style.BorderColor);
@@ -8710,6 +8777,9 @@ classdef GUI < handle
                 end
             end
 
+            trash = findobj(obj.ObjectNavigationGrid,'Tag','oops.objectTrash');
+            if ~isempty(trash), trash.Icon = obj.objectTrashIcon(style); end
+
             panels = [obj.ViewerPanels(:);obj.ObjectViewerPanels(:); ...
                 obj.ObjectPlotPanels(:);obj.LogTextArea.Parent.Parent];
             for panel = reshape(panels,1,[])
@@ -8717,6 +8787,7 @@ classdef GUI < handle
                 panel.ForegroundColor = style.PanelTitleFontColor;
                 panel.Children.BackgroundColor = style.PanelBackgroundColor;
             end
+            obj.LogTextArea.Parent.BackgroundColor = style.LogBackgroundColor;
             set(obj.LogTextArea,BackgroundColor=style.LogBackgroundColor,FontColor=style.LogFontColor);
 
             obj.SettingsAccordion.BackgroundColor = style.LeftPaneBackgroundColor;
@@ -8743,6 +8814,7 @@ classdef GUI < handle
             cleaner = onCleanup(@() delete(loaded));
             obj.Settings.fromStruct(loaded.toStruct());
             obj.applyGUIStyle(obj.Settings.GUIStyle);
+            obj.refreshGUIThemeMenu();
             if ~isempty(obj.Project)
                 obj.PanelContentNames(:) = "";
                 obj.refreshViewers(false);

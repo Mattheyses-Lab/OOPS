@@ -26,7 +26,7 @@ function showGroupSummary(groupNames,measurementName,series,style)
     if isempty(data)
         title = title + " — No plotted points";
     end
-    fig = uifigure(Name=title,Position=[100 100 900 400],Visible="off",Color=style.DialogBackgroundColor);
+    fig = uifigure(Theme=style.MATLABTheme,Name=title,Position=[100 100 900 400],Visible="off",Color=style.DialogBackgroundColor);
     layout = uigridlayout(fig,[2 1],RowHeight={'1x',24},Padding=5,RowSpacing=5, ...
         BackgroundColor=style.DialogBackgroundColor);
     uitable(layout,Data=data,RowName={},ColumnWidth="auto", ...
