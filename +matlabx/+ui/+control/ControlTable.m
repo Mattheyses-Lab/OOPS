@@ -1153,8 +1153,13 @@ classdef ControlTable < matlab.ui.componentcontainer.ComponentContainer
             obj.SizingGrid.RowSpacing = 0;
             obj.SizingGrid.ColumnSpacing = obj.ColumnSpacing;
             obj.applySizingTracks_();
-            for header = {obj.SelectionHeader,obj.GripHeader}
-                if isvalidHandle_(header{1}), header{1}.BackgroundColor = obj.HeaderBackgroundColor; end
+            % Update the headers for the selection and drag columns.
+            for headerCell = {obj.SelectionHeader,obj.GripHeader}
+                % Get the header handle without reassigning the loop variable.
+                header = headerCell{1};
+                if isvalidHandle_(header)
+                    header.BackgroundColor = obj.HeaderBackgroundColor;
+                end
             end
             for i = 1:numel(obj.HeaderGrids)
                 if isvalidHandle_(obj.HeaderGrids{i})
