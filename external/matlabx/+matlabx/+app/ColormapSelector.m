@@ -23,6 +23,8 @@ function [cmap, accepted] = ColormapSelector(cmap_name, opts)
 
     arguments
         cmap_name (1,:) char = 'gray'
+        opts.Owner = []
+        opts.Theme = []
         opts.PreviewFcn = []
     end
 
@@ -127,6 +129,14 @@ function [cmap, accepted] = ColormapSelector(cmap_name, opts)
         "Text","OK",...
         "ButtonPushedFcn",@(~,~) selectAndReturn());
     okButton.Layout.Column = 2;
+
+    theme = matlabx.ui.themes.resolve(opts.Owner,opts.Theme);
+    if ~isempty(theme)
+        grid.BackgroundColor = theme.Colors.WindowBackgroundColor;
+        buttonGrid.BackgroundColor = grid.BackgroundColor;
+        matlabx.ui.themes.applyWindow(fig,theme);
+        set(okButton,BackgroundColor=theme.Colors.AccentColor,FontColor=theme.Colors.AccentTextColor);
+    end
 
     % show figure
     fig.Visible = 'on';

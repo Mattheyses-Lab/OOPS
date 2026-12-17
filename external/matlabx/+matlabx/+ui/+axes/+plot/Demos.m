@@ -349,7 +349,7 @@ classdef Demos
         end
 
         function styleControl(control)
-        %STYLECONTROL Apply the OOPS dark control palette where supported.
+        %STYLECONTROL Apply the dark demo palette where supported.
             if isprop(control,"BackgroundColor")
                 control.BackgroundColor = [.3 .3 .3];
             end

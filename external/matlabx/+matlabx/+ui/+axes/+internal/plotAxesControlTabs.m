@@ -1,4 +1,4 @@
-function [read,refreshLimits,restoreDefaults,revert] = plotAxesControlTabs(tabs,host,onChanged,forExport,exportPane)
+function [read,refreshLimits,restoreDefaults,revert] = plotAxesControlTabs(tabs,host,onChanged,forExport,exportPane,theme)
 %PLOTAXESCONTROLTABS Build the shared axes settings tabs.
 %   READ validates and returns appearance and view settings. REFRESHLIMITS
 %   displays effective bounds from the supplied axes. RESTOREDEFAULTS and
@@ -46,6 +46,14 @@ function [read,refreshLimits,restoreDefaults,revert] = plotAxesControlTabs(tabs,
     fontColor = [.85 .85 .85];
     % Text color for values and selections in editable controls.
     controlFontColor = [.9 .9 .9];
+
+    if nargin >= 6 && ~isempty(theme)
+        colors = theme.Colors;
+        paneColor = colors.SurfaceColor;
+        controlColor = colors.InputBackgroundColor;
+        fontColor = colors.TextColor;
+        controlFontColor = colors.TextColor;
+    end
 
     % Appearance controls keyed by their PlotAxes property names.
     appearance = struct();

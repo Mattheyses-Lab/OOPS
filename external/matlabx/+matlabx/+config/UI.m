@@ -18,24 +18,37 @@ classdef UI < handle
 % with this program; if not, see <https://www.gnu.org/licenses/>.
 
     properties
-        DefaultFontSize (1,1) double = 14
-        AutoLoadCalibration (1,1) logical = true
+        % Standalone window theme ID and optional overrides. An empty ID leaves
+        % standalone windows on their constructor defaults.
+        WindowTheme (1,1) struct = struct('ID',"",'Overrides',struct())
     end
 
     methods
         function S = toStruct(obj)
-            S = struct( ...
-                'DefaultFontSize', obj.DefaultFontSize, ...
-                'AutoLoadCalibration', obj.AutoLoadCalibration);
+            S = struct('WindowTheme',obj.WindowTheme);
         end
 
         function fromStruct(obj,S)
-            if isfield(S,'DefaultFontSize')
-                obj.DefaultFontSize = S.DefaultFontSize;
+            if isfield(S,'WindowTheme')
+                obj.WindowTheme = S.WindowTheme;
             end
-            if isfield(S,'AutoLoadCalibration')
-                obj.AutoLoadCalibration = S.AutoLoadCalibration;
+        end
+
+        function set.WindowTheme(obj,value)
+        %SET.WINDOWTHEME Validate and normalize a saved theme descriptor.
+            if ~isfield(value,'ID') || any(~ismember(fieldnames(value),{'ID','Overrides'}))
+                error('matlabx:config:InvalidWindowTheme','WindowTheme requires ID and accepts Overrides.');
             end
+            mustBeTextScalar(value.ID);
+            id = string(value.ID);
+            overrides = struct();
+            if isfield(value,'Overrides'), overrides = value.Overrides; end
+            if id == ""
+                overrides = struct();
+            else
+                matlabx.ui.themes.Registry.get(id,overrides);
+            end
+            obj.WindowTheme = struct('ID',id,'Overrides',overrides);
         end
     end
 end

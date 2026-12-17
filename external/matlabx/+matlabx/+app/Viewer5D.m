@@ -19,6 +19,9 @@ classdef Viewer5D < handle
 % with this program; if not, see <https://www.gnu.org/licenses/>.
 
     properties (Access=private,Transient,NonCopyable)
+        % Resolved theme for the viewer window and its child dialogs.
+        WindowTheme = []
+
         % --- window and main grid ---
         Fig matlab.ui.Figure
         Grid matlab.ui.container.GridLayout
@@ -93,9 +96,11 @@ classdef Viewer5D < handle
         function obj = Viewer5D(I,opts)
             arguments
                 I matlabx.image.Image5D = matlabx.image.Image5D.empty()
+                opts.Owner = []
+                opts.Theme = []
                 opts.Title (1,1) string = "Viewer"
                 opts.FontSize (1,1) double = 12
-                opts.BackgroundColor (1,3) double = [0 0 0]
+                opts.BackgroundColor (1,3) double
                 opts.WindowStyle (1,:) char {mustBeMember(opts.WindowStyle,{'normal','alwaysontop'})} = 'normal'
                 opts.WindowState (1,:) char {mustBeMember(opts.WindowState,{'normal','maximized','minimized','fullscreen'})} = 'normal'
                 opts.WindowShape (1,:) char {mustBeMember(opts.WindowShape,{'normal','tight','square'})} = 'square'
@@ -111,7 +116,12 @@ classdef Viewer5D < handle
             % assign property values
             obj.Title               = opts.Title;
             obj.FontSize            = opts.FontSize;
-            obj.BackgroundColor     = opts.BackgroundColor;
+            obj.WindowTheme = matlabx.ui.themes.resolve(opts.Owner,opts.Theme);
+            if isfield(opts,'BackgroundColor')
+                obj.BackgroundColor = opts.BackgroundColor;
+            elseif ~isempty(obj.WindowTheme)
+                obj.BackgroundColor = obj.WindowTheme.Colors.WindowBackgroundColor;
+            end
 
             % assign private backings
             obj.WindowStyle_         = opts.WindowStyle;
@@ -215,6 +225,7 @@ classdef Viewer5D < handle
                 "AutoResizeChildren",   "off",...
                 "Name",                 obj.Title,...
                 "SizeChangedFcn",       @(~,~) obj.onFigureSizeChanged());
+            matlabx.ui.themes.applyWindow(obj.Fig,obj.WindowTheme);
             obj.previousFigurePosition_ = [0 0 500 500];
             obj.setupResizeSettleTimer();
         end
@@ -786,7 +797,7 @@ classdef Viewer5D < handle
                 'OME-TIFF Export Options', ...
                 {'ImageName','Image name (optional)','string', ...
                     obj.Image.Metadata.ImageName}, ...
-                {'EmbedLUTs','Embed channel lookup tables','logical',false});
+                {'EmbedLUTs','Embed channel lookup tables','logical',false},Owner=obj.Fig);
             if isempty(options)
                 matlabx.Log.DEBUG("OME-TIFF save canceled.");
                 return

@@ -938,7 +938,7 @@ Low-level `matlabx.ui.axes.plot.Scatter` and `Violin` each own one logical datas
 and several graphics primitives. `setParent(axes)` moves every owned primitive;
 `setParent([])` detaches them. Violin density estimation uses `ksdensity` from
 Statistics and Machine Learning Toolbox. Rendering algorithms otherwise follow
-the OOPS prototype, including mean ± standard deviation error bars.
+the original prototype, including mean ± standard deviation error bars.
 
 Try both renderers and transfer their content interactively:
 
@@ -1067,6 +1067,71 @@ obj = matlabx.colors.maps.Registry.get("Fire", "Fiji");
 Third-party colormap attributions are documented in [NOTICE](NOTICE). The
 `Colors` and `Custom` categories are matlabx-authored maps.
 
+### Discrete color palettes
+
+`matlabx.colors.palettes.Registry` exposes ordered RGB swatches for categorical
+colors. Use `categories()` and `names()` to discover palettes, `get()` to access
+a palette's metadata, or `colors()` to retrieve its RGB rows directly.
+
+```matlab
+colors = matlabx.colors.palettes.Registry.colors("Set2", "ColorBrewer");
+palette = matlabx.colors.palettes.Registry.get("Distinguishable");
+colors = palette.getColors();
+```
+
+The `MATLAB` category uses the installed version's `orderedcolors` function.
+Specify a category when a name appears in more than one. To add a file-backed
+palette, place a MAT-file containing an N-by-3 RGB array named `Colors` in
+`assets/palettes/<Category>/` and call the registry's `refresh()`.
+
+## UI Themes
+
+Use `matlabx.ui.themes.Registry.catalog()` to populate a theme menu with the
+display names and stable IDs. Save the ID in app settings and resolve it when
+opening a window. The catalog includes Dark, Light, Midnight, Ember, Forest,
+and Aubergine.
+
+```matlab
+theme = matlabx.ui.themes.Registry.get("forest");
+matlabx.ui.themes.applyControls(fig,theme);
+sidebar.BackgroundColor = theme.Colors.RaisedSurfaceColor;
+header.BackgroundColor = theme.Colors.HeaderBackgroundColor;
+primaryButton.BackgroundColor = theme.Colors.AccentColor;
+primaryButton.FontColor = theme.Colors.AccentTextColor;
+```
+
+`applyControls` styles native controls and supported MATLABX components in
+place. Pass a figure to apply the native MATLAB theme and window background.
+Assign the surface roles to the app's own layout containers where needed.
+Apply the theme again after building new controls or changing the selected
+theme.
+
+For custom appearance, save the base theme ID and a struct containing only
+the overrides. Pass those values to `Registry.get(themeID,overrides)`.
+Overrides use fields from `theme.Colors` and can also specify `MATLABTheme`
+or `FontSize` for supported controls.
+
+Associate a theme with an app figure so MATLABX windows opened from it inherit
+the same theme. Use `Owner` for a shared dialog or viewer, and use `Theme` to
+override the inheritance for a particular window.
+
+```matlab
+selection = struct("ID","forest","Overrides",struct("BorderColor",[.3 .4 .3]));
+matlabx.ui.themes.associate(fig,selection);
+matlabx.app.TextWindow(Title="Report",Owner=fig);
+matlabx.app.TextWindow(Title="Light report",Owner=fig,Theme="light");
+```
+
+The association stores the resolved theme on that figure. Use
+`applyControls` separately to restyle an app-owned subtree. Axes tools pass
+their figure as the owner when opening shared dialogs.
+
+For standalone MATLABX windows, use
+`matlabx.ui.themes.setDefault("forest")` to save a fallback in
+`matlabx.Settings.UI("WindowTheme")`. An
+optional second argument supplies overrides. `setDefault("")` clears the
+preference. Explicit themes and owner themes take precedence over this setting.
+
 ## Logging
 
 For simple app and library messages, use the static facade:
@@ -1129,8 +1194,7 @@ User settings are managed by `matlabx.config.Settings` and saved as JSON:
 
 ```matlab
 settings = matlabx.config.Settings.get();
-settings.UI.DefaultFontSize = 14;
-settings.Images.DefaultColormap = 'gray';
+settings.UI.WindowTheme = struct("ID","forest","Overrides",struct());
 matlabx.config.Settings.saveActive();
 ```
 
@@ -1144,8 +1208,7 @@ level = matlabx.Settings.Logging("Level");
 matlabx.Settings.Logging("Level", "DEBUG");
 matlabx.Settings.Logging("Detail", "verbose");
 
-fontSize = matlabx.Settings.UI("DefaultFontSize");
-matlabx.Settings.Images("DefaultColormap", 'gray');
+theme = matlabx.Settings.UI("WindowTheme");
 
 matlabx.Settings.save();
 ```

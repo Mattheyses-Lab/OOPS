@@ -13,6 +13,13 @@ classdef TabGroup < matlab.ui.componentcontainer.ComponentContainer
 %   before layout. SelectionChangedFcn receives OldTab and NewTab after a
 %   selection change. Adding the first tab selects it silently.
 %
+%   Set HeightMode="fit" to fit the selected pane's rows. Use fixed pixel
+%   heights or "fit" for its RowHeight. FittedHeight includes the pane's
+%   padding and row spacing plus VerticalChromeHeight. It estimates the
+%   height before native layout is available, such as inside a collapsed
+%   accordion, and returns NaN in the default "fill" mode.
+%   FittedHeightChangedFcn lets a parent resize when the fitted height changes.
+%
 %   See also matlabx.ui.container.Accordion,
 %   matlabx.ui.container.demos.tabGroupDemo
 
@@ -48,6 +55,9 @@ classdef TabGroup < matlab.ui.componentcontainer.ComponentContainer
         % Thickness of the perimeter and tab dividers, in layout pixels.
         % Use zero to hide borders or whole pixels for even rendering.
         BorderWidth (1,1) double {mustBeFinite,mustBeNonnegative} = 1
+
+        % Whether the selected pane fills the body or uses its content height.
+        HeightMode (1,1) string {mustBeMember(HeightMode,["fill","fit"])} = "fill"
     end
 
     properties (Dependent)
@@ -56,13 +66,22 @@ classdef TabGroup < matlab.ui.componentcontainer.ComponentContainer
     end
 
     properties (Dependent, SetAccess=private)
+        % Tab names in display order.
+        TabNames (1,:) string
+
         % Height of the tab strip and perimeter outside the pane, in layout pixels.
         VerticalChromeHeight (1,1) double
+
+        % Total height for the enclosing layout row in fit mode, in pixels.
+        FittedHeight (1,1) double
     end
 
     events (HasCallbackProperty, NotifyAccess=protected)
         % Emitted after a click or SelectedTab assignment switches the visible pane.
         SelectionChanged
+
+        % Emitted when the fitted height changes after layout or content edits.
+        FittedHeightChanged
     end
 
     properties (Constant, Access=private)
@@ -95,6 +114,12 @@ classdef TabGroup < matlab.ui.componentcontainer.ComponentContainer
         % Shared figure event router and this component's registration.
         Hub
         RouterID (1,1) double = NaN
+
+        % Checks fitted height because native grid layout properties are not observable.
+        FitTimer
+
+        % Last height published to FittedHeightChanged listeners.
+        LastFittedHeight (1,1) double = NaN
     end
 
     methods (Access=protected)
@@ -129,19 +154,31 @@ classdef TabGroup < matlab.ui.componentcontainer.ComponentContainer
             obj.OuterGrid.BackgroundColor = obj.BorderColor;
             obj.MainGrid.BackgroundColor = obj.BorderColor;
             obj.MainGrid.Padding = repmat(obj.BorderWidth,1,4);
-            obj.MainGrid.RowHeight = {obj.headerStripHeight(),'1x'};
             obj.HeaderStrip.BackgroundColor = obj.BorderColor;
             obj.HeaderStrip.ColumnSpacing = obj.BorderWidth;
             obj.HeaderFiller.BackgroundColor = obj.BorderColor;
             obj.HeaderFiller.Padding = [0 obj.BorderWidth 0 0];
             obj.HeaderFiller.Children.BackgroundColor = obj.TabColor;
+            % Zero-height tracks keep inactive panes out of the native fit.
+            rowHeights = {obj.headerStripHeight(),'1x'};
+            if obj.HeightMode == "fit" && ~isempty(obj.Tabs)
+                rowHeights = [rowHeights(1), num2cell(zeros(1,numel(obj.Tabs)))];
+                selected = find([obj.Tabs.Name] == obj.SelectedTab_,1);
+                rowHeights{selected+1} = 'fit';
+                obj.MainGrid.RowHeight = rowHeights;
+            end
             for index = 1:numel(obj.Tabs)
                 % Restyle the pane in place and show it only when selected.
                 tab = obj.Tabs(index);
+                row = 2;
+                if obj.HeightMode == "fit", row = index + 1; end
+                tab.Pane.Layout.Row = row;
                 tab.Pane.BackgroundColor = obj.PaneBackgroundColor;
                 tab.Pane.Visible = matlab.lang.OnOffSwitchState(tab.Name == obj.SelectedTab_);
                 obj.applyHeaderColor(index);
             end
+            obj.MainGrid.RowHeight = rowHeights;
+            obj.updateFitTimer();
         end
     end
 
@@ -184,8 +221,7 @@ classdef TabGroup < matlab.ui.componentcontainer.ComponentContainer
                 obj.SelectedTab_ = name;
                 obj.update();
             else
-                pane.BackgroundColor = obj.PaneBackgroundColor;
-                obj.applyHeaderColor(index);
+                obj.update();
             end
         end
 
@@ -210,6 +246,11 @@ classdef TabGroup < matlab.ui.componentcontainer.ComponentContainer
             name = obj.SelectedTab_;
         end
 
+        function names = get.TabNames(obj)
+        %GET.TABNAMES Return the names accepted by getPane and SelectedTab.
+            names = string([obj.Tabs.Name]);
+        end
+
         function set.SelectedTab(obj,name)
         %SET.SELECTEDTAB Switch to an existing tab by name.
             if name == obj.SelectedTab_, return; end
@@ -228,8 +269,37 @@ classdef TabGroup < matlab.ui.componentcontainer.ComponentContainer
             height = obj.headerStripHeight() + 2*obj.BorderWidth;
         end
 
+        function height = get.FittedHeight(obj)
+        %GET.FITTEDHEIGHT Return the selected pane's total layout height.
+            height = NaN;
+            if obj.HeightMode ~= "fit", return; end
+            height = obj.VerticalChromeHeight;
+            pane = obj.getPane(obj.SelectedTab_);
+            if isempty(pane) || ~isvalid(pane), return; end
+
+            % A new or collapsed pane may have no valid browser layout yet.
+            % In that case use its current row definitions and controls.
+            ancestor = pane;
+            while ~isempty(ancestor)
+                if isprop(ancestor,'Visible') && ancestor.Visible == "off", break; end
+                if ~isprop(ancestor,'Parent'), break; end
+                ancestor = ancestor.Parent;
+            end
+            position = pane.Position;
+            if (isempty(ancestor) || ~isprop(ancestor,'Visible') || ancestor.Visible == "on") ...
+                    && position(4) > 0 && ~isequal(position,[1 1 100 100])
+                height = height + ceil(position(4));
+            else
+                height = height + ceil(estimateGridHeight(pane));
+            end
+        end
+
         function delete(obj)
         %DELETE Release the figure event registration before teardown.
+            if ~isempty(obj.FitTimer) && isvalid(obj.FitTimer)
+                stop(obj.FitTimer);
+                delete(obj.FitTimer);
+            end
             if ~isempty(obj.Hub) && isvalid(obj.Hub) && ~isnan(obj.RouterID)
                 obj.Hub.unregister(obj.RouterID);
             end
@@ -276,6 +346,29 @@ classdef TabGroup < matlab.ui.componentcontainer.ComponentContainer
     end
 
     methods (Access=private)
+        function updateFitTimer(obj)
+        %UPDATEFITTIMER Track native layout changes only in opt-in fit mode.
+            if obj.HeightMode == "fit" && isempty(obj.FitTimer)
+                obj.FitTimer = timer(ExecutionMode="fixedSpacing",Period=0.2, ...
+                    TimerFcn=@(~,~) obj.publishFittedHeight());
+                start(obj.FitTimer);
+            elseif obj.HeightMode == "fill" && ~isempty(obj.FitTimer)
+                stop(obj.FitTimer);
+                delete(obj.FitTimer);
+                obj.FitTimer = [];
+                obj.LastFittedHeight = NaN;
+            end
+        end
+
+        function publishFittedHeight(obj)
+        %PUBLISHFITTEDHEIGHT Notify only when the enclosing row height changes.
+            if ~isvalid(obj) || obj.BeingDeleted == "on", return; end
+            height = obj.FittedHeight;
+            if isequaln(height,obj.LastFittedHeight), return; end
+            obj.LastFittedHeight = height;
+            notify(obj,'FittedHeightChanged');
+        end
+
         function height = headerStripHeight(obj)
         %HEADERSTRIPHEIGHT Include the bottom divider below unselected headers.
             height = 0;
@@ -316,7 +409,7 @@ classdef TabGroup < matlab.ui.componentcontainer.ComponentContainer
             end
             tab.Backing.BackgroundColor = obj.BorderColor;
             tab.Backing.Padding = [0 bottomBorder 0 0];
-            if index == obj.HoveredTab
+            if index == obj.HoveredTab && tab.Name ~= obj.SelectedTab_
                 % Blend toward the contrasting color for a subtle hover tint.
                 contrast = matlabx.colors.ops.getBWContrastColor(color);
                 color = 0.88 * color + 0.12 * contrast;
@@ -326,4 +419,38 @@ classdef TabGroup < matlab.ui.componentcontainer.ComponentContainer
             tab.Label.FontColor = matlabx.colors.ops.getBWContrastColor(color) * (217/255);
         end
     end
+end
+
+function height = estimateGridHeight(grid)
+%ESTIMATEGRIDHEIGHT Estimate fit rows before MATLAB can lay out the controls.
+    rows = grid.RowHeight;
+    rowHeights = zeros(size(rows));
+    fixed = cellfun(@isnumeric,rows);
+    rowHeights(fixed) = [rows{fixed}];
+
+    for child = reshape(grid.Children,1,[])
+        if child.Visible == "off", continue; end
+        span = child.Layout.Row(1):child.Layout.Row(end);
+        fitted = span(~fixed(span));
+        if isempty(fitted), continue; end
+
+        if isa(child,'matlab.ui.container.GridLayout')
+            preferred = estimateGridHeight(child);
+        else
+            preferred = child.Position(4);
+            % Unlaid-out text controls can still report their default size.
+            if isprop(child,'FontSize')
+                textHeight = ceil(1.4*child.FontSize);
+                if isa(child,'matlab.ui.control.Label') || isa(child,'matlab.ui.control.CheckBox')
+                    preferred = textHeight;
+                else
+                    preferred = max(preferred,textHeight+6);
+                end
+            end
+        end
+        % Fixed rows and inter-row gaps already cover part of a spanning child.
+        remaining = preferred - sum(rowHeights(span)) - (numel(span)-1)*grid.RowSpacing;
+        if remaining > 0, rowHeights(fitted) = rowHeights(fitted) + remaining/numel(fitted); end
+    end
+    height = sum(rowHeights) + sum(grid.Padding([2 4])) + max(0,numel(rows)-1)*grid.RowSpacing;
 end

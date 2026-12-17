@@ -40,6 +40,8 @@ classdef SliderDialog < handle
 
         function obj = SliderDialog(opts)
             arguments
+                opts.Owner = []
+                opts.Theme = []
                 opts.Title                  (1,:) char = 'Slider dialog'
                 opts.Name                   (1,:) char = 'Slider'
                 opts.Limits                 (1,2) = [0 1]
@@ -53,7 +55,7 @@ classdef SliderDialog < handle
             end
 
             % apply inputs
-            fn = fieldnames(opts);
+            fn = fieldnames(rmfield(opts,{'Owner','Theme'}));
             for i = 1:numel(fn), obj.(fn{i}) = opts.(fn{i}); end
 
             % Figure window
@@ -86,6 +88,10 @@ classdef SliderDialog < handle
                 "ValueChangedFcn",@(src,evt) obj.onSliderChanged(src,evt));
 
             obj.Fig.InnerPosition(4) = obj.Slider.ComponentHeight + 10;
+
+            theme = matlabx.ui.themes.resolve(opts.Owner,opts.Theme);
+            if ~isempty(theme), obj.Grid.BackgroundColor = theme.Colors.WindowBackgroundColor; end
+            matlabx.ui.themes.applyWindow(obj.Fig,theme);
 
             % Center the figure
             movegui(obj.Fig, "center");

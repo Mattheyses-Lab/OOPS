@@ -24,7 +24,7 @@ classdef PlotAxesExportDialog
 
     methods (Static)
 
-        function options = prompt(host,previewFcn,previewAxes)
+        function options = prompt(host,previewFcn,previewAxes,opts)
         %PROMPT Open the modal export dialog and return accepted options.
         %   A preview callback receives valid options and a visibility flag.
         %   An empty options value leaves the previous preview layout intact.
@@ -33,13 +33,28 @@ classdef PlotAxesExportDialog
                 host (1,1) matlabx.ui.axes.PlotAxes
                 previewFcn = []
                 previewAxes = host.Axes
+                opts.Owner = ancestor(host,'figure')
+                opts.Theme = []
             end
 
+            theme = matlabx.ui.themes.resolve(opts.Owner,opts.Theme);
             background = [.12 .12 .12];
             paneColor = [.18 .18 .18];
             controlColor = [.3 .3 .3];
             fontColor = [.85 .85 .85];
             controlFontColor = [.9 .9 .9];
+            accentColor = [.18 .42 .68];
+            accentTextColor = [1 1 1];
+            if ~isempty(theme)
+                colors = theme.Colors;
+                background = colors.WindowBackgroundColor;
+                paneColor = colors.SurfaceColor;
+                controlColor = colors.ButtonBackgroundColor;
+                fontColor = colors.TextColor;
+                controlFontColor = colors.TextColor;
+                accentColor = colors.AccentColor;
+                accentTextColor = colors.AccentTextColor;
+            end
             options = [];
 
             fig = uifigure(Visible="off",Name="Export Plot", ...
@@ -67,7 +82,7 @@ classdef PlotAxesExportDialog
                 "Leave one dimension blank to preserve the plot’s shape.");
             dimensionHint.Layout.Column = [1 2];
             resolution = addNumeric(filePane,7,"Resolution (DPI)",300);
-            [readAxes,refreshLimits,restoreDefaults,revert] = matlabx.ui.axes.internal.plotAxesControlTabs(tabs,host,@updatePreview,true,filePane);
+            [readAxes,refreshLimits,restoreDefaults,revert] = matlabx.ui.axes.internal.plotAxesControlTabs(tabs,host,@updatePreview,true,filePane,theme);
             outputType.ValueChangedFcn = @(~,~) outputTypeChanged();
             % Units in which the existing dimension entries are expressed.
             currentUnits = string(units.Value);
@@ -91,7 +106,7 @@ classdef PlotAxesExportDialog
                 ButtonPushedFcn=@(~,~) closeDialog());
             cancel.Layout.Column = 4;
             export = uibutton(buttons,Text="Continue", ...
-                BackgroundColor=[.18 .42 .68],FontColor=[1 1 1], ...
+                BackgroundColor=accentColor,FontColor=accentTextColor, ...
                 ButtonPushedFcn=@(~,~) acceptDialog());
             export.Layout.Column = 5;
 
@@ -111,6 +126,10 @@ classdef PlotAxesExportDialog
             % Initial export options before changing the format or dimensions.
             openingFileValues = cellfun(@(h) h.Value,fileControls,UniformOutput=false);
 
+            if ~isempty(theme)
+                matlabx.ui.themes.applyWindow(fig,theme);
+                set(export,BackgroundColor=accentColor,FontColor=accentTextColor);
+            end
             movegui(fig,"center");
             fig.Visible = "on";
             updatePreview();

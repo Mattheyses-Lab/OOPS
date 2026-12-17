@@ -21,13 +21,31 @@ classdef ImageAxesExportDialog
 
     methods (Static)
 
-        function options = prompt()
+        function options = prompt(opts)
         %PROMPT Open the export-options dialog and return accepted settings.
+            arguments
+                opts.Owner = []
+                opts.Theme = []
+            end
+
+            theme = matlabx.ui.themes.resolve(opts.Owner,opts.Theme);
             background = [.12 .12 .12];
             paneColor = [.18 .18 .18];
             controlColor = [.3 .3 .3];
             fontColor = [.85 .85 .85];
             controlFontColor = [.9 .9 .9];
+            accentColor = [.18 .42 .68];
+            accentTextColor = [1 1 1];
+            if ~isempty(theme)
+                colors = theme.Colors;
+                background = colors.WindowBackgroundColor;
+                paneColor = colors.SurfaceColor;
+                controlColor = colors.ButtonBackgroundColor;
+                fontColor = colors.TextColor;
+                controlFontColor = colors.TextColor;
+                accentColor = colors.AccentColor;
+                accentTextColor = colors.AccentTextColor;
+            end
             options = [];
 
             fig = uifigure(Visible="off",Name="Export Current View", ...
@@ -70,10 +88,14 @@ classdef ImageAxesExportDialog
                 ButtonPushedFcn=@(~,~) closeDialog());
             cancel.Layout.Column = 2;
             continueButton = uibutton(buttons,Text="Continue", ...
-                BackgroundColor=[.18 .42 .68],FontColor=[1 1 1], ...
+                BackgroundColor=accentColor,FontColor=accentTextColor, ...
                 ButtonPushedFcn=@(~,~) acceptDialog());
             continueButton.Layout.Column = 3;
 
+            if ~isempty(theme)
+                matlabx.ui.themes.applyWindow(fig,theme);
+                set(continueButton,BackgroundColor=accentColor,FontColor=accentTextColor);
+            end
             movegui(fig,"center");
             fig.Visible = "on";
             uiwait(fig);
