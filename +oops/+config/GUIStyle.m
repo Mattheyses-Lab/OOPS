@@ -4,44 +4,44 @@
 
 classdef GUIStyle < handle
 %GUISTYLE Configure the appearance of OOPS windows and controls.
-% The constructor palette is also the shipped Default (dark) preset.
-% Settings store literal colors and the MATLAB figure theme.
+% Resolve defaults from MATLABX and persist the theme ID with edited values.
 
     properties
+        ThemeID (1,1) string = "dark"
         MATLABTheme (1,1) string {mustBeMember(MATLABTheme,["light","dark"])} = "dark"
-        BorderColor (1,3) double {mustBeFinite,mustBeInRange(BorderColor,0,1)} = [0.49019607843137253 0.49019607843137253 0.49019607843137253]
-        BackgroundColor (1,3) double {mustBeFinite,mustBeInRange(BackgroundColor,0,1)} = [0.07058823529411765 0.07058823529411765 0.07058823529411765]
-        LeftPaneBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(LeftPaneBackgroundColor,0,1)} = [0.12941176470588237 0.12941176470588237 0.12941176470588237]
-        RightPaneBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(RightPaneBackgroundColor,0,1)} = [0.2 0.2 0.2]
-        PanelTitleBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(PanelTitleBackgroundColor,0,1)} = [0.2 0.2 0.2]
-        PanelBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(PanelBackgroundColor,0,1)} = [0.0784313725490196 0.0784313725490196 0.0784313725490196]
-        AccordionTitleBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(AccordionTitleBackgroundColor,0,1)} = [0.12941176470588237 0.12941176470588237 0.12941176470588237]
-        AccordionPaneBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(AccordionPaneBackgroundColor,0,1)} = [0.07058823529411765 0.07058823529411765 0.07058823529411765]
-        ButtonBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(ButtonBackgroundColor,0,1)} = [0.2 0.2 0.2]
-        EditfieldBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(EditfieldBackgroundColor,0,1)} = [0.07058823529411765 0.07058823529411765 0.07058823529411765]
-        DialogBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(DialogBackgroundColor,0,1)} = [.12 .12 .12]
-        DialogTitleBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(DialogTitleBackgroundColor,0,1)} = [.12 .12 .12]
-        DialogContentBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(DialogContentBackgroundColor,0,1)} = [.18 .18 .18]
-        DialogPrimaryButtonBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(DialogPrimaryButtonBackgroundColor,0,1)} = [.18 .42 .68]
-        FooterBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(FooterBackgroundColor,0,1)} = [0.2 0.2 0.2]
-        FooterFontColor (1,3) double {mustBeFinite,mustBeInRange(FooterFontColor,0,1)} = [0.9 0.9 0.9]
-        PanelTitleFontColor (1,3) double {mustBeFinite,mustBeInRange(PanelTitleFontColor,0,1)} = [0.9 0.9 0.9]
-        AccordionCollapsedTitleFontColor (1,3) double {mustBeFinite,mustBeInRange(AccordionCollapsedTitleFontColor,0,1)} = [.72 .72 .72]
-        AccordionTitleFontColor (1,3) double {mustBeFinite,mustBeInRange(AccordionTitleFontColor,0,1)} = [0.9 0.9 0.9]
-        AccordionHoverTitleBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(AccordionHoverTitleBackgroundColor,0,1)} = [43 43 43]/255
-        EditfieldFontColor (1,3) double {mustBeFinite,mustBeInRange(EditfieldFontColor,0,1)} = [.9 .9 .9]
-        DropdownBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(DropdownBackgroundColor,0,1)} = [0.2 0.2 0.2]
-        DropdownFontColor (1,3) double {mustBeFinite,mustBeInRange(DropdownFontColor,0,1)} = [.9 .9 .9]
-        ListboxBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(ListboxBackgroundColor,0,1)} = [0.07058823529411765 0.07058823529411765 0.07058823529411765]
-        ListboxFontColor (1,3) double {mustBeFinite,mustBeInRange(ListboxFontColor,0,1)} = [.9 .9 .9]
-        TreeBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(TreeBackgroundColor,0,1)} = [0.07058823529411765 0.07058823529411765 0.07058823529411765]
-        TreeFontColor (1,3) double {mustBeFinite,mustBeInRange(TreeFontColor,0,1)} = [.9 .9 .9]
-        LabelFontColor (1,3) double {mustBeFinite,mustBeInRange(LabelFontColor,0,1)} = [0.9 0.9 0.9]
-        ButtonFontColor (1,3) double {mustBeFinite,mustBeInRange(ButtonFontColor,0,1)} = [.9 .9 .9]
-        DialogTitleFontColor (1,3) double {mustBeFinite,mustBeInRange(DialogTitleFontColor,0,1)} = [0.9 0.9 0.9]
-        DialogPrimaryButtonFontColor (1,3) double {mustBeFinite,mustBeInRange(DialogPrimaryButtonFontColor,0,1)} = [0.9 0.9 0.9]
-        LogBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(LogBackgroundColor,0,1)} = [0.07058823529411765 0.07058823529411765 0.07058823529411765]
-        LogFontColor (1,3) double {mustBeFinite,mustBeInRange(LogFontColor,0,1)} = [.9 .9 .9]
+        BorderColor (1,3) double {mustBeFinite,mustBeInRange(BorderColor,0,1)}
+        BackgroundColor (1,3) double {mustBeFinite,mustBeInRange(BackgroundColor,0,1)}
+        LeftPaneBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(LeftPaneBackgroundColor,0,1)}
+        RightPaneBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(RightPaneBackgroundColor,0,1)}
+        PanelTitleBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(PanelTitleBackgroundColor,0,1)}
+        PanelBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(PanelBackgroundColor,0,1)}
+        AccordionTitleBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(AccordionTitleBackgroundColor,0,1)}
+        AccordionPaneBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(AccordionPaneBackgroundColor,0,1)}
+        ButtonBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(ButtonBackgroundColor,0,1)}
+        EditfieldBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(EditfieldBackgroundColor,0,1)}
+        DialogBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(DialogBackgroundColor,0,1)}
+        DialogTitleBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(DialogTitleBackgroundColor,0,1)}
+        DialogContentBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(DialogContentBackgroundColor,0,1)}
+        DialogPrimaryButtonBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(DialogPrimaryButtonBackgroundColor,0,1)}
+        FooterBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(FooterBackgroundColor,0,1)}
+        FooterFontColor (1,3) double {mustBeFinite,mustBeInRange(FooterFontColor,0,1)}
+        PanelTitleFontColor (1,3) double {mustBeFinite,mustBeInRange(PanelTitleFontColor,0,1)}
+        AccordionCollapsedTitleFontColor (1,3) double {mustBeFinite,mustBeInRange(AccordionCollapsedTitleFontColor,0,1)}
+        AccordionTitleFontColor (1,3) double {mustBeFinite,mustBeInRange(AccordionTitleFontColor,0,1)}
+        AccordionHoverTitleBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(AccordionHoverTitleBackgroundColor,0,1)}
+        EditfieldFontColor (1,3) double {mustBeFinite,mustBeInRange(EditfieldFontColor,0,1)}
+        DropdownBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(DropdownBackgroundColor,0,1)}
+        DropdownFontColor (1,3) double {mustBeFinite,mustBeInRange(DropdownFontColor,0,1)}
+        ListboxBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(ListboxBackgroundColor,0,1)}
+        ListboxFontColor (1,3) double {mustBeFinite,mustBeInRange(ListboxFontColor,0,1)}
+        TreeBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(TreeBackgroundColor,0,1)}
+        TreeFontColor (1,3) double {mustBeFinite,mustBeInRange(TreeFontColor,0,1)}
+        LabelFontColor (1,3) double {mustBeFinite,mustBeInRange(LabelFontColor,0,1)}
+        ButtonFontColor (1,3) double {mustBeFinite,mustBeInRange(ButtonFontColor,0,1)}
+        DialogTitleFontColor (1,3) double {mustBeFinite,mustBeInRange(DialogTitleFontColor,0,1)}
+        DialogPrimaryButtonFontColor (1,3) double {mustBeFinite,mustBeInRange(DialogPrimaryButtonFontColor,0,1)}
+        LogBackgroundColor (1,3) double {mustBeFinite,mustBeInRange(LogBackgroundColor,0,1)}
+        LogFontColor (1,3) double {mustBeFinite,mustBeInRange(LogFontColor,0,1)}
     end
 
     events
@@ -50,6 +50,37 @@ classdef GUIStyle < handle
     end
 
     methods
+        function obj = GUIStyle()
+        %GUISTYLE Initialize the editable palette from the shared dark theme.
+            obj.fromStruct(oops.config.themes.Preset.fromTheme(matlabx.ui.themes.Registry.get("dark")));
+        end
+
+        function saved = toSavedStruct(obj)
+        %TOSAVEDSTRUCT Persist only the preset ID and differences from its palette.
+            base = oops.config.themes.Preset.fromTheme(matlabx.ui.themes.Registry.get(obj.ThemeID));
+            values = obj.toStruct();
+            overrides = struct();
+            for name = string(fieldnames(values)).'
+                if ~isequal(values.(name),base.(name))
+                    overrides.(name) = values.(name);
+                end
+            end
+            saved = struct('ThemeID',obj.ThemeID,'Overrides',overrides);
+        end
+
+        function fromSavedStruct(obj,saved)
+        %FROMSAVEDSTRUCT Resolve the stored theme and replay explicit edits.
+            base = oops.config.themes.Preset.fromTheme(matlabx.ui.themes.Registry.get(string(saved.ThemeID)));
+            obj.fromStruct(base);
+            obj.fromStruct(saved.Overrides);
+        end
+
+        function set.ThemeID(obj,value)
+            old = obj.ThemeID;
+            obj.ThemeID = value;
+            obj.emitChange("ThemeID",old,obj.ThemeID);
+        end
+
         function values = toStruct(obj)
         %TOSTRUCT Snapshot the palette for settings persistence and preset matching.
 

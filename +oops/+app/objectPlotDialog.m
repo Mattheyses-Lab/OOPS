@@ -14,19 +14,16 @@ else
 end
 
 background = style.DialogBackgroundColor;
-paneColor = style.DialogContentBackgroundColor;
 controlColor = [.3 .3 .3];
 textColor = [.9 .9 .9];
 dialog = uifigure(Theme=style.MATLABTheme,Name=title,WindowStyle="modal",Visible="off", ...
     Position=[100 100 560 365],Color=background,CloseRequestFcn=@cancel);
 root = uigridlayout(dialog,[2 1],RowHeight={'1x','fit'},ColumnWidth={'1x'}, ...
     Padding=5,RowSpacing=5,BackgroundColor=background);
-group = uitabgroup(root);
-panes = cell(1,numel(tabs));
-for k = 1:numel(tabs)
-    tab = uitab(group,Title=tabs(k),BackgroundColor=paneColor);
-    panes{k} = uigridlayout(tab,RowHeight={},ColumnWidth={'1x',150}, ...
-        Padding=5,RowSpacing=5,ColumnSpacing=5,BackgroundColor=paneColor,Scrollable="on");
+[~,panes] = oops.app.createTabs(root,tabs);
+for k = 1:numel(panes)
+    set(panes{k},RowHeight={},ColumnWidth={'1x',150}, ...
+        Padding=5,RowSpacing=5,ColumnSpacing=5,Scrollable="on");
 end
 
 controls = struct();

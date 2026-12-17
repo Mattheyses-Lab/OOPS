@@ -464,7 +464,7 @@ and measurement stages without per-object messages.
 matlabx is a squashed Git subtree under `external/matlabx`, initially pinned
 to `2804e5c0714047c1bb9166bc2b6407a3ef0d3895`, the same revision vendored by
 DesmoSTORM at the start of this rewrite. It is now updated to remote `main` at
-`c3990ca7996a7a0f4874fc4be969b226163acbe2`. Preserve its licenses and notices.
+`eabaccfd8d0d42b0f0f2a98829245d2fa7dd7167`. Preserve its licenses and notices.
 Update the dependency through the subtree workflow rather than editing vendored
 files directly:
 

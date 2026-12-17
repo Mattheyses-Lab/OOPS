@@ -131,11 +131,11 @@ end
 function testSummaryTracksActiveObjectWithoutViewerRedraw(t)
 %TESTSUMMARYTRACKSACTIVEOBJECTWITHOUTVIEWERREDRAW Keep summary updates independent.
 ui = t.TestData.GUI;
-tabs = ui.SummaryTabs.Children;
-t.verifyEqual(sort(string({tabs.Title})),sort(["Project","Image","Group","Object"]));
+for name = ["Project","Image","Group","Object"]
+    t.verifyNotEmpty(ui.SummaryTabs.getPane(name));
+end
 t.verifyEqual(ui.SummaryTable.Data{'Total images','Values'},{'6'});
-ui.SummaryTabs.SelectedTab = tabs(strcmp({tabs.Title},'Object'));
-ui.SummaryTabs.SelectionChangedFcn(ui.SummaryTabs,[]);
+ui.SummaryTabs.SelectedTab = "Object";
 im = ui.Project.ActiveImage;
 region = im.ActiveObject;
 leftData = ui.LeftViewer.ImageData;

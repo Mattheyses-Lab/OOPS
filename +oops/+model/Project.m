@@ -339,7 +339,7 @@ classdef Project < handle
         function color = get.NextGroupColor(obj)
         %GET.NEXTGROUPCOLOR Preview the default color for the next appended group.
 
-            color = obj.nextGroupColor();
+            color = obj.Settings.Palettes.nextColor("Group");
         end
 
         function group = addGroup(obj,name,color)
@@ -348,7 +348,12 @@ classdef Project < handle
             arguments
                 obj
                 name (1,1) string
-                color (1,3) double {mustBeFinite,mustBeInRange(color,0,1)} = obj.nextGroupColor()
+                color double = []
+            end
+
+            automatic = isempty(color);
+            if automatic
+                color = obj.Settings.Palettes.nextColor("Group");
             end
 
             try
@@ -368,6 +373,7 @@ classdef Project < handle
                 end
 
                 obj.GroupListeners{end+1} = listeners;
+                if automatic, obj.Settings.Palettes.advance("Group"); end
                 notify(obj,'GroupAdded',oops.model.events.GroupAdded(group.ID));
                 oops.Log.INFO("Added group: " + group.Name);
             catch ME
@@ -445,10 +451,13 @@ classdef Project < handle
                 name (1,1) string
                 opts.ID (1,1) string = ""
                 opts.Hotkey (1,1) string = ""
-                opts.Color (1,3) double = [1 1 1]
+                opts.Color double = []
             end
 
+            automatic = isempty(opts.Color);
+            if automatic, opts.Color = obj.Settings.Palettes.nextColor("Label"); end
             id = obj.Labels.add(name,ID=opts.ID,Hotkey=opts.Hotkey,Color=opts.Color);
+            if automatic, obj.Settings.Palettes.advance("Label"); end
         end
 
         function newID = editLabel(obj,id,opts)
@@ -838,17 +847,6 @@ classdef Project < handle
             if startsWith(e.Name,"Selected")
                 obj.markDirty();
             end
-        end
-
-        function color = nextGroupColor(obj)
-        %NEXTGROUPCOLOR Cycle through MATLAB's default axes color order.
-
-            % MATLAB session default used consistently by plots and group creation.
-            order = get(groot,'defaultAxesColorOrder');
-
-            % One-based cyclic palette position for the group being appended.
-            index = mod(numel(obj.Groups),size(order,1))+1;
-            color = order(index,:);
         end
 
         function syncActiveImage(obj)

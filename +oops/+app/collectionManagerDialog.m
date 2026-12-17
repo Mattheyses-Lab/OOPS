@@ -55,6 +55,7 @@ end
 tableUI = matlabx.ui.control.ControlTable(host, ...
     HeaderBackgroundColor=style.DialogTitleBackgroundColor, ...
     CellBackgroundColor=style.DialogContentBackgroundColor, ...
+    AlternateRowColor=style.DialogContentBackgroundColor, ...
     HeaderFontColor=style.DialogTitleFontColor,FontColor=style.LabelFontColor, ...
     EditFieldBackgroundColor=style.EditfieldBackgroundColor, ...
     EditFieldFontColor=style.EditfieldFontColor, ...
@@ -87,7 +88,7 @@ applyButton.Layout.Column = numel(buttonWidths);
 oops.app.styleControls(ancestor(buttons,'figure'),style);
 oops.app.styleDialogButtons(buttons,applyButton,style);
 
-tableUI.SelectionChangedFcn = @(~,~) updateButtons();
+tableUI.SelectionChangedFcn = @selectionChanged;
 updateButtons();
 dialog.CloseRequestFcn = @(~,~) cancel();
 uiwait(dialog);
@@ -139,6 +140,7 @@ end
         tableUI.removeSelectedRows();
         tableUI.addRow(merged);
         tableUI.ActiveRow = height(tableUI.Data);
+        tableUI.SelectedRows = tableUI.ActiveRow;
     end
 
     function apply()
@@ -157,6 +159,12 @@ end
 
     function cancel()
         uiresume(dialog);
+    end
+
+    function selectionChanged(~,event)
+        if ~isequal(event.OldSelectedRowIDs,event.NewSelectedRowIDs)
+            updateButtons();
+        end
     end
 
     function updateButtons()

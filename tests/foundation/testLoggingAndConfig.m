@@ -118,7 +118,12 @@ s.Segmentation.Algorithm = "Filaments/1";
 s.Display.BackgroundColor = [0.1 0.2 0.3];
 s.ObjectDisplay.CropMargin = 8;
 s.Clustering.VariableList = ["Area","OrderMean"];
+s.GUIStyle.fromSavedStruct(struct('ThemeID',"midnight",'Overrides', ...
+    struct('LogBackgroundColor',[.05 .06 .07])));
+s.Palettes.advance("Group");
 snapshot = s.toStruct();
+t.verifyEqual(snapshot.GUIStyle.ThemeID,"midnight");
+t.verifyEqual(fieldnames(snapshot.GUIStyle.Overrides),{'LogBackgroundColor'});
 loaded = oops.config.Settings();
 loaded.fromStruct(jsondecode(jsonencode(snapshot)));
 t.verifyEqual(loaded.toStruct(),snapshot);

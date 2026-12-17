@@ -1,6 +1,7 @@
-function openObjectImageView(project,kind)
+function openObjectImageView(project,kind,owner)
 %OPENOBJECTIMAGEVIEW Prepare a scalar overview or four-angle montage.
 
+if nargin < 3, owner = []; end
 settings = project.Settings;
 methods = ["Data range","Light contrast","Medium contrast","Strong contrast","Zero to max"];
 appearance = {'Appearance','Coloring','choice','Current LUT',["Current LUT","Tint"]};
@@ -10,7 +11,7 @@ if kind == "Montage"
     if isempty(object), error('oops:app:NoActiveObject','Activate an object first.'); end
     options = matlabx.app.ParamsDialog.prompt('Intensity montage', ...
         {'Stack','Stack','choice','Corrected',["Corrected","Raw","Pixel-normalized"]}, ...
-        {'Scaling','Scaling method','choice','Data range',methods},appearance,tint);
+        {'Scaling','Scaling method','choice','Data range',methods},appearance,tint,Owner=owner);
     if isempty(options), return; end
     if string(options.Stack) == "Raw"
         input = object.Parent.Input;

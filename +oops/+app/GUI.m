@@ -84,7 +84,7 @@ classdef GUI < handle
         OwnsLogger (1,1) logical = false
         Refreshing (1,1) logical = false
         SyncingOverlays (1,1) logical = false
-        ApplyingClusterLabels (1,1) logical = false
+        ApplyingLabelRegistryBatch (1,1) logical = false
         Resizing (1,1) logical = false
         Processing (1,1) logical = false
         MenuUI struct = struct()
@@ -302,6 +302,8 @@ classdef GUI < handle
                 settings = obj.Settings;
             end
 
+            settings.Palettes.GroupNext = 1;
+            settings.Palettes.LabelNext = 1;
             project = oops.model.Project(name,settings);
             obj.attachProject(project,true);
             oops.Log.INFO("Created project: " + name);
@@ -1214,7 +1216,7 @@ classdef GUI < handle
         function buildScatterPlotControls(obj)
         %BUILDSCATTERPLOTCONTROLS Bind scatter variables and appearance settings.
 
-            [dataPane,pointsPane,shapePane] = obj.buildPlotSettingsTabs( ...
+            [tabs,dataPane,pointsPane,shapePane] = obj.buildPlotSettingsTabs( ...
                 "Scatterplot",["Data","Points","Hulls"]);
             variables = oops.model.ObjectMeasurements.plottableNames(obj.Project);
             obj.addSetting(dataPane,"X variable","ScatterPlot","XVariable",variables);
@@ -1258,13 +1260,13 @@ classdef GUI < handle
             obj.addModeColorSetting(shapePane,"Hull edge color","ScatterPlot", ...
                 "HullEdgeColorMode","HullEdgeColor",["auto","Custom"],"Custom");
             obj.addSetting(shapePane,"Hull edge alpha","ScatterPlot","HullEdgeAlpha");
-            obj.fitPlotSettingsTabs(dataPane.Parent.Parent);
+            obj.fitPlotSettingsTabs(tabs);
         end
 
         function buildSwarmPlotControls(obj)
         %BUILDSWARMPLOTCONTROLS Bind violin grouping, variable, and appearance settings.
 
-            [dataPane,pointsPane,shapePane,errorPane] = obj.buildPlotSettingsTabs( ...
+            [tabs,dataPane,pointsPane,shapePane,errorPane] = obj.buildPlotSettingsTabs( ...
                 "Swarmplot",["Data","Points","Violins","Error bars"]);
             variables = oops.model.ObjectMeasurements.plottableNames(obj.Project);
             obj.addSetting(dataPane,"Y variable","SwarmPlot","YVariable",variables);
@@ -1317,46 +1319,34 @@ classdef GUI < handle
             obj.addSetting(errorPane,"Error-bar line width","SwarmPlot","ErrorBarsLineWidth");
             obj.addModeColorSetting(errorPane,"Error-bar color","SwarmPlot", ...
                 "ErrorBarsColorMode","ErrorBarsColor",["auto","Custom"],"Custom");
-            obj.fitPlotSettingsTabs(dataPane.Parent.Parent);
+            obj.fitPlotSettingsTabs(tabs);
         end
 
-        function varargout = buildPlotSettingsTabs(obj,title,tabNames)
+        function [tabs,varargout] = buildPlotSettingsTabs(obj,title,tabNames)
         %BUILDPLOTSETTINGSTABS Fill the accordion pane with scrollable tab grids.
 
             pane = obj.SettingsAccordion.getItem(title).Pane;
             set(pane,'ColumnWidth',{'1x'},'Padding',0, ...
                 'RowSpacing',0,'ColumnSpacing',0);
-            tabs = uitabgroup(pane);
+            [tabs,varargout] = oops.app.createTabs(pane,tabNames);
             tabs.Layout.Row = 1;
             tabs.Layout.Column = 1;
-            varargout = cell(1,numel(tabNames));
-            for k = 1:numel(tabNames)
-                tab = uitab(tabs,'Title',tabNames(k),'BackgroundColor',pane.BackgroundColor);
-                varargout{k} = uigridlayout(tab,'BackgroundColor',pane.BackgroundColor, ...
-                    'Scrollable','on');
+            for k = 1:numel(varargout)
+                varargout{k}.Scrollable = "on";
             end
         end
 
         function fitPlotSettingsTabs(obj,tabs)
         %FITPLOTSETTINGSTABS Size the accordion row from the active tab's rows.
 
-            % Use a consistent row size so the layout can be calculated even
-            % when the accordion is collapsed and its controls are hidden.
-            for tab = reshape(tabs.Children,1,[])
-                grid = tab.Children;
-                grid.RowHeight = repmat({22},1,numel(grid.RowHeight));
-            end
-            tabs.SelectionChangedFcn = @(src,~) obj.resizePlotSettingsTabs(src);
+            tabs.FittedHeightChangedFcn = @(src,~) obj.resizePlotSettingsTabs(src);
+            tabs.HeightMode = "fit";
             obj.resizePlotSettingsTabs(tabs);
         end
 
         function resizePlotSettingsTabs(~,tabs)
-            grid = tabs.SelectedTab.Children;
-            rows = grid.RowHeight;
-            contentHeight = sum([rows{:}]) + sum(grid.Padding([2 4])) ...
-                + max(0,numel(rows)-1)*grid.RowSpacing;
-            % Reserve space for the native tab strip and border.
-            tabs.Parent.RowHeight = {contentHeight + 32};
+        %RESIZEPLOTSETTINGSTABS Fit the accordion to the active tab's natural height.
+            tabs.Parent.RowHeight = {tabs.FittedHeight};
         end
 
         function buildPolarHistogramControls(obj)
@@ -1514,12 +1504,11 @@ classdef GUI < handle
             % Accordion item grid that owns the controls being created or updated.
             pane = obj.SettingsAccordion.getItem("Summary").Pane;
             set(pane,'ColumnWidth',{'1x'},'RowHeight',{350},'Padding',0);
-            obj.SummaryTabs = uitabgroup(pane);
-            for title = ["Project","Image","Group","Object"]
-                tab = uitab(obj.SummaryTabs,'Title',title,'BackgroundColor',pane.BackgroundColor);
-                grid = uigridlayout(tab,[1 1],'Padding',0,'RowHeight',{'1x'},'ColumnWidth',{'1x'});
-                tab.UserData = uitable(grid,'ColumnName',{},'ColumnEditable',false);
-                if title == "Project", obj.SummaryTabs.SelectedTab = tab; end
+            [obj.SummaryTabs,panes] = oops.app.createTabs(pane,["Project","Image","Group","Object"]);
+            for k = 1:numel(panes)
+                grid = panes{k};
+                set(grid,Padding=0,RowHeight={'1x'},ColumnWidth={'1x'});
+                uitable(grid,'ColumnName',{},'ColumnEditable',false);
             end
             obj.SummaryTabs.SelectionChangedFcn = @(~,~) obj.runCallback(@() obj.refreshSummary());
             obj.refreshSummary();
@@ -1529,15 +1518,16 @@ classdef GUI < handle
         %REFRESHSUMMARY Resolve the active domain and assign only changed table data.
         % This path deliberately does not refresh viewers or navigation controls.
 
-            if obj.Closing || isempty(obj.SummaryTabs) || isempty(obj.SummaryTabs.SelectedTab)
+            if obj.Closing || isempty(obj.SummaryTabs) || obj.SummaryTabs.SelectedTab == ""
                 return;
             end
 
             tab = obj.SummaryTabs.SelectedTab;
-            obj.SummaryTable = tab.UserData;
+            pane = obj.SummaryTabs.getPane(tab);
+            obj.SummaryTable = pane.Children;
             member = [];
             if ~isempty(obj.Project)
-                switch string(tab.Title)
+                switch tab
                     case "Project"
                         member = obj.Project;
                     case "Group"
@@ -2457,9 +2447,10 @@ classdef GUI < handle
 
                 % Persistent ImageAxes created for the current panel.
                 viewer = matlabx.ui.axes.ImageAxes(grid,'Name',char(side+"Viewer"), ...
-                    'CData',[],'Tools',{'Zoom','Mask','Boundaries','RectangleSelect','Colorbar','DisplayLimits','ExportView'},'Colormap',gray(256), ...
+                    'CData',[],'Tools',{'Zoom','Mask','Boundaries','RectangleSelect','LassoSelect','Colorbar','DisplayLimits','ExportView'},'Colormap',gray(256), ...
                     'CLim',[0 1],'FontSize',12);
                 viewer.Tools.RectangleSelect.TargetTypes = "Boundary";
+                viewer.Tools.LassoSelect.TargetTypes = "Boundary";
 
                 % One collection batches all model-object geometry while the
                 % native tool owns activation, selection, and deletion gestures.
@@ -2566,7 +2557,8 @@ classdef GUI < handle
                     viewers{k},boundaryMount,"ActiveObjectBoundary", ...
                     Tooltip="Show/Hide Object Boundary", ...
                     MenuLabel="Show object boundary", ...
-                    Icon=matlabx.internal.Paths.icons('ObjectsWhiteFGTransparentBG.svg'));
+                    Icon=matlabx.internal.Paths.icons('ObjectsWhiteFGTransparentBG.svg'), ...
+                    LightThemeIcon=matlabx.internal.Paths.icons('ObjectsBlackFGTransparentBG.svg'));
                 boundaryTool.RefreshRequestedFcn = @(~,~) obj.runCallback(@() ...
                     obj.refreshObjectViewerOverlays());
                 viewers{k}.installTool(boundaryTool);
@@ -2588,7 +2580,8 @@ classdef GUI < handle
                     viewers{k},midlineMount,"ObjectMidline", ...
                     Tooltip="Show/Hide Object Midline", ...
                     MenuLabel="Show object midline", ...
-                    Icon=matlabx.internal.Paths.icons('DrawLineWhiteFGTransparentBG.svg'));
+                    Icon=matlabx.internal.Paths.icons('DrawLineWhiteFGTransparentBG.svg'), ...
+                    LightThemeIcon=matlabx.internal.Paths.icons('DrawLineBlackFGTransparentBG.svg'));
                 midlineTool.RefreshRequestedFcn = @(~,~) obj.runCallback(@() ...
                     obj.refreshObjectViewerOverlays());
                 viewers{k}.installTool(midlineTool);
@@ -3089,7 +3082,7 @@ classdef GUI < handle
 
             % Per-object measurement events need only the Object summary.
             % Collection/image outputs also affect project/group status counts.
-            if e.ObjectID == "" || string(obj.SummaryTabs.SelectedTab.Title) == "Object"
+            if e.ObjectID == "" || obj.SummaryTabs.SelectedTab == "Object"
                 obj.refreshSummary();
             end
 
@@ -3810,7 +3803,7 @@ classdef GUI < handle
         function onLabelsChanged(obj)
         %ONLABELSCHANGED Refresh label presentation and affected object appearance.
 
-            if obj.ApplyingClusterLabels
+            if obj.ApplyingLabelRegistryBatch
                 return;
             end
 
@@ -3831,6 +3824,7 @@ classdef GUI < handle
             menu = uicontextmenu(obj.Fig);
             uimenu(menu,'Text','New label...', ...
                 'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.promptLabel()));
+            uimenu(menu,Text="Palette...",MenuSelectedFcn=@(~,~) obj.runCallback(@() obj.chooseCollectionPalette("Label")));
             uimenu(menu,'Text','Merge selected labels...', ...
                 'Tag','oops.mergeLabels','Enable','off', ...
                 'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.mergeSelectedLabels()));
@@ -6422,6 +6416,7 @@ classdef GUI < handle
 
             if title == "Groups"
                 uimenu(menu,'Text','New group...','MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.promptGroup()));
+                uimenu(menu,Text="Palette...",MenuSelectedFcn=@(~,~) obj.runCallback(@() obj.chooseCollectionPalette("Group")));
 
                 if id ~= ""
                     uimenu(menu,'Text','Edit group...', ...
@@ -6491,7 +6486,7 @@ classdef GUI < handle
             lines = cellstr(matlabx.struct.prettyPrint( ...
                 image.infoStruct(),StringArrayStyle="lines"));
             obj.ImageInfoWindow = matlabx.app.TextWindow( ...
-                'Title',char(image.Name + " Info"), ...
+                'Owner',obj.Fig,'Title',char(image.Name + " Info"), ...
                 'Text',lines, ...
                 'WordWrap','off', ...
                 'Position',[0 0 700 700], ...
@@ -6521,7 +6516,7 @@ classdef GUI < handle
             lines = runtimeStatusLines(status);
 
             obj.RuntimeStatusWindow = matlabx.app.TextWindow( ...
-                'Title','OOPS Runtime Status', ...
+                'Owner',obj.Fig,'Title','OOPS Runtime Status', ...
                 'Text',cellstr(lines), ...
                 'WordWrap','off', ...
                 'Position',[0 0 1100 700], ...
@@ -7132,7 +7127,7 @@ classdef GUI < handle
             if isempty(obj.Project)
                 error('oops:app:NoProject','Open a project first.');
             end
-            oops.app.openObjectImageView(obj.Project,kind);
+            oops.app.openObjectImageView(obj.Project,kind,obj.Fig);
         end
 
         function openObjectPlot(obj,kind)
@@ -7178,7 +7173,7 @@ classdef GUI < handle
                     fields{k} = {char("Mask"+k),char(images(k).Name), ...
                         'choice',names(k),names};
                 end
-                pairing = matlabx.app.ParamsDialog.prompt('Match masks to images',fields{:});
+                pairing = matlabx.app.ParamsDialog.prompt('Match masks to images',fields{:},Owner=obj.Fig);
                 if isempty(pairing), return; end
                 for k = 1:numel(images)
                     names(k) = string(pairing.("Mask"+k));
@@ -7358,6 +7353,7 @@ classdef GUI < handle
             id = strings(count,1);
             name = strings(count,1);
             color = zeros(count,3);
+            paletteColor = NaN(count,3);
             hotkey = strings(count,1);
             protected = false(count,1);
             mergeSourceIDs = repmat({strings(0,1)},count,1);
@@ -7374,9 +7370,9 @@ classdef GUI < handle
                 end
             end
 
-            items = table(originalID,id,name,color,hotkey,protected,mergeSourceIDs, ...
+            items = table(originalID,id,name,color,hotkey,protected,mergeSourceIDs,paletteColor, ...
                 'VariableNames',{'OriginalID','ID','Name','Color','Hotkey', ...
-                'Protected','MergeSourceIDs'});
+                'Protected','MergeSourceIDs','PaletteColor'});
         end
 
         function row = newCollectionItem(obj,kind,data)
@@ -7390,6 +7386,13 @@ classdef GUI < handle
             mergeSourceIDs = {strings(0,1)};
             colors = get(groot,'defaultAxesColorOrder');
             color = colors(mod(number-1,size(colors,1))+1,:);
+
+            paletteColor = NaN(1,3);
+            if kind == "Groups" || kind == "Labels"
+                offset = nnz(all(data.Color == data.PaletteColor,2));
+                paletteColor = obj.Settings.Palettes.nextColor(extractBefore(kind,strlength(kind)),offset);
+                color = paletteColor;
+            end
 
             switch kind
                 case "Groups"
@@ -7411,7 +7414,7 @@ classdef GUI < handle
                     end
             end
 
-            row = table(originalID,id,name,color,hotkey,protected,mergeSourceIDs, ...
+            row = table(originalID,id,name,color,hotkey,protected,mergeSourceIDs,paletteColor, ...
                 'VariableNames',data.Properties.VariableNames);
         end
 
@@ -7443,7 +7446,8 @@ classdef GUI < handle
             protected = false;
             color = data.Color(rows(1),:);
             mergeSourceIDs = {sources};
-            row = table(originalID,id,name,color,hotkey,protected,mergeSourceIDs, ...
+            paletteColor = NaN(1,3);
+            row = table(originalID,id,name,color,hotkey,protected,mergeSourceIDs,paletteColor, ...
                 'VariableNames',data.Properties.VariableNames);
         end
 
@@ -7620,7 +7624,9 @@ classdef GUI < handle
             finalIDs = draft.ID;
             for k = 1:height(draft)
                 if draft.OriginalID(k) == ""
-                    group = obj.Project.addGroup(draft.Name(k),draft.Color(k,:));
+                    color = draft.Color(k,:);
+                    if isequal(color,draft.PaletteColor(k,:)), color = []; end
+                    group = obj.Project.addGroup(draft.Name(k),color);
                     finalIDs(k) = group.ID;
                 else
                     group = oops.model.internal.resolve( ...
@@ -7663,8 +7669,10 @@ classdef GUI < handle
             ordinaryNew = find(draft.OriginalID == "" & ...
                 ~ismember((1:height(draft))',mergeTargets));
             for k = reshape(ordinaryNew,1,[])
+                color = draft.Color(k,:);
+                if isequal(color,draft.PaletteColor(k,:)), color = []; end
                 obj.Project.addLabel(draft.Name(k),ID=draft.ID(k), ...
-                    Hotkey=draft.Hotkey(k),Color=draft.Color(k,:));
+                    Hotkey=draft.Hotkey(k),Color=color);
             end
 
             for k = reshape(mergeTargets,1,[])
@@ -7810,7 +7818,7 @@ classdef GUI < handle
                 {'Name','Name','string',name, ...
                     @(value) obj.channelNameAvailable(value,channelID), ...
                     'Name must be nonempty and unique.'}, ...
-                {'Color','Color','color',color});
+                {'Color','Color','color',color},Owner=obj.Fig);
 
             if isempty(params)
                 return;
@@ -7949,6 +7957,71 @@ classdef GUI < handle
             end
         end
 
+        function chooseCollectionPalette(obj,kind)
+        %CHOOSECOLLECTIONPALETTE Set the project palette and optionally recolor its members.
+
+            palettes = obj.Settings.Palettes;
+            categories = strings(1,0);
+            names = strings(1,0);
+            for category = reshape(matlabx.colors.palettes.Registry.categories(),1,[])
+                categoryNames = matlabx.colors.palettes.Registry.names(category);
+                categories = [categories,repmat(category,1,numel(categoryNames))]; %#ok<AGROW>
+                names = [names,reshape(categoryNames,1,[])]; %#ok<AGROW>
+            end
+            choices = categories + " / " + names;
+            categoryField = kind+"Category";
+            nextField = kind+"Next";
+            current = find(categories == palettes.(categoryField) & names == palettes.(kind),1);
+            if isempty(current), current = find(names == palettes.(kind),1); end
+            if isempty(current), current = 1; end
+
+            params = matlabx.app.ParamsDialog.prompt(kind+" palette", ...
+                {'Palette','Palette','choice',choices(current),choices}, ...
+                {'Recolor','Recolor existing items','logical',false},Owner=obj.Fig);
+            obj.focusWindow();
+            if isempty(params), return; end
+
+            index = find(choices == string(params.Palette),1);
+            changed = palettes.(kind) ~= names(index) || palettes.(categoryField) ~= categories(index);
+            colors = matlabx.colors.palettes.Registry.colors(names(index),categories(index));
+            palettes.(kind) = names(index);
+            palettes.(categoryField) = categories(index);
+            if changed || params.Recolor, palettes.(nextField) = 1; end
+            if params.Recolor
+                obj.recolorCollection(kind,colors);
+            end
+        end
+
+        function recolorCollection(obj,kind,colors)
+        %RECOLORCOLLECTION Apply palette colors in tree order.
+            if kind == "Group"
+                previous = obj.Processing;
+                obj.Processing = true;
+                restore = onCleanup(@() obj.restoreProcessing(previous));
+                groups = obj.Project.Groups;
+                for k = 1:numel(groups)
+                    groups(k).setProperties(groups(k).Name,colors(mod(k-1,size(colors,1))+1,:));
+                end
+                obj.Settings.Palettes.GroupNext = numel(groups)+1;
+                clear restore
+                obj.onGroupChanged();
+            else
+                obj.runObjectBatch(@() obj.recolorLabels(colors),"LabelRegistry");
+            end
+        end
+
+        function recolorLabels(obj,colors)
+        %RECOLORLABELS Update user labels as one registry refresh.
+            obj.ApplyingLabelRegistryBatch = true;
+            restore = onCleanup(@() obj.endLabelRegistryBatch());
+            labels = obj.Project.Labels.labels();
+            labels = labels(string({labels.ID}) ~= "unlabeled");
+            for k = 1:numel(labels)
+                obj.Project.Labels.edit(labels(k).ID,Color=colors(mod(k-1,size(colors,1))+1,:));
+            end
+            obj.Settings.Palettes.LabelNext = numel(labels)+1;
+        end
+
         function promptGroup(obj,groupID)
         %PROMPTGROUP Create or edit a group's name and identifying color.
 
@@ -7977,7 +8050,7 @@ classdef GUI < handle
             params = matlabx.app.ParamsDialog.prompt(title, ...
                 {'Name','Name','string',name, ...
                     @(value) strlength(strtrim(value)) > 0,'Group name cannot be empty.'}, ...
-                {'Color','Color','color',color});
+                {'Color','Color','color',color},Owner=obj.Fig);
             obj.focusWindow();
 
             if isempty(params)
@@ -7985,7 +8058,12 @@ classdef GUI < handle
             end
 
             if isempty(group)
-                obj.addGroup(strtrim(string(params.Name)),params.Color);
+                name = strtrim(string(params.Name));
+                if isequal(params.Color,color)
+                    obj.addGroup(name);
+                else
+                    obj.addGroup(name,params.Color);
+                end
             else
                 group.setProperties(strtrim(string(params.Name)),params.Color);
             end
@@ -8016,11 +8094,7 @@ classdef GUI < handle
 
                 hotkey = obj.nextLabelHotkey();
 
-                % MATLAB's axes color order provides simple, predictable defaults.
-                colors = get(groot,'defaultAxesColorOrder');
-                userLabelCount = max(0,numel(obj.Project.Labels.labels())-1);
-                colorIndex = mod(userLabelCount,size(colors,1))+1;
-                color = colors(colorIndex,:);
+                color = obj.Settings.Palettes.nextColor("Label");
             else
                 title = "Edit label";
                 label = obj.Project.Labels.getByID(labelID);
@@ -8046,7 +8120,7 @@ classdef GUI < handle
                 {'Hotkey','Hotkey','string',hotkey, ...
                     @(value) obj.labelHotkeyAvailable(value,labelID), ...
                     'Hotkey must be one unique alphanumeric character.'}, ...
-                {'Color','Color','color',color});
+                {'Color','Color','color',color},Owner=obj.Fig);
             obj.focusWindow();
 
             if isempty(params)
@@ -8054,10 +8128,12 @@ classdef GUI < handle
             end
 
             if isempty(label)
+                requestedColor = params.Color;
+                if isequal(requestedColor,color), requestedColor = []; end
                 obj.Project.addLabel(strtrim(string(params.Name)), ...
                     ID=strtrim(string(params.ID)), ...
                     Hotkey=lower(strtrim(string(params.Hotkey))), ...
-                    Color=params.Color);
+                    Color=requestedColor);
             else
                 obj.Project.editLabel(labelID, ...
                     Name=strtrim(string(params.Name)), ...
@@ -8128,7 +8204,7 @@ classdef GUI < handle
                 {'Hotkey','Hotkey','string',obj.nextLabelHotkey(), ...
                     @(value) obj.labelHotkeyAvailable(value,""), ...
                     'Hotkey must be one unique alphanumeric character.'}, ...
-                {'Color','Color','color',mean(colors,1)});
+                {'Color','Color','color',mean(colors,1)},Owner=obj.Fig);
             obj.focusWindow();
 
             if isempty(params)
@@ -8273,7 +8349,7 @@ classdef GUI < handle
                 error('oops:app:StaleClustering','Objects changed after the clustering preview.');
             end
 
-            obj.runObjectBatch(@() obj.applyClusterLabels(images,result,index),"ClusterLabels");
+            obj.runObjectBatch(@() obj.applyClusterLabels(images,result,index),"LabelRegistry");
             oops.Log.INFO(sprintf('Labeled %d objects in %d k-means clusters (%d excluded).', ...
                 numel(result.ObjectIDs),result.K,nnz(~result.Eligible)));
         end
@@ -8322,11 +8398,10 @@ classdef GUI < handle
         function applyClusterLabels(obj,images,result,index)
         %APPLYCLUSTERLABELS Preserve existing labels and update one batch per label and image.
 
-            obj.ApplyingClusterLabels = true;
-            restore = onCleanup(@() obj.endClusterLabelApplication());
+            obj.ApplyingLabelRegistryBatch = true;
+            restore = onCleanup(@() obj.endLabelRegistryBatch());
             labels = obj.Project.Labels.labels();
             names = string({labels.Name});
-            colors = lines(result.K);
             labelIDs = strings(result.K,1);
             for k = 1:result.K
                 base = "Cluster " + k;
@@ -8336,7 +8411,7 @@ classdef GUI < handle
                     name = base + " (" + suffix + ")";
                     suffix = suffix+1;
                 end
-                labelIDs(k) = obj.Project.addLabel(name,Color=colors(k,:));
+                labelIDs(k) = obj.Project.addLabel(name);
                 names(end+1) = name;
             end
 
@@ -8354,8 +8429,8 @@ classdef GUI < handle
             end
         end
 
-        function endClusterLabelApplication(obj)
-            obj.ApplyingClusterLabels = false;
+        function endLabelRegistryBatch(obj)
+            obj.ApplyingLabelRegistryBatch = false;
         end
 
         function labelSelectedObjects(obj)
@@ -8381,7 +8456,7 @@ classdef GUI < handle
             labels = obj.Project.Labels.labels();
             names = [labels.Name];
             params = matlabx.app.ParamsDialog.prompt('Choose object label', ...
-                {'Label','Label','choice',names(1),cellstr(names)});
+                {'Label','Label','choice',names(1),cellstr(names)},Owner=obj.Fig);
             obj.focusWindow();
 
             labelID = "";
@@ -8472,7 +8547,7 @@ classdef GUI < handle
             arguments
                 obj
                 operation (1,1) function_handle
-                kind (1,1) string {mustBeMember(kind,["Selection","Labels","ClusterLabels","Objects"])}
+                kind (1,1) string {mustBeMember(kind,["Selection","Labels","LabelRegistry","Objects"])}
             end
 
             previous = obj.Processing;
@@ -8506,8 +8581,8 @@ classdef GUI < handle
                     case "Selection"
                         obj.refreshNavigation();
                         obj.syncOverlayState();
-                    case {"Labels","ClusterLabels"}
-                        if kind == "ClusterLabels"
+                    case {"Labels","LabelRegistry"}
+                        if kind == "LabelRegistry"
                             obj.refreshLabels();
                         end
                         obj.refreshSummary();
@@ -8752,6 +8827,9 @@ classdef GUI < handle
         %APPLYGUISTYLE Update the existing surfaces without rebuilding viewers.
 
             obj.SwarmRenderer.DialogStyle = obj.Settings.GUIStyle;
+            theme = oops.config.themes.Preset.sharedTheme(style);
+            matlabx.ui.themes.applyControls(obj.Fig,theme);
+            matlabx.ui.themes.associate(obj.Fig,theme);
             if string(obj.Fig.Theme.BaseColorStyle) ~= style.MATLABTheme
                 obj.Fig.Theme = style.MATLABTheme;
             end

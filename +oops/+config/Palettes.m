@@ -7,15 +7,21 @@ classdef Palettes < handle
 % Events carry Domain, Name, OldValue, and NewValue like DesmoSTORM.
 
     properties (Access=private)
-        Group_ (1,1) string = "lines"
-        Label_ (1,1) string = "lines"
-        Category_ (1,1) string = "MATLAB"
+        Group_ (1,1) string = "Dark2"
+        Label_ (1,1) string = "Dark2"
+        GroupCategory_ (1,1) string = "ColorBrewer"
+        LabelCategory_ (1,1) string = "ColorBrewer"
+        GroupNext_ (1,1) double {mustBeInteger,mustBePositive} = 1
+        LabelNext_ (1,1) double {mustBeInteger,mustBePositive} = 1
     end
 
     properties (Dependent)
         Group
         Label
-        Category
+        GroupCategory
+        LabelCategory
+        GroupNext
+        LabelNext
     end
 
     events
@@ -49,16 +55,55 @@ classdef Palettes < handle
             obj.setValue("Label",v);
         end
 
-        function v = get.Category(obj)
-        %GET.CATEGORY Return the stored Category setting.
-
-            v = obj.Category_;
+        function v = get.GroupCategory(obj)
+            v = obj.GroupCategory_;
         end
 
-        function set.Category(obj,v)
-        %SET.CATEGORY Validate, store, and notify a Palettes setting change.
+        function set.GroupCategory(obj,v)
+            obj.setValue("GroupCategory",v);
+        end
 
-            obj.setValue("Category",v);
+        function v = get.LabelCategory(obj)
+            v = obj.LabelCategory_;
+        end
+
+        function set.LabelCategory(obj,v)
+            obj.setValue("LabelCategory",v);
+        end
+
+        function v = get.GroupNext(obj)
+            v = obj.GroupNext_;
+        end
+
+        function set.GroupNext(obj,v)
+            obj.setValue("GroupNext",v);
+        end
+
+        function v = get.LabelNext(obj)
+            v = obj.LabelNext_;
+        end
+
+        function set.LabelNext(obj,v)
+            obj.setValue("LabelNext",v);
+        end
+
+        function colors = colorsFor(obj,kind)
+        %COLORSFOR Resolve the project palette for the requested collection.
+            colors = matlabx.colors.palettes.Registry.colors(obj.(kind),obj.(kind+"Category"));
+        end
+
+        function color = nextColor(obj,kind,offset)
+        %NEXTCOLOR Preview an automatic swatch without consuming it.
+            if nargin < 3, offset = 0; end
+            colors = obj.colorsFor(kind);
+            index = mod(obj.(kind+"Next")-1+offset,size(colors,1))+1;
+            color = colors(index,:);
+        end
+
+        function advance(obj,kind)
+        %ADVANCE Consume one swatch after an automatic color is assigned.
+            name = kind+"Next";
+            obj.(name) = obj.(name)+1;
         end
 
         function S = toStruct(obj)
@@ -67,7 +112,8 @@ classdef Palettes < handle
             % Plain settings snapshot containing values only, without listeners.
             S = struct('Group',obj.Group, ...
                 'Label',obj.Label, ...
-                'Category',obj.Category);
+                'GroupCategory',obj.GroupCategory,'LabelCategory',obj.LabelCategory, ...
+                'GroupNext',obj.GroupNext,'LabelNext',obj.LabelNext);
         end
 
         function fromStruct(obj,S)

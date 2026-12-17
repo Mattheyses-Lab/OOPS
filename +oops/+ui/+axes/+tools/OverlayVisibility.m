@@ -32,11 +32,13 @@ classdef OverlayVisibility < matlabx.ui.axes.ImageAxesTool
                 opts.Tooltip (1,1) string = "Show/Hide " + name
                 opts.MenuLabel (1,1) string = "Show " + lower(name)
                 opts.Icon = []
+                opts.LightThemeIcon = []
             end
 
             obj@matlabx.ui.axes.ImageAxesTool(host,name, ...
                 'Tooltip',char(opts.Tooltip), ...
                 'Icon',opts.Icon, ...
+                'LightThemeIcon',opts.LightThemeIcon, ...
                 'Style','state');
 
             obj.Mount = mount;

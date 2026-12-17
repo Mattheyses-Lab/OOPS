@@ -125,7 +125,11 @@ classdef Settings < handle
 
             % Copy each settings domain into the plain persistence snapshot.
             for domain = obj.domains()
-                S.(domain) = obj.(domain).toStruct();
+                if domain == "GUIStyle"
+                    S.GUIStyle = obj.GUIStyle.toSavedStruct();
+                else
+                    S.(domain) = obj.(domain).toStruct();
+                end
             end
 
         end
@@ -141,7 +145,11 @@ classdef Settings < handle
                 for domain = obj.domains()
 
                     if isfield(S,domain)
-                        obj.(domain).fromStruct(S.(domain));
+                        if domain == "GUIStyle"
+                            obj.GUIStyle.fromSavedStruct(S.GUIStyle);
+                        else
+                            obj.(domain).fromStruct(S.(domain));
+                        end
                     end
 
                 end
@@ -449,7 +457,11 @@ classdef Settings < handle
             for domain = defaults.domains()
 
                 % Factory values for the current settings domain, used only for missing fields.
-                values = defaults.(domain).toStruct();
+                if domain == "GUIStyle"
+                    values = defaults.GUIStyle.toSavedStruct();
+                else
+                    values = defaults.(domain).toStruct();
+                end
 
                 % Fill only fields missing from the saved domain.
                 for name = string(fieldnames(values))'
@@ -513,7 +525,11 @@ classdef Settings < handle
 
                 % Replace tunable settings domains with this factory generation's defaults.
                 for domain = defaults.domains()
-                    S.(domain) = defaults.(domain).toStruct();
+                    if domain == "GUIStyle"
+                        S.GUIStyle = defaults.GUIStyle.toSavedStruct();
+                    else
+                        S.(domain) = defaults.(domain).toStruct();
+                    end
                 end
 
                 S.IO.DefaultFolder = folder;

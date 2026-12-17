@@ -6,7 +6,6 @@ function result = objectClusteringDialog(project,collectData)
     preview = [];
     running = false;
     background = style.DialogBackgroundColor;
-    paneColor = style.DialogContentBackgroundColor;
     controlColor = [.3 .3 .3];
     textColor = [.9 .9 .9];
     names = oops.model.ObjectMeasurements.plottableNames(project);
@@ -19,13 +18,10 @@ function result = objectClusteringDialog(project,collectData)
     cleanup = onCleanup(@() closeDialog(dialog));
     root = uigridlayout(dialog,[2 1],RowHeight={'1x','fit'}, ...
         Padding=5,RowSpacing=5,BackgroundColor=background);
-    tabs = uitabgroup(root);
-    dataTab = uitab(tabs,Title="Data",BackgroundColor=paneColor);
-    optionsTab = uitab(tabs,Title="Clustering",BackgroundColor=paneColor);
-    resultsTab = uitab(tabs,Title="Results",BackgroundColor=paneColor);
-
-    dataPane = uigridlayout(dataTab,[3 2],RowHeight={23,23,'1x'}, ...
-        ColumnWidth={115,'1x'},Padding=5,RowSpacing=5,BackgroundColor=paneColor);
+    [tabs,panes] = oops.app.createTabs(root,["Data","Clustering","Results"]);
+    dataPane = panes{1};
+    set(dataPane,RowHeight={23,23,'1x'}, ...
+        ColumnWidth={115,'1x'},Padding=5,RowSpacing=5);
     caption(dataPane,1,"Object scope");
     scope = dropdown(dataPane,1,["Project","Active group","Active image","Checked objects"]);
     caption(dataPane,2,"Measurements");
@@ -46,8 +42,9 @@ function result = objectClusteringDialog(project,collectData)
     variables.ContextMenu = selectionMenu;
     set(nodes,'ContextMenu',selectionMenu);
 
-    optionsPane = uigridlayout(optionsTab,[6 2],RowHeight=repmat({23},1,6), ...
-        ColumnWidth={'1x',180},Padding=5,RowSpacing=5,BackgroundColor=paneColor);
+    optionsPane = panes{2};
+    set(optionsPane,RowHeight=repmat({23},1,6), ...
+        ColumnWidth={'1x',180},Padding=5,RowSpacing=5);
     caption(optionsPane,1,"Feature scaling");
     scaling = dropdown(optionsPane,1,["Z-score","Robust","None"]);
     caption(optionsPane,2,"Distance");
@@ -62,8 +59,9 @@ function result = objectClusteringDialog(project,collectData)
     caption(optionsPane,6,"Random seed");
     seed = numeric(optionsPane,6,6,[0 2^32-1]);
 
-    resultsPane = uigridlayout(resultsTab,[4 2],RowHeight={23,23,'1x','1x'}, ...
-        ColumnWidth={'2x','1x'},Padding=5,RowSpacing=5,BackgroundColor=paneColor);
+    resultsPane = panes{3};
+    set(resultsPane,RowHeight={23,23,'1x','1x'}, ...
+        ColumnWidth={'2x','1x'},Padding=5,RowSpacing=5);
     status = uilabel(resultsPane,Text="Run clustering to preview new labels.",FontColor=textColor);
     status.Layout.Column = [1 2];
     clusterCaption = caption(resultsPane,2,"Cluster means (original units)");
@@ -90,7 +88,6 @@ function result = objectClusteringDialog(project,collectData)
     apply.Layout.Column = 4;
     oops.app.styleControls(ancestor(footer,'figure'),style);
     oops.app.styleDialogButtons(footer,apply,style);
-    tabs.SelectedTab = dataTab;
     oops.app.centerDialog(dialog);
     dialog.Visible = "on";
     uiwait(dialog);
@@ -171,7 +168,7 @@ function result = objectClusteringDialog(project,collectData)
                 showResults(fit,groups);
                 preview = fit;
                 apply.Enable = "on";
-                tabs.SelectedTab = resultsTab;
+                tabs.SelectedTab = "Results";
             end
         catch exception
             failure = exception;
