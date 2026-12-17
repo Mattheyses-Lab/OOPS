@@ -19,21 +19,18 @@ classdef Settings < handle
 
     properties
         UI      matlabx.config.UI
-        Images  matlabx.config.Images
         Logging matlabx.config.Logging
     end
 
     methods
         function obj = Settings()
             obj.UI = matlabx.config.UI();
-            obj.Images = matlabx.config.Images();
             obj.Logging = matlabx.config.Logging();
         end
 
         function S = toStruct(obj)
             S.Version = "0.1.0";
             S.UI = obj.UI.toStruct();
-            S.Images = obj.Images.toStruct();
             S.Logging = obj.Logging.toStruct();
         end
 
@@ -41,7 +38,6 @@ classdef Settings < handle
             [S,~] = matlabx.config.Settings.migrate(S);
 
             if isfield(S,'UI'), obj.UI.fromStruct(S.UI); end
-            if isfield(S,'Images'), obj.Images.fromStruct(S.Images); end
             if isfield(S,'Logging'), obj.Logging.fromStruct(S.Logging); end
         end
 
@@ -102,13 +98,9 @@ classdef Settings < handle
             end
 
             obj = matlabx.config.Settings();
-
             if isfile(file)
-                S = jsondecode(fileread(file));
-                if ~isfield(S,'Version')
-                    S.Version = "0.0.0";
-                end
-                obj.fromStruct(S);
+                saved = jsondecode(fileread(file));
+                obj.fromStruct(saved);
             else
                 obj.save(file);
             end

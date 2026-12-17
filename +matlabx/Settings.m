@@ -53,15 +53,6 @@ classdef Settings
             end
         end
 
-        function value = Images(name, value)
-        %IMAGES Get or set an Images setting.
-            if nargin == 1
-                value = matlabx.Settings.getCategoryValue_("Images", name);
-            else
-                matlabx.Settings.setCategoryValue_("Images", name, value);
-            end
-        end
-
         function obj = get()
         %GET Return the cached matlabx.config.Settings object.
             obj = matlabx.config.Settings.get();

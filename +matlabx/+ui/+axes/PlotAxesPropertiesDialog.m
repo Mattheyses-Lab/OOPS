@@ -18,8 +18,16 @@ classdef PlotAxesPropertiesDialog
 % with this program; if not, see <https://www.gnu.org/licenses/>.
 
     methods (Static)
-        function fig = open(host)
+        function fig = open(host,opts)
         %OPEN Show the controls supported by the mounted chart.
+            arguments
+                host (1,1) matlabx.ui.axes.PlotAxes
+                opts.Owner = ancestor(host,'figure')
+                opts.Theme = []
+            end
+
+            theme = matlabx.ui.themes.resolve(opts.Owner,opts.Theme);
+            colors = theme.Colors;
             capabilities = host.getAxesCapabilities();
             fig = [];
             if isempty(capabilities), return; end
@@ -60,31 +68,31 @@ classdef PlotAxesPropertiesDialog
             % Whether live settings have been applied and may need rollback.
             changed = false;
             fig = uifigure(Name="Axes Properties",Visible="off", ...
-                Position=[100 100 470 420],Color=[.12 .12 .12], ...
+                Position=[100 100 470 420],Color=colors.WindowBackgroundColor, ...
                 CloseRequestFcn=@(~,~) cancelChanges());
             root = uigridlayout(fig,[2 1],RowHeight={'1x','fit'},Padding=[10 10 10 10], ...
-                RowSpacing=10,BackgroundColor=[.12 .12 .12]);
+                RowSpacing=10,BackgroundColor=colors.WindowBackgroundColor);
             tabs = uitabgroup(root);
             buttons = uigridlayout(root,[1 5],Padding=0, ...
                 ColumnWidth={105,105,'1x',70,70},RowHeight={'fit'}, ...
-                ColumnSpacing=5,BackgroundColor=[.12 .12 .12]);
+                ColumnSpacing=5,BackgroundColor=colors.WindowBackgroundColor);
             restoreButton = uibutton(buttons,Text="Restore defaults", ...
-                BackgroundColor=[.3 .3 .3],FontColor=[.9 .9 .9], ...
+                BackgroundColor=colors.ButtonBackgroundColor,FontColor=colors.TextColor, ...
                 ButtonPushedFcn=@(~,~) restorePlotDefaults());
             restoreButton.Layout.Column = 1;
             revertButton = uibutton(buttons,Text="Revert changes", ...
-                BackgroundColor=[.3 .3 .3],FontColor=[.9 .9 .9], ...
+                BackgroundColor=colors.ButtonBackgroundColor,FontColor=colors.TextColor, ...
                 ButtonPushedFcn=@(~,~) revertChanges());
             revertButton.Layout.Column = 2;
-            cancel = uibutton(buttons,Text="Cancel",BackgroundColor=[.3 .3 .3], ...
-                FontColor=[.9 .9 .9],ButtonPushedFcn=@(~,~) cancelChanges());
+            cancel = uibutton(buttons,Text="Cancel",BackgroundColor=colors.ButtonBackgroundColor, ...
+                FontColor=colors.TextColor,ButtonPushedFcn=@(~,~) cancelChanges());
             cancel.Layout.Column = 4;
-            apply = uibutton(buttons,Text="Apply",BackgroundColor=[.18 .42 .68], ...
-                FontColor=[1 1 1],ButtonPushedFcn=@(~,~) applyChanges(true));
+            apply = uibutton(buttons,Text="Apply",BackgroundColor=colors.AccentColor, ...
+                FontColor=colors.AccentTextColor,ButtonPushedFcn=@(~,~) applyChanges(true));
             apply.Layout.Column = 5;
 
             [read,refreshLimits,restoreDefaults,revert] = matlabx.ui.axes.internal.plotAxesControlTabs( ...
-                tabs,host,@() applyChanges(false),false);
+                tabs,host,@() applyChanges(false),false,[],theme);
             refreshLimits(ax);
 
             % A dialog belongs to the chart that supplied its controls.
@@ -92,6 +100,8 @@ classdef PlotAxesPropertiesDialog
                 addlistener(ax,'XLim','PostSet',@(~,~) refreshLimits(ax)), ...
                 addlistener(ax,'YLim','PostSet',@(~,~) refreshLimits(ax))];
             fig.DeleteFcn = @(~,~) delete(listeners);
+            matlabx.ui.themes.applyWindow(fig,theme);
+            set(apply,BackgroundColor=colors.AccentColor,FontColor=colors.AccentTextColor);
             movegui(fig,"center");
             fig.Visible = "on";
 

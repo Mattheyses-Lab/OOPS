@@ -75,3 +75,68 @@ function testVerticalChromeHeightBeforeDisplay(t)
     group.BorderWidth = 0;
     t.verifyEqual(group.VerticalChromeHeight,baseHeight);
 end
+
+function testFitTracksSelectedPaneWhileAccordionIsCollapsed(t)
+    fig = uifigure(Visible="off");
+    t.addTeardown(@() delete(fig));
+    accordion = matlabx.ui.container.Accordion(uigridlayout(fig,[1 1]));
+    accordion.addItem(Title="Settings");
+    item = accordion.getItem("Settings");
+    group = matlabx.ui.container.TabGroup(item.Pane,HeightMode="fit",BorderWidth=2);
+
+    short = group.addTab("Short");
+    short.RowHeight = {20};
+    short.Padding = [3 4 3 6];
+    uilabel(short,Text="Short");
+
+    tall = group.addTab("Tall");
+    tall.RowHeight = {'fit','fit',30};
+    tall.RowSpacing = 5;
+    tall.Padding = [3 4 3 6];
+    title = uilabel(tall,Text="Large title",FontSize=28);
+    uieditfield(tall);
+    uibutton(tall);
+
+    t.verifyFalse(item.expanded);
+    t.verifyEqual(group.FittedHeight,group.VerticalChromeHeight+30);
+    group.SelectedTab = "Tall";
+    t.verifyGreaterThan(group.FittedHeight,group.VerticalChromeHeight+90);
+    t.verifyEqual(tall.Parent.RowHeight,{group.VerticalChromeHeight-4,0,'fit'});
+
+    previous = group.FittedHeight;
+    tall.RowSpacing = 8;
+    t.verifyEqual(group.FittedHeight,previous+6);
+    title.FontSize = 34;
+    t.verifyGreaterThan(group.FittedHeight,previous+6);
+
+    % Content edits publish a new height for the enclosing accordion row.
+    reported = NaN;
+    group.FittedHeightChangedFcn = @(source,~) recordHeight(source);
+    deadline = tic;
+    while ~isequal(reported,group.FittedHeight) && toc(deadline) < 3
+        pause(0.05);
+    end
+    t.verifyEqual(reported,group.FittedHeight);
+    group.HeightMode = "fill";
+    t.verifyTrue(isnan(group.FittedHeight));
+
+    function recordHeight(source)
+        reported = source.FittedHeight;
+    end
+end
+
+function testOnlyUnselectedHeadersChangeOnHover(t)
+    fig = uifigure(Visible="off");
+    t.addTeardown(@() delete(fig));
+    group = matlabx.ui.container.TabGroup(uigridlayout(fig,[1 1]));
+    first = group.addTab("First");
+    group.addTab("Second");
+    selected = findall(first.Parent,Text="First");
+    other = findall(first.Parent,Text="Second");
+    group.onMove(matlabx.ui.interaction.HubEvent(fig,selected,"Move",[]));
+    t.verifyEqual(selected.Parent.BackgroundColor,group.SelectedTabColor);
+    group.onMove(matlabx.ui.interaction.HubEvent(fig,other,"Move",[]));
+    t.verifyNotEqual(other.Parent.BackgroundColor,group.TabColor);
+    group.SelectedTab = "Second";
+    t.verifyEqual(other.Parent.BackgroundColor,group.SelectedTabColor);
+end

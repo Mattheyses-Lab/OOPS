@@ -76,13 +76,25 @@ classdef PointClusterTuner < handle
     end
 
     methods
-        function obj = PointClusterTuner(imageData)
+        function obj = PointClusterTuner(imageData,opts)
         %POINTCLUSTERTUNER Construct and show the tuning app.
             arguments
                 imageData = []
+                opts.Owner = []
+                opts.Theme = []
             end
 
             obj.buildGUI();
+            theme = matlabx.ui.themes.resolve(opts.Owner,opts.Theme);
+            if ~isempty(theme)
+                % These grids are the app's top-level window surfaces.
+                set([obj.MainGrid,obj.LeftPane,obj.CenterGrid,obj.RightGrid], ...
+                    BackgroundColor=theme.Colors.WindowBackgroundColor);
+                set([obj.SummaryPanel,obj.ViewerPanel],BackgroundColor=theme.Colors.HeaderBackgroundColor, ...
+                    ForegroundColor=theme.Colors.TextColor);
+                set([obj.SummaryGrid,obj.ViewerGrid],BackgroundColor=theme.Colors.SurfaceColor);
+                matlabx.ui.themes.applyWindow(obj.Fig,theme);
+            end
 
             if isempty(imageData)
                 obj.setImage(obj.makeDemoImage_(), "Demo puncta image");

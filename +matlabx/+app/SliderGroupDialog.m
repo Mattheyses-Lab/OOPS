@@ -36,6 +36,8 @@ classdef SliderGroupDialog < handle
     end
 
     properties (Access=private,Transient,NonCopyable)
+        % Theme resolved once for this dialog, reused when sliders are rebuilt.
+        WindowTheme = []
         Fig matlab.ui.Figure
         Grid matlab.ui.container.GridLayout
         Slider matlabx.ui.control.Slider
@@ -47,6 +49,8 @@ classdef SliderGroupDialog < handle
         %SLIDERGROUPDIALOG Create a slider group dialog.
             arguments
                 N                            (1,1) double = 1
+                opts.Owner = []
+                opts.Theme = []
                 opts.Title                   (:,1) char = 'Slider group dialog'
                 opts.Name                    (1,:) cell = {'Slider'}
                 opts.Limits                  (1,:) cell = {[0 1]}
@@ -61,7 +65,7 @@ classdef SliderGroupDialog < handle
             end
 
             % apply inputs
-            fn = fieldnames(opts);
+            fn = fieldnames(rmfield(opts,{'Owner','Theme'}));
             for i = 1:numel(fn), obj.(fn{i}) = opts.(fn{i}); end
 
             % Figure window. The grid and sliders are intentionally created
@@ -72,6 +76,9 @@ classdef SliderGroupDialog < handle
                 "AutoResizeChildren","off",...
                 "CloseRequestFcn",@(~,~) obj.onCloseFigure(),...
                 "DeleteFcn",@(~,~) obj.delete());
+
+            obj.WindowTheme = matlabx.ui.themes.resolve(opts.Owner,opts.Theme);
+            matlabx.ui.themes.applyWindow(obj.Fig,obj.WindowTheme);
 
             obj.updateGroup(N, ...
                 "Name", obj.Name, ...
@@ -281,6 +288,13 @@ classdef SliderGroupDialog < handle
                     "Colormap",obj.Colormap{idx},...
                     "ValueChangingFcn",@(src,~) obj.onSliderChanging(src,idx),...
                     "ValueChangedFcn",@(src,~) obj.onSliderChanged(src,idx));
+            end
+
+            % Recreated sliders use the theme associated at construction.
+            theme = obj.WindowTheme;
+            if ~isempty(theme)
+                obj.Grid.BackgroundColor = theme.Colors.WindowBackgroundColor;
+                matlabx.ui.themes.applyControls(obj.Grid,theme);
             end
         end
 

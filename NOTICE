@@ -53,6 +53,7 @@ ColorBrewer
 This repository bundles ColorBrewer color scheme data under:
 
     assets/colormaps/Brewer/
+    assets/palettes/ColorBrewer/
 
 ColorBrewer color specifications and designs are developed by Cynthia Brewer,
 Mark Harrower, and The Pennsylvania State University.
@@ -64,9 +65,17 @@ This product includes color specifications and designs developed by Cynthia
 Brewer (http://colorbrewer.org/).
 
 The ColorBrewer color schemes are distributed under an Apache-style software
-license for ColorBrewer software and ColorBrewer color schemes. The name
+license for ColorBrewer software and ColorBrewer color schemes. The license
+notice is retained in assets/licenses/ColorBrewer.txt. The name
 "ColorBrewer" must not be used to endorse or promote products derived from
 this software without prior written permission.
+
+Distinguishable colors
+----------------------
+
+The Distinguishable palette under assets/palettes/TimHoly/ contains
+RGB swatches generated using Tim Holy's distinguishable_colors.
+The upstream license is retained in assets/licenses/DistinguishableColors.txt.
 
 
 cmocean

@@ -47,18 +47,32 @@ classdef ParamsDialog < handle
         Figure matlab.ui.Figure
         Grid matlab.ui.container.GridLayout
         Controls struct = struct()
+        WindowTheme
     end
 
     methods (Access=private)
-        function self = ParamsDialog(title, specs)
+        function self = ParamsDialog(title, specs, theme)
             self.Title = string(title);
             self.Specs = specs;
+            self.WindowTheme = theme;
         end
     end
 
     methods (Static)
-        function params = prompt(title, varargin)
-            dlg = matlabx.app.ParamsDialog(title, varargin);
+        function params = prompt(title, specs, opts)
+        %PROMPT Show the supplied field specs using an optional owner or theme.
+            arguments
+                title
+            end
+            arguments (Repeating)
+                specs
+            end
+            arguments
+                opts.Owner = []
+                opts.Theme = []
+            end
+            theme = matlabx.ui.themes.resolve(opts.Owner,opts.Theme);
+            dlg = matlabx.app.ParamsDialog(title, specs, theme);
             params = dlg.run();
         end
     end
@@ -178,6 +192,11 @@ classdef ParamsDialog < handle
                 'Text', 'Cancel', ...
                 'ButtonPushedFcn', @(src,evt) self.onCancel());
 
+            theme = self.WindowTheme;
+            if ~isempty(theme)
+                matlabx.ui.themes.applyWindow(self.Figure,theme);
+                set([self.Grid,btnGrid],BackgroundColor=theme.Colors.WindowBackgroundColor);
+            end
             movegui(self.Figure, "center");
             self.Figure.Visible = 'on';
         end

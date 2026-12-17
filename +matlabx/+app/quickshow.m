@@ -19,6 +19,8 @@ function [ax,fig] = quickshow(I,opts)
 
     arguments
         I
+        opts.Owner = []
+        opts.Theme = []
         opts.Colormap (256,3) double
         opts.Title (1,:) char = 'Viewer'
         opts.Tools (1,:) cell = matlabx.ui.axes.ImageAxes.getDefaultTools()
@@ -61,6 +63,8 @@ function [ax,fig] = quickshow(I,opts)
         "Visible",              "off",...
         "AutoResizeChildren",   "off",...
         "Name",                 opts.Title);
+
+    matlabx.ui.themes.applyWindow(fig,matlabx.ui.themes.resolve(opts.Owner,opts.Theme));
 
     if isa(I,"matlabx.image.Image5D")
         ax = matlabx.ui.axes.ImageAxes(fig,...

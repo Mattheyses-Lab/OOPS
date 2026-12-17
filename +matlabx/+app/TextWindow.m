@@ -1,5 +1,7 @@
 classdef TextWindow < handle
 %TEXTWINDOW Display text in a configurable application window.
+%   Owner supplies a figure theme. Use Theme for an explicit theme ID,
+%   resolved Theme, or descriptor with ID and optional Overrides.
 
 % matlabx - MATLAB utilities for app building, image display, and analysis.
 % Copyright (C) 2026 William Dean
@@ -40,6 +42,8 @@ classdef TextWindow < handle
 
         function obj = TextWindow(opts)
             arguments
+                opts.Owner = []
+                opts.Theme = []
                 opts.Title      (:,1) char = 'Untitled'
                 opts.Text       (:,1) cell = {}
                 opts.FontName   (1,:) = 'Courier New'
@@ -84,6 +88,10 @@ classdef TextWindow < handle
                 "Value",obj.Text, ...
                 "FontName",obj.FontName, ...
                 "WordWrap",obj.WordWrap);
+
+            theme = matlabx.ui.themes.resolve(opts.Owner,opts.Theme);
+            if ~isempty(theme), obj.Grid.BackgroundColor = theme.Colors.WindowBackgroundColor; end
+            matlabx.ui.themes.applyWindow(obj.Fig,theme);
 
             % Center the figure
             movegui(obj.Fig, "center");
