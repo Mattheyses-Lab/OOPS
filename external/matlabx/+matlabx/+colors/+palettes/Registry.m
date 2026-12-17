@@ -85,9 +85,12 @@ classdef Registry
         end
 
         function path = fileFor(varargin)
-        %FILEFOR Return the asset path or virtual builtin:<name> identifier.
+        %FILEFOR Return the MAT-file path, or "" for a runtime palette.
             palette = matlabx.colors.palettes.Registry.get(varargin{:});
             path = palette.Path;
+            if startsWith(path,"builtin:")
+                path = "";
+            end
         end
 
         function category = categoryOf(name)
