@@ -120,8 +120,23 @@ manual zoom at 200% and above displays pixelated previews.
   Update the SVG when the app's data changes. `setLayerVisible(id, visible)`
   toggles it and `setLayer(id, null)` removes it. Passive layers have no
   pointer targets by default. An app can opt individual SVG elements into
-  pointer events and own their interactions and IDs. Do this for project
-  boundaries and keep them out of the browser's editable ROI store.
+  pointer events and own their interactions and IDs. For mask boundaries
+  that should respond to the viewport's selection tools, use the separate
+  registration API below.
+- After loading the source image, call `viewport.roi.setBoundaries(records)`
+  with `{id, points, visible?}` records in source pixel-edge coordinates.
+  Use unique string IDs. Supply `rings` in place of `points` for multiple
+  contours or holes, which use even-odd fill. Registering a new list
+  replaces the geometry, keeps state for matching IDs, and clears it for
+  removed IDs. Loading a different file clears the registrations.
+- Boundaries participate in click activation, modifier-click selection,
+  marquee, and lasso. `options.onBoundaryStateChange({activeID, selectedIDs})`
+  reports user changes, and `viewport.roi.setBoundaryState(state)` applies
+  app state silently. `getBoundaryState()` returns the current registered
+  state. Hide the collection with `setBoundariesVisible(false)` or an
+  individual record with `visible: false`. Hidden boundaries retain their
+  state and are excluded from hits and area selection. The built-in tools
+  cannot move, resize, or delete registered boundaries.
 - `setToolGroupVisible(name, visible)` supports `view`, `pan`, `selection`,
   `drawing`, and `decorations`. `setToolMode(mode)` activates `select`,
   `pan`, `marquee`, `lasso`, `line`, `rect`, `circle`, `polygon`, `point`,
@@ -131,10 +146,37 @@ manual zoom at 200% and above displays pixelated previews.
   DOM element for an icon. The app can set its pressed state with
   `aria-pressed`. Custom gestures should use the exposed viewport scroll
   element and coordinate their input with the existing ROI tools.
+- `addToolbarGroup({id, label, tools, onSelect})` adds a split button with
+  the same chevron and dropdown as the built-in groups. Supply an ordered
+  list of `{id, label, icon}` tools. Each icon can be a DOM element or short
+  text. `onSelect(toolID)` runs on dropdown selection or a primary-button
+  click. The primary button repeats the most recently chosen tool.
+  The returned group's `update(toolID, pressed)` changes its active
+  appearance without running a tool. Use `setToolGroupVisible(id, visible)`
+  to show or hide the group.
 - `setDecoration` and `setDecorationStyle` control the indicator, colorbar,
   scale bar, and pixel info. A calibration is `{Value, Unit}` per source
   pixel. The action callback handles requests such as properties, metadata,
   display color mode, and pane activation.
+- Call `await viewport.setMask(png)` after loading an image to associate a
+  base64 alpha PNG at source resolution. In MATLAB, use
+  `matlabx.ui.html.encodeMask(logicalMask)` to encode opaque true pixels and
+  transparent false pixels. The mask clips only the displayed image and
+  stays aligned during zoom, pan, and reduced-resolution preview swaps.
+  It is cleared when the file identity or source dimensions change.
+  For plane-dependent masks within one file, update the mask when the
+  plane changes. Pass null to remove it. The toolbar and image context menu
+  toggle the mask, and the app can call `setMaskVisible(visible)` directly.
+  User toggles emit `onAction("maskChanged")`. Read `viewport.maskVisible`
+  to synchronize linked views without triggering another user event.
+- `options.contextActions` and `setContextActions(actions)` accept an array
+  of `{label, run, section?, enabled?, visible?}` items or a function that
+  returns that array each time the image menu opens. The function and
+  `run(context)` receive `{file, indices, composite, boundaryID, imagePoint}`.
+  `boundaryID` is the registered boundary under the pointer, or null.
+  `imagePoint` uses source pixel-edge coordinates, or null outside the
+  image. Use an existing section title to append to it. New sections appear
+  after the built-in sections, and the default section is **Actions**.
 
 ## Plot host
 

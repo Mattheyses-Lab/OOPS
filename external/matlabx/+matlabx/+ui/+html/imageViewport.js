@@ -21,9 +21,11 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
  * Plane and pixel callbacks request MATLAB data; the app returns frames via
  * showImage and replies via showPixel. Callbacks are optional for static
  * images. onAction receives properties, metadata, color, lut, activate,
- * and decorationChanged. Plane requests include {composite} as their second
- * argument. options.onViewChange receives normalized views.
+ * decorationChanged, and maskChanged. Plane requests include {composite} as their second
+ * argument. options.onViewChange receives normalized views, and
+ * options.onBoundaryStateChange receives registered boundary IDs.
  * options.imageRendering selects "auto", "pixelated", or "smooth".
+ * options.contextActions supplies additional actions for the image menu.
  */
 function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {},
     onAction = () => {}, options = {}) {
@@ -36,6 +38,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
             <div data-group="selection"></div>
             <div data-group="drawing"></div>
             <div data-group="decorations"></div>
+            <button type="button" data-action="mask" class="viewport-icon-button" aria-label="Mask" aria-pressed="false" hidden><span data-icon="mask" aria-hidden="true"></span></button>
         </div>
         <output class="image-viewport-top-info" hidden></output>
         <div class="image-viewport-body">
@@ -93,6 +96,12 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         square: '<rect x="3.5" y="3.5" width="13" height="13"/>'
     };
     const contextMenu = find(".image-context-menu");
+    const maskButton = find('[data-action="mask"]');
+    let contextActions = options.contextActions;
+    let maskURL;
+    let maskRevision = 0;
+    let maskEnabled = true;
+    let maskToolVisible = true;
 
     let size = [0, 0];
     let scale = 1;
@@ -118,7 +127,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     let lookupTimer;
     const coordinates = [1, 1, 1];
     const counts = [1, 1, 1];
-    const roi = createImageOverlays(drawingLayer,scroll,image,() => pan || space);
+    const roi = createImageOverlays(drawingLayer,scroll,image,() => pan || space,options.onBoundaryStateChange);
     let publishedView;
     let viewFrame;
 
@@ -169,6 +178,63 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     }
 
     function activate() { onAction("activate"); }
+
+    function updateMask() {
+        const shown = Boolean(maskURL && maskEnabled);
+        // Apply alpha only to the displayed image. ROI and layer geometry stay in source space.
+        image.style.maskImage = shown ? `url("${maskURL}")` : "";
+        maskButton.hidden = !maskURL || !maskToolVisible;
+        maskButton.title = shown ? "Hide mask" : "Show mask";
+        maskButton.setAttribute("aria-pressed",shown);
+        updateIndicator();
+    }
+
+    function setMaskVisible(visible) {
+        maskEnabled = Boolean(visible);
+        updateMask();
+    }
+
+    function toggleMask() {
+        setMaskVisible(!maskEnabled);
+        onAction("maskChanged");
+    }
+    maskButton.addEventListener("click",() => {
+        toggleMask();
+        focusFromPointer();
+    });
+
+    function replaceMask(url) {
+        const previous = maskURL;
+        maskURL = url;
+        updateMask();
+        if (previous) URL.revokeObjectURL(previous);
+    }
+
+    async function setMask(png) {
+        const revision = ++maskRevision;
+        if (!png) {
+            replaceMask(undefined);
+            return true;
+        }
+        if (image.hidden) throw new Error("Display an image before setting its mask.");
+        // Decode before replacing the current mask, and reject mismatched geometry.
+        const bytes = Uint8Array.from(atob(png),byte => byte.charCodeAt(0));
+        const url = URL.createObjectURL(new Blob([bytes],{ type:"image/png" }));
+        try {
+            const mask = new Image();
+            mask.src = url;
+            await mask.decode();
+            if (revision !== maskRevision) return false;
+            if (mask.naturalWidth !== size[0] || mask.naturalHeight !== size[1]) {
+                throw new RangeError("Mask dimensions must match the source image.");
+            }
+            replaceMask(url);
+            return true;
+        } finally {
+            if (maskURL !== url) URL.revokeObjectURL(url);
+        }
+    }
+
     function setIcon(node, key) {
         const namespace = "http://www.w3.org/2000/svg";
         const icon = document.createElementNS(namespace,"svg");
@@ -190,8 +256,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     for (const node of root.querySelectorAll("[data-icon]")) setIcon(node,node.dataset.icon);
 
     const groups = [];
-    function toolGroup(key, label, tools, apply) {
-        const node = find(`[data-group="${key}"]`);
+    function toolGroup(node, label, tools, apply) {
         node.className = "viewport-tool-group";
         const primary = document.createElement("button");
         const toggle = document.createElement("button");
@@ -207,7 +272,10 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         function paint(button, item, withLabel) {
             const icon = document.createElement("span");
             icon.setAttribute("aria-hidden","true");
-            if (/^[a-z]+$/.test(item[2])) {
+            if (item[2] instanceof Node) {
+                icon.dataset.icon = "";
+                icon.append(item[2].cloneNode(true));
+            } else if (/^[a-z]+$/.test(item[2])) {
                 icon.dataset.icon = item[2];
                 setIcon(icon,item[2]);
             } else icon.textContent = item[2];
@@ -270,14 +338,14 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         return group;
     }
 
-    const viewGroup = toolGroup("view","Zoom presets",
+    const viewGroup = toolGroup(find('[data-group="view"]'),"Zoom presets",
         [["fit","Fit image","fit"],["actual","Actual size","1:1"]],
         value => setZoom(value === "fit" ? scale : 1,value === "fit"));
-    const selectGroup = toolGroup("selection","Selection tools",selectTools,chooseTool);
-    const drawGroup = toolGroup("drawing","Drawing tools",drawTools,chooseTool);
+    const selectGroup = toolGroup(find('[data-group="selection"]'),"Selection tools",selectTools,chooseTool);
+    const drawGroup = toolGroup(find('[data-group="drawing"]'),"Drawing tools",drawTools,chooseTool);
     const decorationTools = [["colorbar","Colorbar","colorbar"],["info","Pixel Info","info"],
         ["indicator","Viewport indicator","▣"],["scale","Scale bar","━"]];
-    const decorationGroup = toolGroup("decorations","Decorations",decorationTools,toggleDecoration);
+    const decorationGroup = toolGroup(find('[data-group="decorations"]'),"Decorations",decorationTools,toggleDecoration);
 
     function setDecoration(name,value) {
         decorations[name] = value;
@@ -355,10 +423,22 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     }
     scroll.addEventListener("contextmenu", event => {
         event.preventDefault();
+        const boundaryID = event.target.closest("[data-boundary]")?.dataset.boundary ?? null;
         activate();
         if (image.hidden) return;
+        // Describe the displayed frame and the hit target before opening the menu.
+        const picture = image.getBoundingClientRect();
+        const point = picture.width && picture.height
+            ? [(event.clientX-picture.left)*size[0]/picture.width,(event.clientY-picture.top)*size[1]/picture.height]
+            : null;
+        const context = {
+            file:frame.file, indices:[...(frame.indices ?? coordinates)], composite:Boolean(frame.composite),
+            boundaryID,
+            imagePoint:point && point.every((value,index) => value >= 0 && value < size[index]) ? point : null
+        };
         const sections = [
-            ["Image", [["Properties", () => onAction("properties")], ["Metadata", () => onAction("metadata")]]],
+            ["Image", [["Properties", () => onAction("properties")], ["Metadata", () => onAction("metadata")],
+                ...(maskURL ? [[maskEnabled ? "Hide mask" : "Show mask",toggleMask]] : [])]],
             ["View", [["Fit image", () => setZoom(scale,true)], ["Actual size", () => setZoom(1,false)],
                 [toolbar.parentElement === body ? "Dock toolbar above viewport" : "Place toolbar on image",
                     () => setToolbarPlacement(toolbar.parentElement === body ? "docked" : "overlay")],
@@ -375,14 +455,27 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
                 ["Use channel color", () => onAction("color")], ["Use LUT", () => onAction("lut")]
             ]]
         ];
+        // Resolve context-specific actions at open time, then retain this hit
+        // context for the command even if focus moves before it runs.
+        const contributions = typeof contextActions === "function" ? contextActions(context) : contextActions;
+        for (const { label,run,section = "Actions",enabled = true,visible = true } of contributions ?? []) {
+            if (!visible) continue;
+            let group = sections.find(([title]) => title === section);
+            if (!group) {
+                group = [section,[]];
+                sections.push(group);
+            }
+            group[1].push([label,() => run(context),enabled]);
+        }
         contextMenu.replaceChildren(...sections.map(([title,actions],index) => {
             const group = document.createElement("details");
             const summary = document.createElement("summary");
             summary.textContent = title;
             group.open = index === 0;
-            group.append(summary,...actions.map(([label,run]) => {
+            group.append(summary,...actions.map(([label,run,enabled = true]) => {
                 const button = document.createElement("button");
                 button.type = "button";
+                button.disabled = !enabled;
                 button.textContent = label;
                 button.addEventListener("click", () => { closeContext(true); run(); });
                 return button;
@@ -400,7 +493,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     contextMenu.addEventListener("keydown", event => {
         if (event.key === "Escape") { event.preventDefault(); closeContext(true); }
         if (!["ArrowUp","ArrowDown"].includes(event.key)) return;
-        const buttons = Array.from(contextMenu.querySelectorAll("summary, details[open] button"));
+        const buttons = Array.from(contextMenu.querySelectorAll("summary, details[open] button:not(:disabled)"));
         const index = buttons.indexOf(document.activeElement);
         buttons[(index + buttons.length + (event.key === "ArrowUp" ? -1 : 1)) % buttons.length].focus();
         event.preventDefault();
@@ -740,6 +833,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
             frame = {};
             image.removeAttribute("src");
             image.hidden = true;
+            setMask(null);
             setColorbar(null);
             showMessage(data.message || "");
             updateIndicator();
@@ -772,6 +866,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
             if (!active) return "stale";
             const sourceSize = data.sourceSize?.length ? data.sourceSize : [preview.naturalWidth, preview.naturalHeight];
             const changedSize = size[0] !== sourceSize[0] || size[1] !== sourceSize[1];
+            if (changedSize || frame.file !== data.file) setMask(null);
             size = sourceSize;
             image.src = url;
             image.alt = data.name || "Selected image";
@@ -808,7 +903,12 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     });
     return {
         decorations, setDecoration, setDecorationStyle, calibration,
-        setToolbarPlacement, setImageRendering, getView, setView, setLayer, setComposite,
+        setToolbarPlacement, setImageRendering, getView, setView, setLayer, setComposite, setMask, setMaskVisible,
+        get maskVisible() { return Boolean(maskURL && maskEnabled); },
+        setContextActions(actions) {
+            contextActions = actions;
+            if (!contextMenu.hidden) closeContext(true);
+        },
         get composite() { return composite; },
         setCompositeAvailable(available) {
             compositeAvailable = Boolean(available);
@@ -826,6 +926,11 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
             layers.get(id)?.classList.toggle("is-hidden",!visible);
         },
         setToolGroupVisible(name,visible) {
+            if (name === "mask") {
+                maskToolVisible = Boolean(visible);
+                updateMask();
+                return;
+            }
             const group = [...toolbarTools.children].find(node => node.dataset.group === name || node.dataset.action === name);
             if (group) group.hidden = !visible;
             groups.forEach(group => group.close());
@@ -842,6 +947,23 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
             toolbarTools.append(button);
             updateIndicator();
             return button;
+        },
+        addToolbarGroup({ id, label, tools, onSelect }) {
+            if (!id || [...toolbarTools.children].some(node => node.dataset.group === id || node.dataset.action === id)) {
+                throw new RangeError(`Invalid or reserved viewport toolbar group ID: ${id}`);
+            }
+            if (!tools?.length || new Set(tools.map(tool => tool.id)).size !== tools.length) {
+                throw new RangeError("A toolbar group requires tools with unique IDs.");
+            }
+            // Use the same split-button implementation as the built-in tools.
+            const node = document.createElement("div");
+            node.dataset.group = id;
+            const entries = tools.map(tool => [tool.id,tool.label,
+                tool.icon instanceof Node ? tool.icon : document.createTextNode(tool.icon ?? tool.label.slice(0,1))]);
+            const group = toolGroup(node,label,entries,value => onSelect?.(value));
+            toolbarTools.append(node);
+            updateIndicator();
+            return group;
         },
         image, scroll, coordinates, updateNavigation, showImage, refreshSize, roi,
         setChannel(c) { setCoordinate(0,c); },

@@ -82,8 +82,8 @@ end
 
 function symbols = viewportIconSymbols()
 %VIEWPORTICONSYMBOLS Embed reusable symbols from the existing icon artwork.
-    names = ["fit","marquee","lasso","colorbar","info"];
-    assets = ["Home","Selection","Lasso","Colorbar","Info"];
+    names = ["fit","marquee","lasso","colorbar","info","mask"];
+    assets = ["Home","Selection","Lasso","Colorbar","Info","Mask"];
     symbols = "<svg width=""0"" height=""0"" aria-hidden=""true"" style=""position:absolute""><defs>";
     for i = 1:numel(names)
         % Read the artwork and namespace internal references for this symbol.
