@@ -58,8 +58,25 @@ initial panel. Use `.left-panel` and `.right-panel` for sidebar sizing.
   Override through `options.sidebars.left/right` using `width`, `minimum`,
   and `maximum`.
 
-The shell leaves menu commands, pane contents, log records, and sidebar
+The shell leaves command handlers, pane contents, log records, and sidebar
 controls to the app. The demo's HTML shows the expected DOM structure.
+
+### Menubar
+
+Provide an empty `.menu-bar` element and pass
+`options.menuBar = { menus, onCommand, label }` to `createAppShell`. Each
+menu or command has a unique `id` and a `label`. An `items` array creates a
+submenu at any level. A leaf calls `onCommand(id)`. Set `enabled`, `visible`,
+and optional boolean `checked` on the definitions or update them with
+`shell.menuBar.setItem(id, patch)`. The app owns checked state and may clear
+the check indicator by setting `checked: null`. Call `shell.menuBar.close()`
+to dismiss all menus. Use `createAppMenuBar(element, options)` to mount a
+menubar independently.
+
+Nested menus open on hover and also support click or touch. The menu supports
+arrow keys, Home, End, Enter, Space, Escape, and dismissal when focus or the
+pointer action moves outside the bar. The demo uses
+**File → Export → Save Image As…** to exercise a nested command.
 
 ## Image viewport
 
@@ -159,7 +176,8 @@ specification providers. Each app supplies its own plot specifications and data.
   MATLABX logger entry. Subscribe to `Logger.EntryAdded`, retain the
   listener, and delete it when the app closes. The console does not modify
   existing sinks. `renderImageInspector` and `createHTMLColorPicker` are also
-  included in the bundle.
+  included in the bundle. Place the log's `details` directly in a full-width
+  shell row to let its header paint to the workspace edges.
 - The default palette matches the prototype's browser light/dark styling.
   An explicit MATLABX theme applies registry roles to the document.
   For live changes send `matlabx.ui.html.themeData(selection)` and call

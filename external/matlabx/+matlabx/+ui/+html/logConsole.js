@@ -22,6 +22,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
  * No MATLAB events or logger sinks are created here.
  */
 function createLogConsole(container, entries, maximumEntries = 200) {
+    // Apply the shared frame and entries styles to app-authored markup.
+    container.classList.add("log-console");
+    entries.classList.add("log-entries");
     function append(record) {
         const hasDetails = Boolean(record.details);
         const row = document.createElement(hasDetails ? "details" : "p");

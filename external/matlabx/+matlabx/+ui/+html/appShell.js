@@ -53,6 +53,7 @@ function htmlShellLayouts() {
  * MATLABX offers each standard layout whose pane IDs fit the supplied array.
  * options.onLayoutChange receives {id,visible,revealed} after layout updates.
  * options.sidebars.left/right accept width, minimum and maximum in CSS pixels.
+ * options.menuBar supplies menus, onCommand and an optional accessible label.
  */
 function createAppShell(root, panes, options = {}) {
     const views = root.querySelector(".views");
@@ -209,5 +210,196 @@ function createAppShell(root, panes, options = {}) {
         });
     }
 
-    return { setLayout, sidebars, get layout() { return activeLayout; } };
+    const menuBar = options.menuBar
+        ? createAppMenuBar(root.querySelector(".menu-bar"),options.menuBar)
+        : undefined;
+    return { setLayout, sidebars, menuBar, get layout() { return activeLayout; } };
+}
+
+/**
+ * Mount application commands in a horizontal menu bar. Each definition has
+ * a unique id and label, plus optional enabled, visible, and checked states.
+ * A definition with items opens a submenu. Leaf items dispatch their ID to
+ * onCommand; the app owns the action and any checked state.
+ */
+function createAppMenuBar(bar, { menus, onCommand, label = "Application menu" }) {
+    const items = new Map();
+    // One open branch per depth, starting with a top-level menu.
+    const open = [];
+    const doc = bar.ownerDocument;
+    bar.classList.add("menu-bar");
+    bar.setAttribute("role","menubar");
+    bar.setAttribute("aria-label",label);
+
+    function applyState(item, state) {
+        const { button, text } = item;
+        if ("label" in state) text.textContent = state.label;
+        if ("enabled" in state) button.disabled = !state.enabled;
+        if ("visible" in state) button.hidden = !state.visible;
+        if ("checked" in state && !item.menu) {
+            button.setAttribute("role",typeof state.checked === "boolean" ? "menuitemcheckbox" : "menuitem");
+            if (typeof state.checked === "boolean") button.setAttribute("aria-checked",state.checked);
+            else button.removeAttribute("aria-checked");
+        }
+    }
+
+    function makeItems(definitions, parent = null) {
+        return definitions.map(definition => {
+            const { id,label,items: children } = definition;
+            if (items.has(id)) throw new Error(`Duplicate menu item ID: ${id}`);
+            const button = doc.createElement("button");
+            const text = doc.createElement("span");
+            const item = { id,button,text,parent,depth:parent ? parent.depth+1 : 0 };
+            button.type = "button";
+            button.tabIndex = -1;
+            button.setAttribute("role","menuitem");
+            button.append(text);
+            items.set(id,item);
+            if (children) {
+                const menu = doc.createElement("div");
+                menu.className = "app-menu-popup";
+                // Menus are siblings. Keep each nested popup above its ancestors.
+                menu.style.zIndex = item.depth + 1;
+                menu.setAttribute("role","menu");
+                menu.setAttribute("aria-label",label);
+                menu.hidden = true;
+                button.setAttribute("aria-haspopup","menu");
+                button.setAttribute("aria-expanded","false");
+                item.menu = menu;
+                item.children = makeItems(children,item);
+                menu.append(...item.children.map(child => child.button));
+                bar.append(menu);
+            }
+            applyState(item,definition);
+            if (parent) button.addEventListener("pointerenter",event => {
+                if (event.pointerType === "touch" || open[item.depth-1] !== parent || open[item.depth] === item) return;
+                if (item.menu && !button.disabled) show(item,{ focus:false });
+                else closeFrom(item.depth);
+            });
+            button.addEventListener("click",() => activate(item));
+            button.addEventListener("keydown",event => navigate(item,event));
+            return item;
+        });
+    }
+
+    const top = makeItems(menus);
+    bar.prepend(...top.map(item => item.button));
+
+    function available(group) {
+        return group.filter(({ button }) => !button.hidden && !button.disabled);
+    }
+
+    function focusTop(item) {
+        for (const entry of top) entry.button.tabIndex = entry === item ? 0 : -1;
+        item?.button.focus();
+    }
+
+    function closeFrom(depth = 0) {
+        while (open.length > depth) {
+            const item = open.pop();
+            item.menu.hidden = true;
+            item.button.setAttribute("aria-expanded","false");
+        }
+    }
+
+    function show(item, { last = false, focus = true } = {}) {
+        closeFrom(item.depth);
+        const { menu,button,parent } = item;
+        menu.hidden = false;
+        button.setAttribute("aria-expanded","true");
+        const bounds = button.getBoundingClientRect();
+        const parentBounds = parent?.menu.getBoundingClientRect();
+        const { clientWidth: width, clientHeight: height } = doc.documentElement;
+        // Overlap the parent's border by one pixel for a continuous hover path.
+        let x = bounds.left;
+        if (parentBounds) {
+            const right = parentBounds.right - 1;
+            x = right + menu.offsetWidth <= width ? right : parentBounds.left - menu.offsetWidth + 1;
+        }
+        menu.style.left = `${Math.max(0,Math.min(x,width-menu.offsetWidth))}px`;
+        const y = parent ? bounds.top : bounds.bottom;
+        menu.style.top = `${Math.max(0,Math.min(y,height-menu.offsetHeight))}px`;
+        open.push(item);
+        const children = available(item.children);
+        if (focus) (last ? children.at(-1) : children[0])?.button.focus();
+    }
+
+    function activate(item) {
+        if (item.button.disabled || item.button.hidden) return;
+        if (!item.parent) focusTop(item);
+        if (item.menu) {
+            if (!item.parent && open[item.depth] === item) closeFrom(item.depth);
+            else show(item);
+        } else {
+            const root = open[0];
+            closeFrom();
+            focusTop(root);
+            onCommand?.(item.id);
+        }
+    }
+
+    function navigate(item,event) {
+        const { key } = event;
+        const { parent } = item;
+        const peers = available(parent ? parent.children : top);
+        const index = peers.indexOf(item);
+        const sibling = step => peers[(index+step+peers.length)%peers.length];
+        if (key === "Escape" && open.length) {
+            const branch = parent ?? open[0];
+            closeFrom(branch.depth);
+            branch.button.focus();
+        } else if (!parent && ["ArrowLeft","ArrowRight","Home","End"].includes(key)) {
+            const next = key === "Home" ? peers[0] : key === "End" ? peers.at(-1) : sibling(key === "ArrowLeft" ? -1 : 1);
+            const wasOpen = open.length > 0;
+            closeFrom();
+            focusTop(next);
+            if (wasOpen && next.menu) show(next);
+        } else if (!parent && item.menu && ["ArrowDown","ArrowUp"].includes(key)) {
+            show(item,{ last:key === "ArrowUp" });
+        } else if (parent && ["ArrowDown","ArrowUp","Home","End"].includes(key)) {
+            closeFrom(item.depth);
+            const next = key === "Home" ? peers[0] : key === "End" ? peers.at(-1) : sibling(key === "ArrowUp" ? -1 : 1);
+            next.button.focus();
+        } else if (parent && key === "ArrowRight" && item.menu) {
+            show(item);
+        } else if (parent && key === "ArrowLeft") {
+            closeFrom(parent.depth);
+            parent.button.focus();
+        } else return;
+        event.preventDefault();
+    }
+
+    function dismissOutside(event) {
+        if (!bar.contains(event.target)) closeFrom();
+    }
+    doc.addEventListener("pointerdown",dismissOutside);
+    doc.addEventListener("focusin",dismissOutside);
+    doc.defaultView.addEventListener("resize",() => closeFrom());
+
+    function updateTabStop() {
+        const entries = available(top);
+        if (!entries.some(item => item.button.tabIndex === 0)) {
+            for (const item of top) item.button.tabIndex = item === entries[0] ? 0 : -1;
+        }
+    }
+    updateTabStop();
+    return {
+        setItem(id,state) {
+            const item = items.get(id);
+            if (!item) throw new RangeError(`Unknown menu item: ${id}`);
+            const focused = item.button === doc.activeElement;
+            const branchOpen = open.includes(item);
+            applyState(item,state);
+            if (item.button.hidden || item.button.disabled) {
+                if (branchOpen) closeFrom(item.depth);
+                if (focused || branchOpen) {
+                    if (item.parent) (available(item.parent.children)[0] ?? item.parent).button.focus();
+                    else focusTop(available(top)[0]);
+                }
+            }
+            if (item.menu && "label" in state) item.menu.setAttribute("aria-label",state.label);
+            updateTabStop();
+        },
+        close() { closeFrom(); }
+    };
 }

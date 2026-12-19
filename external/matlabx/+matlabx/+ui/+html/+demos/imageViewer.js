@@ -18,10 +18,6 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 function setup(htmlComponent) {
     const byId = id => document.getElementById(id);
-    const fileMenu = byId("file-menu");
-    const fileActions = byId("file-actions");
-    const open = byId("open-images");
-    const save = byId("save-image");
     const list = byId("image-list");
     const views = byId("views");
     const plots = setupViewerPlots(htmlComponent);
@@ -255,6 +251,15 @@ function setup(htmlComponent) {
     byId("overlay-delete").addEventListener("click", () => panes[activePane - 1].viewport.roi.deleteSelection());
 
     const shell = createAppShell(document,panes.map(pane => pane.node),{
+        menuBar:{
+            menus:[{ id:"file", label:"File", items:[
+                { id:"open", label:"Open Images…" },
+                { id:"export", label:"Export", items:[
+                    { id:"save", label:"Save Image As…", enabled:false }
+                ] }
+            ] }],
+            onCommand: id => htmlComponent.sendEventToMATLAB(id,null)
+        },
         onLayoutChange({ visible, revealed }) {
             if (!visible.includes(activePane)) imageAction(visible[0],"activate");
             visible.forEach(id => panes[id-1].refreshLayout());
@@ -262,35 +267,6 @@ function setup(htmlComponent) {
         }
     });
     shell.setLayout("single");
-
-    function showMenu(visible, restoreFocus = false) {
-        fileMenu.setAttribute("aria-expanded", visible);
-        fileActions.hidden = !visible;
-        if (visible) open.focus();
-        if (restoreFocus) fileMenu.focus();
-    }
-
-    fileMenu.addEventListener("click", () => showMenu(fileActions.hidden));
-    document.addEventListener("pointerdown", event => {
-        if (!fileMenu.contains(event.target) && !fileActions.contains(event.target)) {
-            showMenu(false);
-        }
-    });
-    document.addEventListener("keydown", event => {
-        if (event.key === "Escape" && !fileActions.hidden) showMenu(false, true);
-    });
-    document.addEventListener("focusin", event => {
-        if (!fileMenu.contains(event.target) && !fileActions.contains(event.target)) {
-            showMenu(false);
-        }
-    });
-
-    for (const [button, action] of [[open, "open"], [save, "save"]]) {
-        button.addEventListener("click", () => {
-            showMenu(false, true);
-            htmlComponent.sendEventToMATLAB(action, null);
-        });
-    }
 
     list.addEventListener("change", () => {
         display.waitForHistogram();
@@ -313,7 +289,7 @@ function setup(htmlComponent) {
         renderImageInspector(byId("image-metadata-tree"),data.Metadata);
         byId("status").textContent = data.Message || (name ? `${name} · ${dimensions}` : "No image selected");
         byId("count").textContent = `${data.Files.length} ${data.Files.length === 1 ? "image" : "images"}`;
-        save.disabled = !data.ImagePNG;
+        shell.menuBar.setItem("save",{ enabled:Boolean(data.ImagePNG) });
         const preview = {
             png: data.ImagePNG, name, message: data.Message || "Open images from the File menu.",
             token: data.Token, file: data.Selected,
