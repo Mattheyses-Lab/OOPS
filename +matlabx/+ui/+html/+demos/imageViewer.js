@@ -26,7 +26,7 @@ function setup(htmlComponent) {
     let filePreview = { message: "Open images from the File menu." };
     const display = createImageDisplayControls(byId("image-display-controls"),{
         onChannel: c => panes[activePane - 1].viewport.setChannel(c),
-        onStyle: (c,live = false) => panes.filter(pane => pane.viewport.coordinates[0] === c)
+        onStyle: (c,live = false) => panes.filter(pane => pane.viewport.composite || pane.viewport.coordinates[0] === c)
             .forEach(pane => pane.requestPlane("",live)),
         onAuto: (c,method) => {
             const pane = panes[activePane - 1];
@@ -94,11 +94,15 @@ function setup(htmlComponent) {
                 return;
             }
             const indices = viewport.coordinates;
+            const composite = viewport.composite;
             inFlight = ++sequence;
             requestedRevision = display.revision(indices[0]);
             htmlComponent.sendEventToMATLAB("filePlane", {
                 pane, sequence: inFlight, indices, file: filePreview.file,
-                display: { ...display.settings(indices[0],nextAuto), live: nextLive }
+                display: { ...display.settings(indices[0],nextAuto), live: nextLive },
+                composite,
+                components: composite ? Array.from({length:filePreview.dimensions[0]},(_,i) =>
+                    display.settings(i+1,i+1 === indices[0] ? nextAuto : "")) : []
             });
             nextAuto = "";
             nextLive = false;
@@ -110,6 +114,8 @@ function setup(htmlComponent) {
             nextAuto = "";
             nextLive = false;
             lastDisplay = undefined;
+            viewport.setComposite(false,false);
+            viewport.setCompositeAvailable(preview.canComposite);
             viewport.updateNavigation(preview.dimensions?.length ? preview.dimensions : [1, 1, 1],
                 Boolean(preview.dimensions?.length), [1, 1, 1]);
             return viewport.showImage(preview).then(state => {
@@ -165,7 +171,8 @@ function setup(htmlComponent) {
                 if (select.value !== "image" || data.File !== filePreview.file) return;
                 const { PNG: png, Colorbar: colorbar, Message: message, Token: token, Indices: indices } = data;
                 // Skip superseded planes, but show completed contrast previews of the current plane.
-                if (refresh && !indices.every((value,i) => value === viewport.coordinates[i])) {
+                if (refresh && (Boolean(data.Composite) !== viewport.composite ||
+                    !indices.every((value,i) => value === viewport.coordinates[i]))) {
                     requestPlane(nextAuto,nextLive);
                     return;
                 }
@@ -175,7 +182,7 @@ function setup(htmlComponent) {
                 viewport.showImage({ png, colorbar, message, token, indices, dimensions: filePreview.dimensions,
                     sourceSize: data.SourceSize, calibration: filePreview.calibration,
                     file: filePreview.file, name: filePreview.name, type: info?.Type, channel: info?.Name,
-                    integer: info?.Integer }).then(state => {
+                    integer: info?.Integer, composite:Boolean(data.Composite) }).then(state => {
                     if (state === "stale" || filePreview !== preview || select.value !== "image") return;
                     lastDisplay = { indices, histogram: data.DisplayHistogram, colorbar, limits: data.Limits,
                         revision, auto: data.Auto, plotHistogram: data.Histogram };
@@ -295,7 +302,7 @@ function setup(htmlComponent) {
             token: data.Token, file: data.Selected,
             dimensions: data.PlaneCounts, indices: [1, 1, 1], colorbar: data.Colorbar,
             type: info?.Type, channel: info?.Name, integer: info?.Integer, histogram: data.DisplayHistogram,
-            plotHistogram: data.Histogram, calibration: data.Calibration
+            plotHistogram: data.Histogram, calibration: data.Calibration, canComposite:data.CanComposite
         };
         filePreview = preview;
         const visibleImages = panes.filter(pane => !pane.node.hidden && pane.select.value === "image");

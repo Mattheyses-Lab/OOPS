@@ -190,6 +190,7 @@ function fig = imageViewerDemo(files,options)
             fileLimits = cell(1,fileImage.NumComponents);
             data.PlaneCounts = [fileImage.NumComponents,fileImage.SizeZ,fileImage.SizeT];
             data.Channels = channelRecords(fileImage);
+            data.CanComposite = canComposite();
             [raw,preview] = readFilePreview([1 1 1],struct());
             png = preview.PNG;
             data.Colorbar = preview.Colorbar;
@@ -219,13 +220,21 @@ function fig = imageViewerDemo(files,options)
     %SENDFILEPLANE Load one C/Z/T plane from the currently selected file.
         response = struct('Pane',request.pane,'Sequence',request.sequence, ...
             'Indices',request.indices,'PNG',"",'Colorbar',[],'Message',"",'File',selected, ...
-            'Auto',isfield(request.display,'auto') && strlength(request.display.auto) > 0);
+            'Auto',isfield(request.display,'auto') && strlength(request.display.auto) > 0, ...
+            'Composite',false);
         if isempty(fileImage) || request.file ~= selected
             sendEventToHTMLSource(component,"filePlane",response);
             return
         end
         try
             [raw,preview] = readFilePreview(request.indices,request.display);
+            if isfield(request,'composite') && request.composite && canComposite()
+                preview.PNG = readCompositePNG(request.indices,request.components,raw,preview);
+                % The composite has no single intensity scale. Keep the focused
+                % channel's histogram and source pixel values for inspection.
+                preview.Colorbar = [];
+                response.Composite = true;
+            end
             response.Limits = preview.Limits;
             if ~preview.Reduced, png = preview.PNG; end
             response.PNG = matlab.net.base64encode(preview.PNG);
@@ -246,6 +255,93 @@ function fig = imageViewerDemo(files,options)
         indices = reshape(indices,1,[]);
         c = indices(1);
         raw = fileImage.getPlane(c,indices(2),indices(3));
+        [limits,mode,color,category,lutName] = componentStyle(c,raw,display);
+        % Limit live drag previews to 512 pixels along their longest side.
+        sourceSize = [size(raw,1),size(raw,2)];
+        reduced = isfield(display,'live') && display.live && max(sourceSize) > 512;
+        key = {indices,limits,mode,color,category,lutName,reduced};
+        match = find(arrayfun(@(entry) isequal(entry.Key,key),filePreviews),1);
+        if ~isempty(match)
+            preview = filePreviews(match);
+            filePreviews(match) = [];
+            filePreviews(end+1) = preview;
+            return
+        end
+
+        % Scalar previews carry palette indices, while the source retains its precision.
+        colorbar = [];
+        map = [];
+        pixels = raw;
+        alpha = fileAlpha;
+        if reduced
+            previewSize = max(1,round(sourceSize*512/max(sourceSize)));
+            rows = round(linspace(1,sourceSize(1),previewSize(1)));
+            columns = round(linspace(1,sourceSize(2),previewSize(2)));
+            pixels = raw(rows,columns,:);
+            if ~isempty(alpha), alpha = alpha(rows,columns); end
+        end
+        if ismatrix(raw)
+            map = componentMap(mode,color,category,lutName);
+            pixels = displayBytes(pixels,limits);
+            colorbar = colorbarStyle(map,limits);
+        end
+        % Reuse statistics when display limits change on the same source plane.
+        match = find(arrayfun(@(entry) isequal(entry.Key{1},indices),filePreviews),1);
+        if ~isempty(match)
+            histogram = filePreviews(match).DisplayHistogram;
+            plotHistogram = filePreviews(match).Histogram;
+        else
+            histogram = [];
+            plotHistogram = imageHistogram(raw);
+        end
+        if ismatrix(raw) && isempty(match)
+            domain = planeLimits(raw);
+            histogram = struct('Domain',domain,'Counts',histcounts(double(raw),linspace(domain(1),domain(2),65)));
+        end
+        preview = struct('Key',{key},'PNG',encodePNG(pixels,alpha,map), ...
+            'Colorbar',colorbar,'Histogram',plotHistogram,'DisplayHistogram',histogram,'Limits',limits,'Reduced',reduced);
+        % Bound cache memory even when a file has large individual planes.
+        filePreviews(end+1) = preview;
+        while numel(filePreviews) > 1 && (numel(filePreviews) > 8 || sum(arrayfun(@(entry) numel(entry.PNG),filePreviews)) > 16*1024^2)
+            filePreviews(1) = [];
+        end
+    end
+
+    function tf = canComposite()
+    %CANCOMPOSITE Check whether the file has mergeable scalar components.
+        tf = fileImage.CanMergeComponents && fileImage.MultiComponentKind == "scalar";
+    end
+
+    function bytes = readCompositePNG(indices,components,raw,preview)
+    %READCOMPOSITEPNG Render current Z/T using each component's display settings.
+        count = fileImage.NumComponents;
+        % Store one plane, display range, and map per scalar component.
+        planes = cell(1,count);
+        limits = zeros(count,2);
+        maps = cell(1,count);
+        % Use the same sampling grid for every component during contrast drags.
+        rows = 1:size(raw,1);
+        columns = 1:size(raw,2);
+        if preview.Reduced
+            shape = [size(raw,1),size(raw,2)];
+            reducedShape = max(1,round(shape*512/max(shape)));
+            rows = round(linspace(1,shape(1),reducedShape(1)));
+            columns = round(linspace(1,shape(2),reducedShape(2)));
+        end
+        for c = 1:count
+            plane = raw;
+            if c ~= indices(1), plane = fileImage.getPlane(c,indices(2),indices(3)); end
+            [limits(c,:),mode,color,category,lutName] = componentStyle(c,plane,components(c));
+            planes{c} = plane(rows,columns);
+            maps{c} = componentMap(mode,color,category,lutName);
+        end
+        % Add each mapped RGB layer in display space, then encode it once.
+        rgb = matlabx.image.compose.mergeChannelsRGB_LUT(planes,limits,maps);
+        bytes = encodePNG(im2uint8(rgb),[],[]);
+    end
+
+    function [limits,mode,color,category,lutName] = componentStyle(c,raw,display)
+    %COMPONENTSTYLE Resolve the same scalar settings for preview and composite.
         if isempty(fileLimits{c}), fileLimits{c} = planeLimits(raw); end
         limits = fileLimits{c};
         mode = "color";
@@ -272,60 +368,16 @@ function fig = imageViewerDemo(files,options)
                 limits = [max(native(1),limits(1)-1),max(native(1)+1,limits(1))];
             end
         end
-        % Limit live drag previews to 512 pixels along their longest side.
-        sourceSize = [size(raw,1),size(raw,2)];
-        reduced = isfield(display,'live') && display.live && max(sourceSize) > 512;
-        key = {indices,limits,mode,color,category,lutName,reduced};
-        match = find(arrayfun(@(entry) isequal(entry.Key,key),filePreviews),1);
-        if ~isempty(match)
-            preview = filePreviews(match);
-            filePreviews(match) = [];
-            filePreviews(end+1) = preview;
-            return
-        end
+    end
 
-        % Scalar previews carry palette indices, while the source retains its precision.
-        colorbar = [];
-        map = [];
-        pixels = raw;
-        alpha = fileAlpha;
-        if reduced
-            previewSize = max(1,round(sourceSize*512/max(sourceSize)));
-            rows = round(linspace(1,sourceSize(1),previewSize(1)));
-            columns = round(linspace(1,sourceSize(2),previewSize(2)));
-            pixels = raw(rows,columns,:);
-            if ~isempty(alpha), alpha = alpha(rows,columns); end
-        end
-        if ismatrix(raw)
-            if mode == "lut" && strlength(lutName) > 0
-                map = matlabx.colors.maps.Registry.map(lutName,category);
-                map = map(round(linspace(1,size(map,1),256)),:);
-            else
-                [~,tint] = matlabx.image.normalizeComponentColor(color);
-                map = linspace(0,1,256).' .* tint;
-            end
-            pixels = displayBytes(pixels,limits);
-            colorbar = colorbarStyle(map,limits);
-        end
-        % Reuse statistics when display limits change on the same source plane.
-        match = find(arrayfun(@(entry) isequal(entry.Key{1},indices),filePreviews),1);
-        if ~isempty(match)
-            histogram = filePreviews(match).DisplayHistogram;
-            plotHistogram = filePreviews(match).Histogram;
+    function map = componentMap(mode,color,category,lutName)
+    %COMPONENTMAP Normalize a LUT or tint ramp to the shared 256-color map.
+        if mode == "lut" && strlength(lutName) > 0
+            map = matlabx.colors.maps.Registry.map(lutName,category);
+            map = map(round(linspace(1,size(map,1),256)),:);
         else
-            histogram = [];
-            plotHistogram = imageHistogram(raw);
-        end
-        if ismatrix(raw) && isempty(match)
-            domain = planeLimits(raw);
-            histogram = struct('Domain',domain,'Counts',histcounts(double(raw),linspace(domain(1),domain(2),65)));
-        end
-        preview = struct('Key',{key},'PNG',encodePNG(pixels,alpha,map), ...
-            'Colorbar',colorbar,'Histogram',plotHistogram,'DisplayHistogram',histogram,'Limits',limits,'Reduced',reduced);
-        % Bound cache memory even when a file has large individual planes.
-        filePreviews(end+1) = preview;
-        while numel(filePreviews) > 1 && (numel(filePreviews) > 8 || sum(arrayfun(@(entry) numel(entry.PNG),filePreviews)) > 16*1024^2)
-            filePreviews(1) = [];
+            [~,tint] = matlabx.image.normalizeComponentColor(color);
+            map = linspace(0,1,256).' .* tint;
         end
     end
 
@@ -395,7 +447,7 @@ end
 function data = emptyFileState()
 %EMPTYFILESTATE Keep a consistent image payload for loading and error states.
     data = struct('ImagePNG',"",'Dimensions',[],'Message',"",'Histogram',[], ...
-        'PlaneCounts',[],'Colorbar',[],'Token',0,'Channels',[],'Metadata',{{}},'Properties',{{}},'Calibration',[],'DisplayHistogram',[]);
+        'PlaneCounts',[],'CanComposite',false,'Colorbar',[],'Token',0,'Channels',[],'Metadata',{{}},'Properties',{{}},'Calibration',[],'DisplayHistogram',[]);
 end
 
 function filters = imageFilters()
