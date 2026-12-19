@@ -78,7 +78,7 @@ button[aria-expanded="true"]:not(.toolbar-collapse), button[aria-pressed="true"]
     background: var(--strip);
 }
 .menu-bar, .header { border-bottom: 1px solid var(--border); }
-.menu-bar { position: relative; z-index: 2; }
+.menu-bar { position: relative; z-index: 5; }
 .header, .footer { justify-content: space-between; gap: 12px; }
 .layout-controls { display: flex; flex-wrap: wrap; justify-content: end; gap: 3px; }
 .layout-controls > button { padding-inline: 6px; }
@@ -90,19 +90,23 @@ button[aria-expanded="true"]:not(.toolbar-collapse), button[aria-pressed="true"]
     z-index: 1;
 }
 
-.file-actions {
-    position: absolute;
-    top: 100%;
-    left: 12px;
+.app-menu-popup {
+    position: fixed;
     display: grid;
     min-width: 175px;
+    max-width: 100vw;
+    max-height: 100vh;
+    overflow: auto;
     padding: 4px;
     border: 1px solid var(--border);
     border-radius: 4px;
     background: var(--raised);
     box-shadow: 0 4px 12px #0003;
 }
-.file-actions button { text-align: left; }
+.app-menu-popup button { display: flex; align-items: center; gap: 8px; text-align: left; }
+.app-menu-popup button[aria-haspopup="menu"]::after { content: "›"; margin-inline-start: auto; }
+.app-menu-popup button[role="menuitemcheckbox"]::before { content: ""; width: 1em; }
+.app-menu-popup button[aria-checked="true"]::before { content: "✓"; }
 
 .workspace { display: flex; min-height: 0; overflow: auto; }
 .rail {
