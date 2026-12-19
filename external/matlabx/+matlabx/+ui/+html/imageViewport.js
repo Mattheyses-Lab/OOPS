@@ -21,7 +21,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
  * Plane and pixel callbacks request MATLAB data; the app returns frames via
  * showImage and replies via showPixel. Callbacks are optional for static
  * images. onAction receives properties, metadata, color, lut, activate,
- * and decorationChanged. options.onViewChange receives normalized views.
+ * and decorationChanged. Plane requests include {composite} as their second
+ * argument. options.onViewChange receives normalized views.
+ * options.imageRendering selects "auto", "pixelated", or "smooth".
  */
 function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {},
     onAction = () => {}, options = {}) {
@@ -95,11 +97,14 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     let size = [0, 0];
     let scale = 1;
     let fit = true;
+    let imageRendering = "auto";
     let space = false;
     let pan = false;
     let drag;
     let cancelLoad = () => {};
     let planeNavigation = false;
+    let compositeAvailable = false;
+    let composite = false;
     let frame = {};
     let pixel;
     let sample;
@@ -364,7 +369,11 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
             ["Drawing", drawTools.map(([value,label]) => [label, () => chooseTool(value)])],
             ["Decorations", decorationTools.map(([value,label]) =>
                 [`${decorations[value] ? "Hide" : "Show"} ${label.toLowerCase()}`, () => toggleDecoration(value)])],
-            ["Channel display", [["Use channel color", () => onAction("color")], ["Use LUT", () => onAction("lut")]]]
+            ["Channel display", [
+                ...(compositeAvailable ? [[composite ? "Show single channel" : "Show composite (⌘⇧M)",
+                    () => setComposite(!composite)]] : []),
+                ["Use channel color", () => onAction("color")], ["Use LUT", () => onAction("lut")]
+            ]]
         ];
         contextMenu.replaceChildren(...sections.map(([title,actions],index) => {
             const group = document.createElement("details");
@@ -460,13 +469,26 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         });
     }
 
+    function updateImageRendering() {
+        const pixelated = imageRendering === "pixelated" ||
+            (imageRendering === "auto" && !fit && scale >= 2);
+        image.classList.toggle("is-pixelated", pixelated);
+    }
+
+    function setImageRendering(mode) {
+        if (!["auto","pixelated","smooth"].includes(mode)) {
+            throw new RangeError(`Unknown image rendering mode: ${mode}`);
+        }
+        imageRendering = mode;
+        updateImageRendering();
+    }
+
     function refreshSize() {
         if (!size[0] || !scroll.clientWidth || !scroll.clientHeight) return;
         if (fit) scale = Math.min(scroll.clientWidth / size[0], scroll.clientHeight / size[1]);
         image.style.width = `${scale * size[0]}px`;
         image.style.height = `${scale * size[1]}px`;
-        // Keep Fit smooth and reveal source pixels at higher manual zoom.
-        image.classList.toggle("is-pixelated", !fit && scale >= 2);
+        updateImageRendering();
         updateBottomInfo();
         viewGroup.update(fit ? "fit" : scale === 1 ? "actual" : "",fit || scale === 1);
         roi.render();
@@ -578,7 +600,8 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         const indices = frame.indices || coordinates;
         const dimensions = frame.dimensions || counts;
         const axes = ["C", "Z", "T"].flatMap((name, i) => dimensions[i] > 1 ? [`${name} ${indices[i]}/${dimensions[i]}`] : []);
-        topInfo.value = [frame.name, `${size[0]} × ${size[1]}`, frame.type, frame.channel, ...axes].filter(Boolean).join(" · ");
+        const channel = frame.composite ? "Composite" : frame.channel;
+        topInfo.value = [frame.name, `${size[0]} × ${size[1]}`, frame.type, channel, ...axes].filter(Boolean).join(" · ");
     }
 
     function updateBottomInfo() {
@@ -608,9 +631,20 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         const next = Math.max(1, Math.min(counts[index], value));
         if (next === coordinates[index]) return;
         coordinates[index] = next;
+        requestPlane();
+    }
+
+    function requestPlane() {
         planePending = true;
         clearPixel();
-        onPlaneChange(coordinates.slice());
+        onPlaneChange(coordinates.slice(),{ composite });
+    }
+
+    function setComposite(enabled, notify = true) {
+        const next = Boolean(enabled) && compositeAvailable;
+        if (next === composite) return;
+        composite = next;
+        if (notify) requestPlane();
     }
 
     function clearPixel() {
@@ -653,6 +687,12 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     scroll.addEventListener("scroll", clearPixel, { passive: true });
 
     root.addEventListener("keydown", event => {
+        if (event.metaKey && event.shiftKey && !event.altKey && !event.ctrlKey &&
+            event.code === "KeyM" && compositeAvailable && !image.hidden) {
+            event.preventDefault();
+            if (!event.repeat) setComposite(!composite);
+            return;
+        }
         if (event.key === "Escape") {
             clearSpace();
             chooseTool("select");
@@ -758,6 +798,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         }
     }
 
+    setImageRendering(options.imageRendering ?? "auto");
     syncCursor();
     decorationGroup.update(decorationTool,decorations[decorationTool]);
     syncDecorationChecks();
@@ -767,7 +808,20 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     });
     return {
         decorations, setDecoration, setDecorationStyle, calibration,
-        setToolbarPlacement, getView, setView, setLayer,
+        setToolbarPlacement, setImageRendering, getView, setView, setLayer, setComposite,
+        get composite() { return composite; },
+        setCompositeAvailable(available) {
+            compositeAvailable = Boolean(available);
+            if (!compositeAvailable) setComposite(false,false);
+        },
+        setToolMode(mode) {
+            if (mode === "pan") {
+                pan = true;
+                syncCursor();
+            } else if (mode === "select" || [...selectTools,...drawTools].some(([id]) => id === mode)) {
+                chooseTool(mode);
+            } else throw new RangeError(`Unknown viewport tool: ${mode}`);
+        },
         setLayerVisible(id,visible) {
             layers.get(id)?.classList.toggle("is-hidden",!visible);
         },

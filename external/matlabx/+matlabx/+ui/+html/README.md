@@ -87,6 +87,11 @@ via `setToolbarPlacement("overlay")`; use `"docked"` to restore the row.
 The toolbar can collapse in either placement. Fit uses smooth scaling and
 manual zoom at 200% and above displays pixelated previews.
 
+- Pass `options.imageRendering: "pixelated"` to show crisp pixels at every
+  zoom, including Fit. Use `"smooth"` to keep interpolation at every zoom
+  or `"auto"` for the default switch. Call `setImageRendering(mode)` to
+  change this on a mounted viewport without reloading the image.
+
 - `showImage({png, sourceSize, token, file, name, type, channel, integer,
   calibration, colorbar})` decodes a base64 PNG. Only `png` is required to
   show an image. `sourceSize` is `[width,height]` in source pixels. Supply it
@@ -94,8 +99,14 @@ manual zoom at 200% and above displays pixelated previews.
   and a new `token` when source pixel replies must be invalidated.
   The promise resolves to `"ready"`, `"stale"`, `"empty"`, or `"error"`.
 - `updateNavigation([nC,nZ,nT], enabled, [c,z,t])` sets the plane counts and
-  current indices. Navigation calls `onPlaneChange([c,z,t])` with one-based
+  current indices. Navigation calls `onPlaneChange([c,z,t], {composite})` with one-based
   indices. Implement coalescing and stale reply rejection at the bridge.
+- Call `setCompositeAvailable(true)` for compatible scalar components. The
+  context menu, Meta+Shift+M, or `setComposite(enabled)` requests a new frame.
+  The app renders the combined plane and returns it through `showImage` with
+  `composite: true` and no scalar colorbar. The demo combines components
+  additively, each with its own limits and tint or LUT, and keeps the focused
+  channel's histogram and pixel values available for inspection.
 - `onPixel({token,x,y})` requests one-based source pixels. Reply with
   `showPixel({Token,X,Y,Value})`. Text formatting and native precision stay
   with the app.
@@ -112,7 +123,10 @@ manual zoom at 200% and above displays pixelated previews.
   pointer events and own their interactions and IDs. Do this for project
   boundaries and keep them out of the browser's editable ROI store.
 - `setToolGroupVisible(name, visible)` supports `view`, `pan`, `selection`,
-  `drawing`, and `decorations`. `addToolbarButton({label, icon, onClick})`
+  `drawing`, and `decorations`. `setToolMode(mode)` activates `select`,
+  `pan`, `marquee`, `lasso`, `line`, `rect`, `circle`, `polygon`, `point`,
+  or `square`. The built-in tools operate on the viewport's editable ROIs.
+  `addToolbarButton({label, icon, onClick})`
   adds an app action. Its returned button can be updated at runtime. Pass a
   DOM element for an icon. The app can set its pressed state with
   `aria-pressed`. Custom gestures should use the exposed viewport scroll
