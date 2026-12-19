@@ -215,3 +215,11 @@ begins:
     All rights reserved.
 
 The full license terms are retained in the bundled license file.
+
+
+Plotly.js
+---------
+
+The MATLABX HTML plot host bundles Plotly.js Basic 4.1.2 under
+assets/javascript/. Plotly.js is distributed under the MIT license.
+See assets/licenses/PlotlyJS.txt for the copyright and license terms.

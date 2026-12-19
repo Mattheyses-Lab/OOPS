@@ -1,0 +1,125 @@
+<!doctype html>
+<!--
+matlabx - MATLAB utilities for app building, image display, and analysis.
+Copyright (C) 2026 William Dean
+
+This program is free software; you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation; either version 2 of the License, or (at your option)
+any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>.
+-->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Accordion</title>
+    <style>
+        :root {
+            color-scheme: light dark;
+            font: var(--FontSize, 14px) system-ui, sans-serif;
+        }
+
+        body {
+            margin: 0;
+            color: var(--TextColor, CanvasText);
+            background: var(--BackgroundColor, Canvas);
+        }
+
+        details {
+            border: var(--BorderWidth, 1px) solid var(--BorderColor, color-mix(in srgb, CanvasText 25%, Canvas));
+            border-radius: var(--BorderRadius, 6px);
+            /* Clip the header and its hover paint to the section's outer corners. */
+            overflow: hidden;
+            margin: 0 0 var(--SectionSpacing, 6px);
+            background: var(--PaneColor, Canvas);
+        }
+
+        summary {
+            padding: var(--Padding, 12px);
+            background: var(--HeaderColor, color-mix(in srgb, CanvasText 6%, Canvas));
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        summary:hover {
+            background: var(--HoverHeaderColor, color-mix(in srgb, CanvasText 12%, Canvas));
+        }
+
+        summary:focus-visible {
+            outline: 2px solid Highlight;
+            outline-offset: -2px;
+        }
+
+        .section-content {
+            margin: 0;
+            padding: var(--Padding, 12px);
+            line-height: 1.5;
+            overflow-wrap: anywhere;
+        }
+    </style>
+</head>
+<body>
+    <main id="sections"></main>
+    <script>
+        function setup(htmlComponent) {
+            const container = document.getElementById("sections");
+
+            const style = document.documentElement.style;
+            let lastContent;
+
+            function render() {
+                const data = htmlComponent.Data;
+                if (!data || !data.Style) return;
+
+                // Change CSS in place so style edits preserve focus and open sections.
+                for (const [name, value] of Object.entries(data.Style)) {
+                    if (Array.isArray(value) && value.length === 3) {
+                        const channels = value.map(channel => `${channel * 100}%`);
+                        style.setProperty(`--${name}`, `rgb(${channels.join(", ")})`);
+                    } else if (Number.isFinite(value)) {
+                        style.setProperty(`--${name}`, `${value}px`);
+                    } else {
+                        style.removeProperty(`--${name}`);
+                    }
+                }
+
+                // Rebuild the sections only when their content changes.
+                const contentKey = JSON.stringify(data.Sections);
+                if (contentKey === lastContent) return;
+                lastContent = contentKey;
+                // Keep the open state by position when MATLAB edits the section text.
+                const previous = Array.from(container.children, section => section.open);
+                const rawSections = data.Sections;
+                const sections = Array.isArray(rawSections) ? rawSections : rawSections ? [rawSections] : [];
+                const content = document.createDocumentFragment();
+
+                sections.forEach((section, index) => {
+                    const details = document.createElement("details");
+                    details.open = previous[index] ?? index === 0;
+
+                    const title = document.createElement("summary");
+                    title.textContent = section.Title;
+                    const text = document.createElement("p");
+                    text.className = "section-content";
+                    text.textContent = section.Text;
+                    details.append(title, text);
+                    content.append(details);
+                });
+
+                container.replaceChildren(content);
+            }
+
+            htmlComponent.addEventListener("DataChanged", render);
+            render();
+        }
+    </script>
+</body>
+</html>

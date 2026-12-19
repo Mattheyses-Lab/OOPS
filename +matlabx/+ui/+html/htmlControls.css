@@ -1,0 +1,98 @@
+/*
+matlabx - MATLAB utilities for app building, image display, and analysis.
+Copyright (C) 2026 William Dean
+
+This program is free software; you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation; either version 2 of the License, or (at your option)
+any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>.
+*/
+
+/* Shared htmlControls styles. The app may override CSS custom properties per document. */
+.plot-controls, .style-fields { display: grid; gap: 6px; min-width: 0; }
+.style-fields { padding: 8px; }
+.style-fields label { display: grid; gap: 3px; }
+.style-fields label:has(input[type="checkbox"]) { display: flex; align-items: center; }
+.style-fields input:not([type="checkbox"]), .style-fields select { width: 100%; min-width: 0; }
+.style-fields button { border-color: var(--border); }
+
+.display-fields { display: grid; gap: 6px; min-width: 0; margin: 0; }
+fieldset.display-fields { border: 1px solid var(--border); padding: 8px; border-radius: 5px; }
+.display-fields label { font-size: 12px; }
+.display-fields input, .display-fields select { min-width: 0; width: 100%; }
+.display-fields .overlay-check { display: flex; align-items: center; gap: 5px; }
+.display-fields .overlay-check input { width: auto; }
+.display-fields button { border-color: var(--border); }
+.lut-search { position: relative; }
+.lut-search input { padding-left: 24px; }
+.lut-search::before {
+    content: ""; position: absolute; top: 6px; left: 7px;
+    width: 8px; height: 8px; border: 1px solid currentColor; border-radius: 50%;
+    pointer-events: none;
+}
+.lut-search::after {
+    content: ""; position: absolute; top: 15px; left: 15px; width: 5px;
+    border-top: 1px solid currentColor; transform: rotate(45deg); pointer-events: none;
+}
+.lut-list { height: 160px; overflow: auto; border: 1px solid var(--border); }
+.lut-list button { display: grid; width: 100%; text-align: left; gap: 3px; padding: 4px; }
+.lut-list button[aria-selected="true"] { border-color: var(--accent, Highlight); background: var(--hover); }
+.lut-swatch { height: 8px; border-radius: 3px; background: var(--border); }
+.dual-range {
+    position: relative; height: 26px; margin-inline: 7px;
+    --limits-color: var(--accent, Highlight); --range-start: 0%; --range-end: 100%;
+}
+.dual-range::before, .dual-range::after {
+    content: ""; position: absolute; top: 11px; height: 4px; border-radius: 4px;
+    pointer-events: none;
+}
+.dual-range::before { inset-inline: 0; background: var(--border); }
+.dual-range::after {
+    left: var(--range-start); right: calc(100% - var(--range-end)); background: var(--limits-color);
+}
+.dual-range input { position: absolute; z-index: 1; inset: 0; width: calc(100% + 14px); margin: 0 -7px; appearance: none; background: transparent; pointer-events: none; }
+.dual-range input::-webkit-slider-thumb {
+    appearance: none; pointer-events: auto; height: 14px; width: 14px; border-radius: 50%;
+    background: var(--limits-color); border: 1px solid CanvasText; cursor: ew-resize;
+}
+.dual-range input:focus { z-index: 2; }
+.limit-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; }
+.contrast-actions { display: flex; justify-content: space-between; gap: 2px; }
+.contrast-actions .viewport-icon-button { width: 32px; height: 32px; }
+.contrast-actions svg { display: block; width: 25px; height: 25px; }
+.display-histogram {
+    display: block; width: 100%; height: 66px; color: CanvasText; touch-action: none;
+    border: 1px solid var(--border); background: color-mix(in srgb,Canvas 87%,CanvasText);
+}
+.display-histogram .histogram-range-background { fill: color-mix(in srgb,Canvas 82%,white); }
+.display-histogram .histogram-bars {
+    fill: var(--histogram-tint,CanvasText); stroke: #555; stroke-width: .6;
+    vector-effect: non-scaling-stroke;
+}
+
+.display-dropdown { min-width: 0; }
+.display-dropdown > button {
+    width: 100%; display: flex; align-items: center; justify-content: space-between;
+    gap: 6px; text-align: left;
+}
+:root[data-theme-id] .display-dropdown > button:not(:hover):not([aria-expanded="true"]) {
+    background: var(--button-background);
+}
+.display-dropdown-menu {
+    position: fixed; z-index: 6; display: grid;
+    max-height: 200px; overflow: auto;
+    background: var(--surface, Canvas); border: 1px solid var(--border); border-radius: 4px;
+    box-shadow: 0 3px 8px #0004;
+}
+.display-dropdown-menu button { text-align: left; border: 0; }
+.display-dropdown-menu button[aria-selected="true"] { background: var(--hover); }
+.pane-bar .display-dropdown-menu button { white-space: nowrap; }
+.display-histogram [data-limit] { cursor: ew-resize; }

@@ -1,0 +1,188 @@
+/*
+matlabx - MATLAB utilities for app building, image display, and analysis.
+Copyright (C) 2026 William Dean
+
+This program is free software; you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation; either version 2 of the License, or (at your option)
+any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>.
+*/
+
+.image-viewport {
+    display: grid;
+    grid-template-rows: auto auto minmax(0,1fr);
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+}
+.image-viewport-toolbar {
+    grid-row: 1;
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
+    padding: 3px 6px;
+    background: var(--strip, Canvas);
+}
+.image-viewport-toolbar { border-bottom: 1px solid var(--border, GrayText); }
+.image-viewport-toolbar.is-overlay {
+    position: absolute;
+    z-index: 2;
+    width: max-content;
+    max-width: 100%;
+    background: transparent;
+    border: 1px solid var(--border, GrayText);
+    border-radius: 4px;
+}
+.image-viewport-toolbar.is-overlay > button,
+.image-viewport-toolbar.is-overlay :is(.toolbar-tools > button, .viewport-tool-group > button) {
+    --button-highlight: rgb(0 0 0 / 55%);
+}
+.image-viewport-top-info { grid-row: 2; }
+.image-viewport-body { grid-row: 3; position: relative; display: flex; min-width: 0; min-height: 0; background: #000; color: #fff; }
+.image-viewport-scroll { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; overflow: auto; }
+.image-viewport-scroll[data-pointer-focus]:focus { outline: none; }
+.image-viewport-scroll.is-fit { overflow: hidden; }
+.image-viewport-scroll.can-pan { cursor: grab; }
+.image-viewport-scroll.is-drawing { cursor: crosshair; }
+.image-viewport-scroll:not(.can-pan):not(.is-drawing) [data-overlay]:not([data-handle]) { cursor: move; }
+.image-viewport-scroll.is-panning { cursor: grabbing; user-select: none; }
+.image-viewport-stage { position: relative; flex: none; margin: auto; }
+.image-viewport-picture { display: block; max-width: none; max-height: none; user-select: none; }
+.image-viewport-picture.is-pixelated { image-rendering: pixelated; }
+.image-viewport-rois, .image-viewport-layer { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+.image-viewport-layer.is-hidden, .image-viewport-stage:has(.image-viewport-picture[hidden]) .image-viewport-layer { display: none; }
+.image-viewport-message { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%,-50%); margin: 0; text-align: center; pointer-events: none; }
+.image-viewport-map {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    width: 66px;
+    height: 52px;
+    padding: 4px;
+    display: grid;
+    place-items: center;
+    background: var(--viewport-indicator-background, transparent);
+    border-radius: 3px;
+    pointer-events: none;
+}
+.image-viewport-bounds { position: relative; border: 1px solid #ddd; }
+.image-viewport-visible { position: absolute; border: 1px solid #fff; background: #ffffff38; }
+
+.image-viewport-gradient { flex: none; width: 12px; border: 1px solid #aaa; }
+.image-viewport-labels {
+    display: flex; flex-direction: column; justify-content: space-between;
+    overflow: hidden; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums;
+}
+
+.image-viewport-overlays {
+    position: absolute;
+    overflow: hidden;
+    pointer-events: none;
+    color: white;
+    font-size: 12px;
+}
+.image-viewport-top-info, .image-viewport-bottom-info {
+    padding: 3px 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 12px;
+}
+.image-viewport-top-info {
+    background: #000;
+    color: #fff;
+}
+.image-viewport-bottom-info {
+    position: absolute;
+    inset: auto 0 0;
+    background: #000a;
+    z-index: 1;
+    pointer-events: none;
+}
+.image-viewport-colorbar {
+    position: absolute;
+    top: calc(6px + var(--image-toolbar-height, 0px));
+    bottom: 27px;
+    right: 4px;
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    background: var(--viewport-colorbar-background, transparent);
+}
+
+.image-context-menu, .plot-context-menu {
+    position: fixed;
+    z-index: 4;
+    max-height: min(430px,85vh);
+    overflow: auto;
+    display: grid;
+    min-width: 170px;
+    padding: 4px;
+    background: var(--raised, Canvas);
+    color: var(--text, CanvasText);
+    border: 1px solid var(--border, GrayText);
+    border-radius: 5px;
+    box-shadow: 0 5px 16px #0005;
+}
+.image-context-menu button, .plot-context-menu button { text-align: left; }
+
+.viewport-tool-group { position: relative; display: inline-flex; }
+.viewport-icon-button { display: grid; place-items: center; width: 29px; height: 29px; padding: 0; }
+.viewport-icon-button span { font-size: 12px; }
+.viewport-menu-toggle { display: grid; place-items: center; padding: 0 3px; min-width: 15px; }
+.viewport-menu-toggle::after, .display-dropdown > button::after, .toolbar-collapse::after {
+    content: "";
+    flex: none;
+    width: 8px;
+    height: 8px;
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='m1 2.5 3 3 3-3' fill='none' stroke='black' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.toolbar-tools { display: flex; flex-wrap: wrap; align-items: center; gap: inherit; min-width: 0; }
+.toolbar-collapse { flex: none; }
+.toolbar-collapse::after { transform: rotate(90deg); }
+.toolbar-collapse[aria-expanded="true"]::after { transform: rotate(-90deg); }
+.viewport-tool-group > .viewport-icon-button { border-radius: 4px 0 0 4px; }
+.viewport-tool-group > .viewport-menu-toggle {
+    border-radius: 0 4px 4px 0;
+    border-left-width: 0;
+}
+.image-viewport-toolbar :is(.toolbar-tools > button, .toolbar-collapse), .viewport-tool-group > button {
+    border-color: var(--border, GrayText);
+}
+.viewport-tool-menu {
+    position: absolute; z-index: 5; top: 100%; left: 0; min-width: 130px;
+    display: grid; padding: 3px; background: var(--raised, Canvas); color: var(--text, CanvasText);
+    border: 1px solid var(--border,GrayText); border-radius: 4px; box-shadow: 0 3px 8px #0004;
+}
+.viewport-tool-menu button { display: flex; align-items: center; gap: 7px; text-align: left; }
+[data-icon] {
+    display: inline-block; width: 17px; height: 17px; flex: none;
+    color: inherit;
+}
+
+[data-icon] svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+
+.image-viewport-map { width: var(--indicator-width,66px); height: calc(var(--indicator-width,66px) - 14px); }
+.image-viewport-gradient { width: var(--colorbar-width,12px); }
+.image-viewport-bottom-info {
+    background: var(--viewport-info-background,#000a);
+    color: var(--viewport-info-color,#fff);
+    font-size: var(--viewport-info-size,12px);
+}
+.image-scale-bar {
+    position: absolute; bottom: 26px; left: 8px; color: var(--viewport-scale-color,#fff);
+    text-align: center; white-space: nowrap; filter: drop-shadow(0 1px 1px #000);
+}
+.image-scale-bar > div { border-bottom: var(--viewport-scale-width,2px) solid currentColor; }
+.image-context-menu details { border: 0; }
+.image-context-menu summary { background: transparent; padding: 4px 7px; font-weight: 600; }
+.image-context-menu details button { display: block; width: 100%; padding-left: 20px; }

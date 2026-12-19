@@ -1,0 +1,170 @@
+# MATLABX HTML workspace
+
+The workspace components run in a single MATLAB `uihtml` document. MATLAB owns
+files, project state, analysis, and source pixels. JavaScript owns layout, pointer
+interaction, and rendering. The image viewer demo connects these layers using sample
+plot data and a real MATLAB image loader.
+
+```matlab
+fig = matlabx.ui.html.demos.imageViewerDemo();
+fig = matlabx.ui.html.demos.imageViewerDemo("data.tif",Theme="midnight");
+```
+
+## Load the shared components
+
+Pass trusted app markup and source to `matlabx.ui.html.document`. Markup is a
+complete HTML document with closing `</head>` and `</body>` tags. Supply the
+app's `setup(htmlComponent)` function through `Scripts` and keep application
+data in `uihtml.Data` or named events. The document function embeds MATLABX
+styles, scripts, and viewport icons. `IncludePlotly=true` adds the local,
+MIT-licensed Plotly.js Basic bundle. It requires no CDN.
+
+```matlab
+source = matlabx.ui.html.document(markup,Styles=appCSS,Scripts=appJS, ...
+    IncludePlotly=true,Theme="midnight");
+component = uihtml(parent,HTMLSource=source,HTMLEventReceivedFcn=@onUIEvent);
+```
+
+All JavaScript factories are available to the app's script in that document.
+Mount each component once and update it through its API. Components share
+the lifetime of their `uihtml` document. Use the demo as a reference for assembling a full workspace.
+
+## App shell
+
+`createAppShell(root, panes, options)` binds an app-authored header, workspace,
+and rails. `panes` is an array of elements already mounted under `.views`.
+The layout picker is an empty `.layout-controls` element. Inside `.workspace`,
+each side can have a `[data-rail="left"]` or `[data-rail="right"]` element, a
+matching `[data-resize-side]` separator, and sidebar elements. Rail buttons
+use `aria-controls` to name a sidebar ID, and `aria-expanded="true"` opens an
+initial panel. Use `.left-panel` and `.right-panel` for sidebar sizing.
+
+- `shell.setLayout(id)` applies the layout. Call it once after construction.
+  `htmlShellLayouts()` lists the 12 standard presets and their IDs. The shell
+  offers the presets supported by the supplied pane count.
+- To define custom presets, pass `options.layouts` as
+  `{id, label, tiles}` records. `tiles` is a rectangular matrix of one-based
+  pane IDs. Repeated IDs must describe a rectangle. For example,
+  `[[1,1,2,3],[1,1,4,5]]` gives a single left pane and four right panes.
+  Supply app content separately so a preset can set both layout and content.
+- `onLayoutChange({id, visible, revealed})` runs after visibility is updated.
+  Pane IDs stay stable and hidden panes keep their state. Use `visible` to
+  decide which renderers to refresh and which panes are eligible for linking.
+- `shell.sidebars.left/right` expose `activate(panelID)`, `setVisible(panelID,
+  visible)`, `setWidth(px)`, and read-only `width`. Pass a null ID to close.
+  Hiding an open rail item closes its sidebar and retains the width. Opening
+  a different panel on the same side uses that side's remembered width.
+  The default bounds are 180–440 CSS px, with 235 px left and 240 px right.
+  Override through `options.sidebars.left/right` using `width`, `minimum`,
+  and `maximum`.
+
+The shell leaves menu commands, pane contents, log records, and sidebar
+controls to the app. The demo's HTML shows the expected DOM structure.
+
+## Image viewport
+
+`createImageViewport(parent, onPlaneChange, onPixel, onAction, options)`
+mounts the image, toolbar, title, pixel info, decorations, and editable ROIs.
+The default toolstrip is above the viewport. It can float over the visible image
+via `setToolbarPlacement("overlay")`; use `"docked"` to restore the row.
+The toolbar can collapse in either placement. Fit uses smooth scaling and
+manual zoom at 200% and above displays pixelated previews.
+
+- `showImage({png, sourceSize, token, file, name, type, channel, integer,
+  calibration, colorbar})` decodes a base64 PNG. Only `png` is required to
+  show an image. `sourceSize` is `[width,height]` in source pixels. Supply it
+  if a live preview is subsampled. Use a stable `file` key for editable ROIs
+  and a new `token` when source pixel replies must be invalidated.
+  The promise resolves to `"ready"`, `"stale"`, `"empty"`, or `"error"`.
+- `updateNavigation([nC,nZ,nT], enabled, [c,z,t])` sets the plane counts and
+  current indices. Navigation calls `onPlaneChange([c,z,t])` with one-based
+  indices. Implement coalescing and stale reply rejection at the bridge.
+- `onPixel({token,x,y})` requests one-based source pixels. Reply with
+  `showPixel({Token,X,Y,Value})`. Text formatting and native precision stay
+  with the app.
+- `getView()` returns `{fit,scale,center}` once an image is visible. Scale is
+  CSS pixels per source pixel. Center is normalized to the source extent.
+  `options.onViewChange` is coalesced per browser animation frame.
+  `setView(state)` applies a linked view silently by default. Use an explicit
+  coordinate transform when linking crops or resampled images.
+- `setLayer(id, svg)` attaches an app-owned SVG behind the editable ROIs,
+  with a `0 0 width height` viewBox in source pixel-edge coordinates.
+  Update the SVG when the app's data changes. `setLayerVisible(id, visible)`
+  toggles it and `setLayer(id, null)` removes it. Passive layers have no
+  pointer targets by default. An app can opt individual SVG elements into
+  pointer events and own their interactions and IDs. Do this for project
+  boundaries and keep them out of the browser's editable ROI store.
+- `setToolGroupVisible(name, visible)` supports `view`, `pan`, `selection`,
+  `drawing`, and `decorations`. `addToolbarButton({label, icon, onClick})`
+  adds an app action. Its returned button can be updated at runtime. Pass a
+  DOM element for an icon. The app can set its pressed state with
+  `aria-pressed`. Custom gestures should use the exposed viewport scroll
+  element and coordinate their input with the existing ROI tools.
+- `setDecoration` and `setDecorationStyle` control the indicator, colorbar,
+  scale bar, and pixel info. A calibration is `{Value, Unit}` per source
+  pixel. The action callback handles requests such as properties, metadata,
+  display color mode, and pane activation.
+
+## Plot host
+
+`createPlotHost(element,{onEvent,onToolbarPlacement})` mounts Plotly in a
+sized pane and owns its custom toolbar and context menu. The app supplies
+plot specifications through `host.setSource(id, build)`, where `build`
+receives `{revision}` and returns Plotly `traces`, `layout`, and optional
+`config`.
+
+- Reuse the source ID and call `host.request()` when data or settings
+  change. Use the host revision in any explicit per-axis `uirevision`
+  so reset restores the configured limits. Include app data and settings
+  revisions when a change should discard interactive zoom. Call
+  `host.setSource("", undefined)` when unmounting the content from a pane.
+- Set `interactions` to a subset of `zoom`, `pan`, `select`, and `lasso`
+  supported by the plot. An empty array leaves only Reset. Set
+  `interactionRevision` when a settings update should clear a toolbar-selected
+  drag mode. Toolbar placement (`docked` or `overlay`) and visibility
+  (`show`, `hover`, `hide`) also come from the plot specification. Add
+  app-specific entries with `contextActions: [{label,run}]`.
+- `onEvent` forwards Plotly click, hover, unhover, selected, deselect, and
+  relayout events. Use trace `customdata` to carry app-defined object IDs and let
+  the app decide what to select. Keep app settings separate from
+  interactive ranges unless the user explicitly saves those ranges.
+- `host.toImage({format:"svg",width,height})` returns a Plotly data URL
+  for the last completed render. The app owns file writing, clipboard
+  integration, and export sizing policy. The bundled Basic build supports
+  the trace types exercised by the demo. Verify new trace types in that build.
+
+The demo has example histogram, scatter, violin/swarm, and polar histogram
+specification providers. Each app supplies its own plot specifications and data.
+
+## Display controls, log and themes
+
+- `createImageDisplayControls(parent, options)` provides the channel editor,
+  color/LUT picker, histogram, dual-thumb slider, numeric limits, and Auto,
+  Keep Auto, Lock, and Reset actions. Use `sections` to hide channel, color
+  or limits controls and `methods` to supply autoscale choices. Implement
+  `onChannel`, `onStyle(channel, live)`, `onAuto(channel, method)`, and
+  `requestPreviews` to connect to app rendering. The controller takes one-based
+  channel records with `Name`, `Scalar`, `Integer`, `Range`, `NativeRange`,
+  `Color`, and optional `Limits`; LUT records use `Category` and `Name`.
+  Histograms use `{Counts,Domain}`, and LUT previews use `{Category,Name,Colors}`.
+  See the demo for the `load`, `settings`, `result`, and `previews` flow.
+  The controller manages display policy, while the app computes limits and
+  decides when to apply them across images and planes.
+- To use just the visual building blocks, call `createHTMLDropdown` on an
+  app-owned select, use `paintContrastIcons` for the `data-contrast-icon`
+  markers, and reuse the dual-range CSS with `--range-start`, `--range-end`,
+  and `--limits-color`. Each remains usable without the full display editor.
+- `createLogConsole(detailsElement, entriesElement)` accepts `setHistory`
+  and `append` with plain text records. `matlabx.ui.html.logRecord` converts a
+  MATLABX logger entry. Subscribe to `Logger.EntryAdded`, retain the
+  listener, and delete it when the app closes. The console does not modify
+  existing sinks. `renderImageInspector` and `createHTMLColorPicker` are also
+  included in the bundle.
+- The default palette matches the prototype's browser light/dark styling.
+  An explicit MATLABX theme applies registry roles to the document.
+  For live changes send `matlabx.ui.html.themeData(selection)` and call
+  `applyHTMLTheme(document.documentElement, event.Data)`. Call `request()`
+  on plots that use the host's theme-derived default colors. Pass a registry
+  ID or a customized MATLABX Theme. The theme is
+  document-local, so multiple apps can use different themes simultaneously.
+  Apply the same theme separately to MATLAB-owned dialogs if desired.

@@ -1,0 +1,184 @@
+<!doctype html>
+<!--
+matlabx - MATLAB utilities for app building, image display, and analysis.
+Copyright (C) 2026 William Dean
+
+This program is free software; you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation; either version 2 of the License, or (at your option)
+any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>.
+-->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>HTML Image Viewer</title>
+</head>
+<body>
+    <div class="menu-bar">
+        <button id="file-menu" aria-expanded="false" aria-controls="file-actions">File</button>
+        <div id="file-actions" class="file-actions" hidden>
+            <button id="open-images">Open Images…</button>
+            <button id="save-image" disabled>Save Image As…</button>
+        </div>
+    </div>
+    <header class="header">
+        <strong>Image Viewer</strong>
+        <div class="layout-controls" role="group" aria-label="Pane layout"></div>
+    </header>
+    <main class="workspace">
+        <nav class="rail" data-rail="left" aria-label="Left panels">
+            <button class="rail-button" aria-label="Images" title="Images" aria-expanded="true" aria-controls="images-panel">▤</button>
+            <button class="rail-button" aria-label="Image details" title="Image details" aria-expanded="false" aria-controls="details-panel">ⓘ</button>
+        </nav>
+        <aside id="images-panel" class="panel left-panel">
+            <label for="image-list">Images</label>
+            <select id="image-list" size="8" aria-label="Loaded images"></select>
+        </aside>
+        <aside id="details-panel" class="panel left-panel image-inspector" hidden>
+            <h2>Image details</h2>
+            <details id="image-properties" open><summary>Properties</summary><div id="image-properties-tree">No image selected</div></details>
+            <details id="image-metadata"><summary>Metadata</summary><div id="image-metadata-tree"></div></details>
+        </aside>
+        <div class="sidebar-resizer" data-resize-side="left" role="separator" aria-label="Resize left sidebar" aria-orientation="vertical" tabindex="0"></div>
+        <div class="views" id="views"></div>
+        <template id="pane-template">
+            <section class="content-pane">
+                <div class="pane-bar">
+                    <select data-content aria-label="Pane content">
+                        <option value="image">Image</option>
+                        <option value="histogram">Image histogram</option>
+                        <option value="polar">Polar Histogram</option>
+                        <option value="scatter">Scatter</option>
+                        <option value="violin">Violin + Swarm</option>
+                    </select>
+                </div>
+                <div class="image-host"></div>
+                <section class="plot-view" aria-label="Plot" hidden></section>
+            </section>
+        </template>
+        <div class="sidebar-resizer" data-resize-side="right" role="separator" aria-label="Resize right sidebar" aria-orientation="vertical" tabindex="0"></div>
+        <aside id="display-panel" class="panel right-panel">
+            <h2>Image Display</h2>
+            <div id="image-display-controls"></div>
+        </aside>
+        <aside id="overlay-panel" class="panel right-panel" hidden>
+            <h2>Overlays</h2>
+            <div class="display-fields">
+                <details open>
+                    <summary>Base appearance</summary>
+                    <div class="style-fields">
+                        <label for="overlay-stroke">Outline color</label><input id="overlay-stroke" type="color" value="#ffff00">
+                        <label for="overlay-width">Outline width</label><input id="overlay-width" type="number" min="0.5" max="8" step="0.5" value="1">
+                        <label for="overlay-fill">Fill opacity</label><input id="overlay-fill" type="range" min="0" max="0.7" step="0.05" value="0">
+                    </div>
+                </details>
+                <details>
+                    <summary>Handle style</summary>
+                    <div class="style-fields">
+                        <label for="overlay-handle-size">Handle size</label><input id="overlay-handle-size" type="number" min="4" max="24" value="6">
+                        <label for="overlay-handle-shape">Handle shape</label>
+                        <select id="overlay-handle-shape"><option value="circle">Circle</option><option value="square" selected>Square</option><option value="diamond">Diamond</option></select>
+                        <label for="overlay-handle-color">Handle fill</label><input id="overlay-handle-color" type="color" value="#ffffff">
+                        <label for="overlay-handle-border">Handle border</label><input id="overlay-handle-border" type="color" value="#000000">
+                    </div>
+                </details>
+                <label class="overlay-check"><input id="overlay-activate" type="checkbox"> Activate on selection</label>
+                <details>
+                    <summary>Selected style</summary>
+                    <div class="style-fields">
+                        <label for="overlay-selected-stroke">Outline color</label><input id="overlay-selected-stroke" type="color" value="#00ffff">
+                        <label for="overlay-selected-width">Outline width</label><input id="overlay-selected-width" type="number" min="0.5" max="12" step="0.5" value="1">
+                        <label for="overlay-selected-fill">Fill opacity</label><input id="overlay-selected-fill" type="range" min="0" max="1" step="0.01" value="0">
+                    </div>
+                </details>
+                <details>
+                    <summary>Hover style</summary>
+                    <div class="style-fields">
+                        <label class="overlay-check"><input id="overlay-use-hover" type="checkbox"> Use separate hover style</label>
+                        <label for="overlay-hover-stroke">Outline color</label><input id="overlay-hover-stroke" type="color" value="#41efff">
+                        <label for="overlay-hover-width">Outline width</label><input id="overlay-hover-width" type="number" min="0.5" max="12" step="0.5" value="2">
+                        <label for="overlay-hover-fill">Fill opacity</label><input id="overlay-hover-fill" type="range" min="0" max="1" step="0.01" value="0.20">
+                    </div>
+                </details>
+                <button id="overlay-clear">Clear selection</button>
+                <button id="overlay-delete">Delete selected or active</button>
+            </div>
+        </aside>
+        <aside id="decorations-panel" class="panel right-panel" hidden>
+            <h2>Decorations</h2>
+            <details open><summary>Viewport indicator</summary><div class="style-fields">
+                <label><input data-decoration="indicator" type="checkbox" checked> Show indicator</label>
+                <label for="indicator-size">Width (px)</label><input id="indicator-size" type="number" min="40" max="160" value="66">
+                <label for="indicator-background">Background color</label><input id="indicator-background" type="color" value="#111111">
+                <label for="indicator-opacity">Background opacity</label><input id="indicator-opacity" type="range" min="0" max="1" step="0.05" value="0">
+            </div></details>
+            <details><summary>Colorbar</summary><div class="style-fields">
+                <label><input data-decoration="colorbar" type="checkbox" checked> Show colorbar</label>
+                <label for="colorbar-width">Bar width (px)</label><input id="colorbar-width" type="number" min="5" max="36" value="12">
+                <label for="colorbar-background">Background color</label><input id="colorbar-background" type="color" value="#000000">
+                <label for="colorbar-opacity">Background opacity</label><input id="colorbar-opacity" type="range" min="0" max="1" step="0.05" value="0">
+            </div></details>
+            <details><summary>Scale bar</summary><div class="style-fields">
+                <label><input data-decoration="scale" type="checkbox"> Show scale bar</label>
+                <label for="scale-length">Length (0 for automatic)</label><input id="scale-length" type="number" min="0" step="any" value="0">
+                <label for="scale-pixel">Pixel size override</label><input id="scale-pixel" type="number" min="0" step="any" placeholder="Use metadata">
+                <label for="scale-unit">Override unit</label><input id="scale-unit" type="text" placeholder="e.g. µm">
+                <label for="scale-color">Color</label><input id="scale-color" type="color" value="#ffffff">
+                <label for="scale-width">Line width (px)</label><input id="scale-width" type="number" min="1" max="8" value="2">
+                <output id="scale-calibration"></output>
+            </div></details>
+            <details><summary>Pixel Info</summary><div class="style-fields">
+                <label><input data-decoration="info" type="checkbox" checked> Show pixel info</label>
+                <label for="info-size">Text size (px)</label><input id="info-size" type="number" min="8" max="24" value="12">
+                <label for="info-color">Text color</label><input id="info-color" type="color" value="#ffffff">
+                <label for="info-background">Background color</label><input id="info-background" type="color" value="#000000">
+                <label for="info-opacity">Background opacity</label><input id="info-opacity" type="range" min="0" max="1" step="0.05" value="0.65">
+            </div></details>
+        </aside>
+        <aside id="histogram-panel" class="panel right-panel" hidden>
+            <h2>Histogram</h2>
+            <div class="plot-controls"></div>
+        </aside>
+        <aside id="polar-panel" class="panel right-panel" hidden>
+            <h2>Polar Histogram</h2>
+            <div class="plot-controls"></div>
+        </aside>
+        <aside id="scatter-panel" class="panel right-panel" hidden>
+            <h2>Scatter</h2>
+            <div class="plot-controls"></div>
+        </aside>
+        <aside id="violin-panel" class="panel right-panel" hidden>
+            <h2>Violin + Swarm</h2>
+            <div class="plot-controls"></div>
+        </aside>
+        <nav class="rail" data-rail="right" aria-label="Right panels">
+            <button class="rail-button" aria-label="Image Display" title="Image Display" aria-expanded="true" aria-controls="display-panel">▣</button>
+            <button class="rail-button" aria-label="Overlays" title="Overlays" aria-expanded="false" aria-controls="overlay-panel">⬡</button>
+            <button class="rail-button" aria-label="Decorations" title="Decorations" aria-expanded="false" aria-controls="decorations-panel">⊞</button>
+            <button class="rail-button" aria-label="Histogram" title="Histogram" aria-expanded="false" aria-controls="histogram-panel">▥</button>
+            <button class="rail-button" aria-label="Polar Histogram" title="Polar Histogram" aria-expanded="false" aria-controls="polar-panel">◉</button>
+            <button class="rail-button" aria-label="Scatter" title="Scatter" aria-expanded="false" aria-controls="scatter-panel">⠒</button>
+            <button class="rail-button" aria-label="Violin and Swarm" title="Violin + Swarm" aria-expanded="false" aria-controls="violin-panel">⋮</button>
+        </nav>
+    </main>
+    <details id="log-console" class="log-console">
+        <summary>Log</summary>
+        <div class="log-body">
+            <div id="log-entries" class="log-entries" role="log" aria-label="MATLABX log" tabindex="0"></div>
+            <button id="log-sample" type="button">Generate sample entries</button>
+        </div>
+    </details>
+    <footer class="footer" aria-live="polite">
+        <span id="status">No image selected</span><span id="count">0 images</span>
+    </footer>
+</body>
+</html>

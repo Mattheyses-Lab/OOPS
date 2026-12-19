@@ -1,0 +1,56 @@
+/*
+matlabx - MATLAB utilities for app building, image display, and analysis.
+Copyright (C) 2026 William Dean
+
+This program is free software; you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation; either version 2 of the License, or (at your option)
+any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>.
+*/
+
+/* Shared plotHost styles. The app may override CSS custom properties per document. */
+.plot-view {
+    position: relative;
+    display: grid;
+    grid-template-rows: auto minmax(0,1fr);
+    min-width: 0;
+    min-height: 0;
+}
+.plot-frame { grid-row: 2; position: relative; min-height: 0; }
+.plot-toolbar {
+    display: flex; align-items: flex-start; gap: 5px; padding: 3px 6px;
+    background: var(--strip); border-bottom: 1px solid var(--border);
+}
+.plot-toolbar.is-overlay {
+    position: absolute; z-index: 2; top: 56px; right: 18px;
+    max-width: calc(100% - 18px);
+    background: transparent;
+    color: #000;
+    border: 1px solid var(--border); border-radius: 4px;
+}
+.plot-toolbar.is-overlay :is(.toolbar-tools > button, .toolbar-collapse) {
+    --button-highlight: rgb(0 0 0 / 55%);
+    --button-highlight-color: #fff;
+}
+.plot-toolbar button { border-color: var(--border); }
+.content-pane:not(:hover):not(:focus-within) .plot-toolbar.is-hover:not(:has(.toolbar-collapse[aria-expanded="false"])) { opacity: 0; }
+.plot { position: absolute; inset: 0; }
+.plot-status {
+    position: absolute;
+    inset: auto 8px 8px;
+    margin: 0;
+    padding: 4px 8px;
+    color: CanvasText;
+    background: var(--surface, Canvas);
+    border: 1px solid var(--border);
+    overflow-wrap: anywhere;
+}
+.plot-status:empty { display: none; }
