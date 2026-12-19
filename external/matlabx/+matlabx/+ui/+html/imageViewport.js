@@ -120,6 +120,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     let pendingPixel;
     let requestedPixel;
     let planePending = false;
+    let roiNeedsLayout = false;
     const decorations = { colorbar: true, info: true, indicator: true, scale: false };
     let decorationTool = "colorbar";
     let decorationStyle = {};
@@ -579,12 +580,20 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     function refreshSize() {
         if (!size[0] || !scroll.clientWidth || !scroll.clientHeight) return;
         if (fit) scale = Math.min(scroll.clientWidth / size[0], scroll.clientHeight / size[1]);
-        image.style.width = `${scale * size[0]}px`;
-        image.style.height = `${scale * size[1]}px`;
+        const width = `${scale * size[0]}px`;
+        const height = `${scale * size[1]}px`;
+        const resized = image.style.width !== width || image.style.height !== height;
+        if (resized) {
+            image.style.width = width;
+            image.style.height = height;
+        }
         updateImageRendering();
         updateBottomInfo();
         viewGroup.update(fit ? "fit" : scale === 1 ? "actual" : "",fit || scale === 1);
-        roi.render();
+        if (resized || roiNeedsLayout) {
+            roi.render();
+            roiNeedsLayout = false;
+        }
         updateIndicator();
     }
 
@@ -866,7 +875,10 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
             if (!active) return "stale";
             const sourceSize = data.sourceSize?.length ? data.sourceSize : [preview.naturalWidth, preview.naturalHeight];
             const changedSize = size[0] !== sourceSize[0] || size[1] !== sourceSize[1];
-            if (changedSize || frame.file !== data.file) setMask(null);
+            if (changedSize || frame.file !== data.file) {
+                setMask(null);
+                roiNeedsLayout = true;
+            }
             size = sourceSize;
             image.src = url;
             image.alt = data.name || "Selected image";
