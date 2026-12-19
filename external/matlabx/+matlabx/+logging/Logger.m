@@ -94,6 +94,11 @@ classdef Logger < handle
         LastFlushTic (1,1) uint64 = uint64(0)
     end
 
+    events
+        % Fired after an entry is stored and offered to the configured sinks.
+        EntryAdded
+    end
+
     methods
         function self = Logger(opts)
             arguments
@@ -244,6 +249,7 @@ classdef Logger < handle
             if queued
                 self.maybeFlush_();
             end
+            notify(self,'EntryAdded',matlabx.logging.LogEntryData(e));
         end
 
         function set.Level(self, value), self.Level = matlabx.logging.Logger.normalizeLevel(value); end

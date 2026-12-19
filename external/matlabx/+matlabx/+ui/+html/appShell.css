@@ -1,0 +1,180 @@
+/*
+matlabx - MATLAB utilities for app building, image display, and analysis.
+Copyright (C) 2026 William Dean
+
+This program is free software; you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation; either version 2 of the License, or (at your option)
+any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>.
+*/
+
+/* Workspace layout and base control styles. Theme roles are document-local. */
+:root {
+    color-scheme: light;
+    font: 14px system-ui, sans-serif;
+    color: var(--text);
+    background: var(--window);
+    --strip: color-mix(in srgb, CanvasText 8%, Canvas);
+    --border: color-mix(in srgb, CanvasText 22%, Canvas);
+    --hover: color-mix(in srgb, CanvasText 13%, Canvas);
+    --pane-strip-height: 28px;
+    --window: Canvas;
+    --surface: Canvas;
+    --raised: Canvas;
+    --text: CanvasText;
+    --accent: Highlight;
+}
+
+:root[data-theme="dark"] {
+    color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+    margin: 0;
+    height: 100vh;
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+}
+
+button, select, input { font: inherit; }
+
+button {
+    padding: 5px 10px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: inherit;
+    background: transparent;
+    cursor: pointer;
+}
+button:hover:not(:disabled),
+.viewport-tool-group:has(> button:hover:not(:disabled)) > button:not(:disabled) {
+    background: var(--button-highlight, var(--hover));
+    color: var(--button-highlight-color, inherit);
+}
+button:disabled { opacity: .5; cursor: default; }
+button[aria-expanded="true"]:not(.toolbar-collapse), button[aria-pressed="true"],
+.viewport-tool-group > button[aria-pressed="true"] + .viewport-menu-toggle {
+    background: var(--button-highlight, var(--hover));
+    color: var(--button-highlight-color, inherit);
+    border-color: var(--border);
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.menu-bar, .header, .footer {
+    display: flex;
+    align-items: center;
+    padding: 4px 12px;
+    background: var(--strip);
+}
+.menu-bar, .header { border-bottom: 1px solid var(--border); }
+.menu-bar { position: relative; z-index: 2; }
+.header, .footer { justify-content: space-between; gap: 12px; }
+.layout-controls { display: flex; flex-wrap: wrap; justify-content: end; gap: 3px; }
+.layout-controls > button { padding-inline: 6px; }
+.layout-icon { display: block; width: 18px; height: 14px; border: 1px solid currentColor; border-radius: 2px; }
+.footer {
+    min-height: 30px;
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -2px 6px #0002;
+    z-index: 1;
+}
+
+.file-actions {
+    position: absolute;
+    top: 100%;
+    left: 12px;
+    display: grid;
+    min-width: 175px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--raised);
+    box-shadow: 0 4px 12px #0003;
+}
+.file-actions button { text-align: left; }
+
+.workspace { display: flex; min-height: 0; overflow: auto; }
+.rail {
+    flex: 0 0 44px;
+    width: 44px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 5px;
+    background: var(--strip);
+}
+.rail-button { width: 34px; height: 34px; padding: 0; font-size: 20px; }
+.rail:first-child { box-shadow: inset -1px 0 var(--border); }
+.rail:last-child { box-shadow: inset 1px 0 var(--border); }
+
+.panel {
+    flex: 0 0 210px;
+    width: 210px;
+    overflow: auto;
+    padding: 12px;
+    background: var(--surface);
+}
+.left-panel { border-inline-end: 1px solid var(--border); }
+.right-panel { border-inline-start: 1px solid var(--border); }
+.panel h2, .panel > label { display: block; font-size: 1em; font-weight: 650; margin: 0 0 10px; }
+.panel dd { margin: 0 0 10px; overflow-wrap: anywhere; }
+
+.views {
+    flex: 1 1 520px;
+    display: grid;
+    gap: 1px;
+    background: var(--border);
+    min-width: 160px;
+    min-height: 0;
+    overflow: auto;
+}
+.content-pane {
+    display: grid;
+    grid-template-rows: auto minmax(0,1fr);
+    min-width: 0;
+    min-height: 0;
+}
+.pane-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+    min-height: var(--pane-strip-height);
+    padding: 2px 8px; background: var(--strip); border-bottom: 1px solid var(--border);
+}
+.pane-bar .display-dropdown { width: max-content; max-width: 100%; }
+.pane-bar .display-dropdown > button { padding-block: 1px; }
+.image-host { min-width: 0; min-height: 0; }
+
+details { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.panel > details + details { margin-top: 6px; }
+summary { padding: 8px; background: var(--strip); cursor: pointer; }
+.adjustments { display: grid; gap: 8px; padding: 8px; }
+.adjustments label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; }
+.adjustments input { width: 100%; margin: 0; }
+.adjustments button { border-color: var(--border); }
+
+.workspace { --sidebar-left-width: 235px; --sidebar-right-width: 240px; }
+.left-panel { flex-basis: var(--sidebar-left-width); width: var(--sidebar-left-width); }
+.right-panel { flex-basis: var(--sidebar-right-width); width: var(--sidebar-right-width); }
+.sidebar-resizer { flex: 0 0 5px; cursor: col-resize; background: var(--strip); touch-action: none; }
+.sidebar-resizer[data-resize-side="left"] { border-right: 1px solid var(--border); }
+.sidebar-resizer[data-resize-side="right"] { border-left: 1px solid var(--border); }
+.sidebar-resizer:hover, .sidebar-resizer:focus-visible { background: var(--accent); }
+.workspace.is-resizing { cursor: col-resize; user-select: none; }
+
+:root[data-theme-id] :is(select, input:not([type="range"], [type="checkbox"])) {
+    background: var(--input-background); color: var(--text); border-color: var(--border);
+}
+:root[data-theme-id] {
+    --plot-foreground: var(--text);
+    --plot-background: var(--surface);
+}
