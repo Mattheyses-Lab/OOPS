@@ -52,10 +52,14 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 .image-viewport-scroll.is-fit { overflow: hidden; }
 .image-viewport-scroll.can-pan { cursor: grab; }
 .image-viewport-scroll.is-drawing { cursor: crosshair; }
-.image-viewport-scroll:not(.can-pan):not(.is-drawing) [data-overlay]:not([data-handle]) { cursor: move; }
+.image-viewport-scroll:not(.can-pan):not(.is-drawing) [data-overlay]:not([data-handle], [data-boundary]) { cursor: move; }
+.image-viewport-scroll:not(.can-pan):not(.is-drawing) [data-boundary] { cursor: pointer; }
 .image-viewport-scroll.is-panning { cursor: grabbing; user-select: none; }
 .image-viewport-stage { position: relative; flex: none; margin: auto; }
-.image-viewport-picture { display: block; max-width: none; max-height: none; user-select: none; }
+.image-viewport-picture {
+    display: block; max-width: none; max-height: none; user-select: none;
+    mask-mode: alpha; mask-size: 100% 100%; mask-repeat: no-repeat;
+}
 .image-viewport-picture.is-pixelated { image-rendering: pixelated; }
 .image-viewport-rois, .image-viewport-layer { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
 .image-viewport-layer.is-hidden, .image-viewport-stage:has(.image-viewport-picture[hidden]) .image-viewport-layer { display: none; }
