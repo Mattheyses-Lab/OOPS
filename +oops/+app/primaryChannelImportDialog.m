@@ -2,7 +2,7 @@
 % Copyright (C) 2026 William Dean
 % SPDX-License-Identifier: GPL-3.0-or-later
 
-function plan = primaryChannelImportDialog(parent,inputs,imageNames,registry,style)
+function plan = primaryChannelImportDialog(parent,inputs,imageNames,registry,style,options)
 %PRIMARYCHANNELIMPORTDIALOG Map polarization inputs to semantic channels.
 
 arguments
@@ -11,6 +11,7 @@ arguments
     imageNames (:,1) string
     registry (1,1) oops.model.ChannelRegistry
     style (1,1) oops.config.GUIStyle = oops.config.GUIStyle()
+    options.UseHTML (1,1) logical = false
 end
 
 if numel(inputs) ~= numel(imageNames)
@@ -61,6 +62,13 @@ for inputIndex = 1:numel(inputs)
         projectName, ...
         projectColor, ...
         'VariableNames',{'SourceChannel','ProjectChannel','Name','Color'});
+end
+
+if options.UseHTML
+    clear progressCleanup
+    plan = oops.app.html.channelImportDialog(parent,"primary",inputs,[],imageNames,mappings, ...
+        registry,style,@averagePreview);
+    return;
 end
 
 % The single-column figure mirrors one half of the auxiliary import dialog.
@@ -287,60 +295,11 @@ uiwait(dialog);
     %CONFIRMIMPORT Validate definitions and return one mapping per input.
 
         mappingEdited([],[]);
-        nextPlan = repmat(struct( ...
-            'Input',matlabx.image.Image5D.empty(0,1), ...
-            'ImageName',"",'ChannelName',"",'ChannelColor',[0 0 0]), ...
-            numel(inputs),1);
-
-        for inputIndex = 1:numel(inputs)
-            rows = mappings{inputIndex};
-            name = strtrim(rows.Name(1));
-
-            if name == ""
-                uialert(dialog,'Every primary channel needs a name.', ...
-                    'Missing channel name','Icon','warning');
-                return;
-            end
-
-            selected = string(rows.ProjectChannel(1));
-            [~,color] = matlabx.image.normalizeComponentColor( ...
-                string(rows.Color(1)));
-
-            if selected ~= "New channel..."
-                definition = registry.findByName(selected);
-                name = definition.Name;
-                color = definition.Color;
-            else
-                % Typing an existing unique name is an explicit reuse request,
-                % even if the dropdown was left on New channel.
-                definition = registry.findByName(name);
-
-                if ~isempty(definition)
-                    name = definition.Name;
-                    color = definition.Color;
-                end
-            end
-
-            nextPlan(inputIndex) = struct( ...
-                'Input',inputs(inputIndex), ...
-                'ImageName',imageNames(inputIndex), ...
-                'ChannelName',name, ...
-                'ChannelColor',color);
-        end
-
-        % A new semantic name has one color throughout the complete batch.
-        names = lower(string({nextPlan.ChannelName}));
-
-        for name = unique(names)
-            colors = vertcat(nextPlan(names == name).ChannelColor);
-
-            if size(unique(colors,'rows'),1) > 1
-                uialert(dialog, ...
-                    sprintf('%s must use one project color.', ...
-                    nextPlan(find(names == name,1)).ChannelName), ...
-                    'Channel color mismatch','Icon','warning');
-                return;
-            end
+        try
+            nextPlan = oops.app.buildChannelImportPlan("primary",inputs,[],imageNames,mappings,[],registry);
+        catch exception
+            uialert(dialog,exception.message,'Channel mapping','Icon','warning');
+            return;
         end
 
         plan = nextPlan;

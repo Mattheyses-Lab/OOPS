@@ -13,11 +13,22 @@ arguments
     settings (1,1) oops.config.Settings
     opts.IntensityLimits double = []
     opts.OrderLimits double = []
+    opts.MaxSide (1,1) double {mustBePositive} = Inf
 end
 
 average = oops.analysis.Analyzer.ensureAverageIntensity(image);
 order = image.Order;
 azimuth = image.Azimuth;
+
+% Sample source pixels before scaling or building any RGB intermediates.
+scale = opts.MaxSide/max(size(average));
+if scale < 1
+    rows = round(linspace(1,size(average,1),max(1,round(scale*size(average,1)))));
+    columns = round(linspace(1,size(average,2),max(1,round(scale*size(average,2)))));
+    average = average(rows,columns);
+    if sourceID ~= "IntensityWeightedAzimuth", order = order(rows,columns); end
+    if sourceID ~= "IntensityWeightedOrder", azimuth = azimuth(rows,columns); end
+end
 
 if isempty(opts.IntensityLimits)
     opts.IntensityLimits = oops.render.displayLimits(image,"Intensity",settings);

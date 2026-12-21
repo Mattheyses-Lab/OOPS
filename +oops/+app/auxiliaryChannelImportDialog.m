@@ -2,7 +2,7 @@
 % Copyright (C) 2026 William Dean
 % SPDX-License-Identifier: GPL-3.0-or-later
 
-function plan = auxiliaryChannelImportDialog(parent,images,files,registry,style)
+function plan = auxiliaryChannelImportDialog(parent,images,files,registry,style,options)
 %AUXILIARYCHANNELIMPORTDIALOG Pair files and map components to semantic channels.
 
 arguments
@@ -11,6 +11,7 @@ arguments
     files (:,1) string
     registry (1,1) oops.model.ChannelRegistry
     style (1,1) oops.config.GUIStyle = oops.config.GUIStyle()
+    options.UseHTML (1,1) logical = false
 end
 
 if numel(images) ~= numel(files)
@@ -94,6 +95,14 @@ for k = 1:numel(files)
         sourceNames, ...
         sourceColors, ...
         'VariableNames',{'SourceChannel','Import','ProjectChannel','Color'});
+end
+
+if options.UseHTML
+    clear progressCleanup
+    [~,base,extension] = fileparts(files);
+    plan = oops.app.html.channelImportDialog(parent,"auxiliary",sources,images,base+extension, ...
+        mappings,registry,style,[]);
+    return;
 end
 
 % Keep exactly the displayed source resident so ImageAxes receives complete
@@ -541,93 +550,11 @@ uiwait(dialog);
     %CONFIRMIMPORT Validate every mapping and return a model-ready import plan.
 
         mappingEdited([],[]);
-        nextPlan = struct( ...
-            'Image',{},'Input',{},'ComponentIndex',{},'ChannelName',{},'ChannelColor',{});
-
-        for imageIndex = 1:numel(images)
-            fileIndex = fileForImage(imageIndex);
-            rows = mappings{fileIndex};
-            selected = find(rows.Import);
-            names = strtrim(rows.ProjectChannel(selected));
-            colors = string(rows.Color(selected));
-
-            if any(names == "")
-                uialert(dialog,'Every imported component needs a project channel name.', ...
-                    'Missing channel name','Icon','warning');
-                return;
-            end
-
-            if numel(unique(lower(names))) ~= numel(names)
-                uialert(dialog, ...
-                    'A target image cannot map two components to the same project channel.', ...
-                    'Duplicate channel mapping','Icon','warning');
-                return;
-            end
-
-            % Reusing a registered semantic name must also reuse its color.
-            for selectedIndex = 1:numel(selected)
-                definition = registry.findByName(names(selectedIndex));
-
-                if isempty(definition)
-                    continue;
-                end
-
-                expected = matlabx.ui.axes.ImageAxes.canonicalComponentColorName( ...
-                    matlabx.colors.names.fromRGB(definition.Color,"Palette","MATLAB"));
-
-                if ~strcmpi(colors(selectedIndex),expected)
-                    uialert(dialog, ...
-                        sprintf('%s is already registered with the color %s.', ...
-                        names(selectedIndex),expected), ...
-                        'Channel color mismatch','Icon','warning');
-                    return;
-                end
-            end
-
-            for row = reshape(selected,1,[])
-                component = sources(fileIndex).getComponent(row);
-
-                if ~component.IsScalar || component.SizeZ ~= 1 || component.SizeT ~= 1
-                    uialert(dialog, ...
-                        sprintf('%s must resolve to one scalar Z/T plane.',rows.SourceChannel(row)), ...
-                        'Unsupported channel shape','Icon','warning');
-                    return;
-                end
-
-                if component.SizeY ~= images(imageIndex).Input.SizeY || ...
-                        component.SizeX ~= images(imageIndex).Input.SizeX
-                    uialert(dialog, ...
-                        sprintf('%s does not match the target image dimensions.',rows.SourceChannel(row)), ...
-                        'Image size mismatch','Icon','warning');
-                    return;
-                end
-
-                [~,channelColor] = matlabx.image.normalizeComponentColor( ...
-                    string(rows.Color(row)));
-                nextPlan(end+1) = struct( ... %#ok<AGROW>
-                    'Image',images(imageIndex), ...
-                    'Input',sources(fileIndex), ...
-                    'ComponentIndex',row, ...
-                    'ChannelName',strtrim(rows.ProjectChannel(row)), ...
-                    'ChannelColor',channelColor);
-            end
-        end
-
-        % A newly introduced semantic name has one project-wide color even
-        % when it is mapped from several files in the same batch.
-        plannedNames = lower(string({nextPlan.ChannelName}));
-
-        for plannedName = unique(plannedNames)
-            matching = plannedNames == plannedName;
-            plannedColors = vertcat(nextPlan(matching).ChannelColor);
-
-            if size(unique(plannedColors,'rows'),1) > 1
-                displayName = nextPlan(find(matching,1)).ChannelName;
-                uialert(dialog, ...
-                    sprintf('%s must use the same color for every target image.',displayName), ...
-                    'Channel color mismatch','Icon','warning');
-                return;
-            end
+        try
+            nextPlan = oops.app.buildChannelImportPlan("auxiliary",sources,images,[],mappings,fileForImage,registry);
+        catch exception
+            uialert(dialog,exception.message,'Channel mapping','Icon','warning');
+            return;
         end
 
         % Imported assignments retain file-backed sources, while resident

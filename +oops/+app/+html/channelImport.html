@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Review channels</title></head>
+<body>
+<main class="import-layout">
+  <div class="import-panes" id="input-lists">
+    <section class="target"><label for="target-list">Target images</label><select id="target-list" size="4"></select></section>
+    <section><label for="source-list" id="source-label">Primary input images</label><select id="source-list" size="4"></select></section>
+  </div>
+  <div class="import-panes preview-panes">
+    <section class="target preview"><h2>Average intensity</h2><img id="target-preview" alt="Target average intensity" hidden></section>
+    <section class="preview"><h2 id="source-title">Primary intensity preview</h2><img id="source-preview" alt="Source intensity preview" hidden></section>
+  </div>
+  <div class="mapping-area">
+    <table><thead><tr id="mapping-head"></tr></thead><tbody id="mapping-rows"></tbody></table>
+    <div id="import-status" role="status"></div>
+  </div>
+  <footer>
+    <label><input id="auto-map" type="checkbox" checked> Apply matching mappings automatically</label>
+    <button id="apply-matching" type="button">Apply matching mappings</button>
+    <span></span>
+    <button id="cancel-import" type="button">Cancel</button>
+    <button id="apply-import" type="button">Import</button>
+  </footer>
+</main>
+</body></html>

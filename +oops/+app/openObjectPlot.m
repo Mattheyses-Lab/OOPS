@@ -6,11 +6,12 @@ if nargin < 5, style = oops.config.GUIStyle(); end
 if kind == "Scan" && ~oops.analysis.hasUsableMidline(object.Midline)
     message = "Midline scan unavailable for "+object.Name+": no usable midline.";
     oops.Log.WARN(message);
-    uialert(parent,message,"Midline scan unavailable",Icon="warning");
+    uialert(parent,message,"Midline scan unavailable",Icon="warning", ...
+        CloseFcn=@(~,~) oops.app.focusWindow(parent));
     return;
 end
 
-options = oops.app.objectPlotDialog(kind,settings.toStruct(),style);
+options = oops.app.withDialogFocus(parent,@oops.app.objectPlotDialog,kind,settings.toStruct(),style);
 if isempty(options), return; end
 
 if kind == "Fit"
@@ -31,6 +32,7 @@ end
 fig = uifigure('Theme',style.MATLABTheme,'Name',char(title+" — "+object.Name),'Visible','off', ...
     'Position',[100 100 650 350],'Color',style.DialogBackgroundColor);
 % PlotAxes detaches content on teardown. The standalone figure owns it.
+fig.CloseRequestFcn = @(src,~) oops.app.withDialogFocus(parent,@delete,src);
 fig.DeleteFcn = @(~,~) delete(renderer);
 try
     grid = uigridlayout(fig,[1 1],'Padding',0,'BackgroundColor',style.DialogContentBackgroundColor);

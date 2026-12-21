@@ -93,7 +93,7 @@ if isempty(image.Azimuth)
     info(4) = sourceInfo("Azimuth",false,"Azimuth has not been produced", ...
         oops.render.azimuthImageColormap(settings.Colormaps),[]);
 else
-    azimuth = geometry.extract(rad2deg(image.Azimuth),FillValue=0);
+    azimuth = rad2deg(geometry.extract(image.Azimuth,FillValue=0));
     sources{4} = matlabx.image.Image5D.fromComponents(azimuth,Names="Azimuth");
     info(4) = sourceInfo("Azimuth (degrees)",true,"", ...
         oops.render.azimuthImageColormap(settings.Colormaps),[-90 90]);

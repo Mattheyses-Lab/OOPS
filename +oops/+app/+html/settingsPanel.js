@@ -1,0 +1,345 @@
+/* Object-Oriented Polarization Software (OOPS)
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+function createWorkspaceSettings(roots,send) {
+    const options = {
+        ColorMode: ["Group","Label","Magnitude"],
+        GroupsIncluded: ["All","Current","Selected"],
+        LabelsIncluded: ["All","Current","Selected"],
+        DataTipDetail: ["Compact","Verbose"],
+        MarkerMode: ["single","multi","auto"],
+        MarkerFaceColorMode: ["Auto","Custom"],
+        MarkerEdgeColorMode: ["Auto","Custom"],
+        HullType: ["concave","convex"],
+        CentralStatistic: ["mean","median"],
+        ErrorStatistic: ["std","sem","iqr"],
+        DataSource: ["Group","Image"],
+        BinCount: [12,24,48,96],
+        WedgeFaceColorMode: ["flat","interp","custom"],
+        WedgeEdgeColorMode: ["flat","interp","custom"],
+        Source: ["Order","Intensity","Order and Intensity"],
+        Interpolation: ["linear","nearest","cubic"],
+        TickDirection: ["in","out","both","none"],
+        FontUnits: ["points","pixels"],
+        BoxType: ["Boundary","Box"],
+        LegendVisible: ["default","on","off"]
+    };
+    const axes = ["BackgroundColor","AxesColor","ForegroundColor","FontName","FontSize","FontUnits",
+        "TitleVisible","TitleFontSizeMultiplier","LabelFontSizeMultiplier","GridVisible","BoxVisible",
+        "AxisLineWidth","TickDirection","XLimits","YLimits","RightYLimits","XTickInterval","YTickInterval",
+        "RightYTickInterval","LeftYColor","RightYColor","LegendVisible"];
+    const orientationLabels = {LineAlpha:"Line opacity",LineScale:"Length scale",
+        ScaleDownFactor:"Pixel spacing",ObjectMask:"Object pixels only"};
+    const angular = ["AzimuthMean","MidlineRelativeAzimuthMean","NormalRelativeAzimuthMean","MidlineOrientationMean"];
+    const data = ["XVariable","YVariable","GroupingType","ColorMode","GroupsIncluded","LabelsIncluded",
+        "DataSource","Variable","BinCount","Source","AlongStep","CrossStep","Width","Interpolation","Smoothing","Normalize"];
+    const fields = new Map();
+    let values = {}, variables = [];
+
+    function label(name) {
+        if (name === "BoxType") return "Shape";
+        if (Object.hasOwn(orientationLabels,name)) return orientationLabels[name];
+        const words = name.replace(/([A-Z])([A-Z][a-z])/g,"$1 $2").replace(/([a-z])([A-Z])/g,"$1 $2");
+        return words.split(" ").map((word,i)=>i === 0 || word.length === 1 ? word : word.toLowerCase()).join(" ");
+    }
+
+    function section(parent,title) {
+        const panel = document.createElement("fieldset");
+        panel.className = "display-fields";
+        const heading = document.createElement("legend");
+        heading.textContent = title;
+        panel.append(heading);
+        parent.append(panel);
+        return panel;
+    }
+
+    function choices(domain,name) {
+        if (name === "XVariable" || name === "YVariable") return variables;
+        if (name === "Variable") return variables.filter(item=>angular.includes(item.ID));
+        let list = options[name];
+        if (domain === "ObjectSelection" && name === "ColorMode") list = ["Label","Custom"];
+        if (domain === "AzimuthDisplay" && name === "ColorMode") list = ["Direction","Magnitude","Mono"];
+        if (name === "GroupingType") list = domain === "SwarmPlot" ? ["Group","Label","Both"] : ["Group","Label"];
+        if (!list && name.endsWith("ColorMode")) list = ["auto","Custom"];
+        if (name.endsWith("Style")) list = ["-","--",":","-."];
+        return list?.map(value=>({ID:value,Name:String(value)}));
+    }
+
+    function hex(color) {
+        return "#"+color.map(v=>Math.round(v*255).toString(16).padStart(2,"0")).join("");
+    }
+
+    function autoButton(labelText,action) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "settings-auto";
+        button.textContent = "Auto";
+        button.setAttribute("aria-label","Automatic "+labelText.toLowerCase());
+        button.addEventListener("click",action);
+        return button;
+    }
+
+    function axisField(parent,domain,name) {
+        const axis = label(name);
+        const limits = name.endsWith("Limits");
+        const id = "setting-"+domain+"-"+name;
+        const caption = document.createElement("label");
+        caption.htmlFor = id;
+        caption.textContent = axis;
+        const row = document.createElement("div");
+        row.className = "settings-input";
+        const inputs = Array.from({length:limits ? 2 : 1},(_,index)=>{
+            const input = document.createElement("input");
+            input.type = "text";
+            input.inputMode = "decimal";
+            input.id = index ? id+"-max" : id;
+            const part = limits ? (index ? "Maximum" : "Minimum") : "";
+            input.placeholder = part || "Interval";
+            input.setAttribute("aria-label",axis+(part ? " "+part.toLowerCase() : ""));
+            return input;
+        });
+        let manual;
+        let drafting = false;
+        const auto = autoButton(axis,()=>{
+            if (auto.getAttribute("aria-pressed") === "false") {
+                commit([]);
+            } else if (manual !== undefined) {
+                commit(manual);
+            } else {
+                drafting = true;
+                auto.setAttribute("aria-pressed","false");
+                inputs[0].focus();
+            }
+        });
+        row.append(...inputs,auto);
+        parent.append(caption,row);
+
+        function paint() {
+            const saved = values[domain][name];
+            const automatic = Array.isArray(saved) && saved.length === 0;
+            if (!automatic) manual = saved;
+            auto.setAttribute("aria-pressed",String(automatic && !drafting));
+            if (drafting) return;
+            inputs.forEach((input,index)=>{
+                input.value = automatic ? "" : limits ? saved[index] : saved;
+                input.setCustomValidity("");
+            });
+        }
+        function commit(next) {
+            drafting = false;
+            values[domain][name] = next;
+            paint();
+            send("setting",{domain,property:name,value:next});
+        }
+        for (const input of inputs) {
+            input.addEventListener("input",()=>{
+                drafting = true;
+                auto.setAttribute("aria-pressed","false");
+                inputs.forEach(field=>field.setCustomValidity(""));
+            });
+            input.addEventListener("change",()=>{
+                const text = inputs.map(field=>field.value.trim());
+                if (text.every(value=>!value)) { commit([]); return; }
+                if (text.some(value=>!value)) return;
+                const numbers = text.map(Number);
+                if (!numbers.every(Number.isFinite) || (limits ? numbers[0] >= numbers[1] : numbers[0] <= 0)) {
+                    input.setCustomValidity(limits ? "Enter a minimum smaller than the maximum." : "Enter a positive interval.");
+                    input.reportValidity();
+                    return;
+                }
+                commit(limits ? numbers : numbers[0]);
+            });
+        }
+        fields.set(domain+"."+name,paint);
+        paint();
+    }
+
+    function field(parent,domain,name) {
+        const value = values[domain][name];
+        const labelText = domain === "ObjectSelection" && name === "ColorMode" ? "Color by" : label(name);
+        const items = choices(domain,name);
+        const color = name.endsWith("Color");
+        const optional = domain.endsWith("Axes") && color;
+        const boundaryBaseColor = domain === "ObjectSelection" && name === "Color";
+        const mode = color && !boundaryBaseColor && Object.hasOwn(values[domain],name+"Mode") ? name+"Mode" : "";
+        const automaticModes = mode ? choices(domain,mode).filter(item=>String(item.ID).toLowerCase() !== "custom") : [];
+        const customMode = mode && choices(domain,mode).find(item=>String(item.ID).toLowerCase() === "custom")?.ID;
+        let lastAutomatic = automaticModes[0]?.ID;
+        let lastColor;
+        const input = document.createElement(items ? "select" : "input");
+        input.id = "setting-"+domain+"-"+name;
+        const caption = document.createElement("label");
+        caption.htmlFor = input.id;
+        caption.textContent = labelText;
+        const checkbox = typeof value === "boolean";
+        if (!items) {
+            input.type = color ? "color" : checkbox ? "checkbox" : "text";
+            if (typeof value === "number") input.inputMode = "decimal";
+        }
+        const reset = optional || mode ? autoButton(labelText,()=>{
+            if (mode) {
+                const next = reset.getAttribute("aria-pressed") === "true" ? customMode : lastAutomatic;
+                commit(next,mode);
+            } else if (reset.getAttribute("aria-pressed") === "true") {
+                commit(lastColor || defaultAxisColor());
+            } else {
+                commit([]);
+            }
+        }) : null;
+
+        function defaultAxisColor() {
+            const plot = values[domain.slice(0,-4)];
+            if (name.endsWith("BackgroundColor") || name === "AxesColor") {
+                return plot?.BackgroundColor || [1,1,1];
+            }
+            if ((name === "LeftYColor" || name === "RightYColor") && values[domain].ForegroundColor?.length) {
+                return values[domain].ForegroundColor;
+            }
+            return plot?.ForegroundColor || plot?.LabelsColor || [0,0,0];
+        }
+        let automaticSelect, automaticDropdown, automaticContainer;
+        if (checkbox) {
+            caption.className = "overlay-check";
+            caption.prepend(input);
+            parent.append(caption);
+        } else {
+            const controls = document.createElement("div");
+            controls.className = "settings-input";
+            controls.append(input);
+            if (reset) controls.append(reset);
+            parent.append(caption,controls);
+            if (automaticModes.length > 1) {
+                // Polar wedges support both flat and interpolated automatic colors.
+                automaticSelect = document.createElement("select");
+                automaticSelect.append(...automaticModes.map(item=>new Option(item.Name,item.ID)));
+                automaticContainer = document.createElement("div");
+                automaticContainer.append(automaticSelect);
+                parent.append(automaticContainer);
+                automaticDropdown = createHTMLDropdown(automaticSelect,labelText+" mapping");
+                automaticSelect.addEventListener("change",()=>commit(automaticSelect.value,mode));
+            }
+        }
+        let dropdown;
+        let painting = false;
+        let previousOptions;
+        if (items) dropdown = createHTMLDropdown(input,labelText);
+        if (color) createHTMLColorPicker(input);
+        const paint = () => {
+            const current = values[domain][name];
+            if (items) {
+                const list = choices(domain,name);
+                const entries = list.some(item=>String(item.ID) === String(current)) ? list :
+                    [...list,{ID:current,Name:String(current)}];
+                const key = JSON.stringify(entries);
+                if (key !== previousOptions) {
+                    previousOptions = key;
+                    input.replaceChildren(...entries.map(item=>new Option(item.Name,item.ID)));
+                }
+            }
+            if (color) {
+                if (optional && current?.length === 3) lastColor = current;
+                const next = current?.length === 3 ? hex(current) :
+                    optional ? hex(defaultAxisColor()) : "#000000";
+                if (next !== input.value) {
+                    painting = true;
+                    input.value = next;
+                    input.dispatchEvent(new Event("input"));
+                    painting = false;
+                }
+                if (boundaryBaseColor) input.nextElementSibling.disabled = values[domain].ColorMode === "Label";
+                if (reset) {
+                    const automatic = mode ? String(values[domain][mode]).toLowerCase() !== "custom" : !current?.length;
+                    reset.setAttribute("aria-pressed",String(automatic));
+                    if (mode) {
+                        if (automatic) lastAutomatic = values[domain][mode];
+                        input.nextElementSibling.disabled = automatic;
+                        if (automaticSelect) {
+                            automaticContainer.hidden = !automatic;
+                            automaticSelect.value = lastAutomatic;
+                            automaticDropdown.refresh();
+                        }
+                    }
+                }
+            } else if (checkbox) input.checked = Boolean(current);
+            else input.value = Array.isArray(current) ? current.join(", ") : current;
+            dropdown?.refresh();
+        };
+        function commit(next,property=name) {
+            values[domain][property] = next;
+            paint();
+            send("setting",{domain,property,value:next});
+        }
+        input.addEventListener(color ? "input" : "change",() => {
+            if (painting) return;
+            let next = input.value;
+            if (items && typeof value === "number") next = Number(next);
+            else if (color) next = [1,3,5].map(i=>parseInt(next.slice(i,i+2),16)/255);
+            else if (input.type === "checkbox") next = input.checked;
+            else if (typeof value === "number") {
+                next = Number(next);
+                if (!Number.isFinite(next)) { paint(); return; }
+            }
+            input.setCustomValidity("");
+            commit(next);
+        });
+        input.addEventListener("input",()=>input.setCustomValidity(""));
+        fields.set(domain+"."+name,paint);
+        paint();
+    }
+
+    function update(settings,items) {
+        if (!Object.keys(settings).length) return;
+        variables = items;
+        values = structuredClone(settings);
+        // Keep existing pickers and their document-level popovers across project changes.
+        if (fields.size) {
+            for (const refresh of fields.values()) refresh();
+            return;
+        }
+        for (const root of roots) {
+            const domain = root.dataset.settingsDomain;
+            if (domain === "ObjectSelection") {
+                const groups = [
+                    ["Outline",["BoxType","ColorMode","Color","LineWidth"]],
+                    ["Selected",["SelectedColor","SelectedLineWidth"]],
+                    ["Hover",["HoverColor","HoverLineWidth"]]
+                ];
+                for (const [title,names] of groups) {
+                    const pane = section(root,title);
+                    for (const name of names) field(pane,domain,name);
+                }
+                continue;
+            }
+            if (domain === "AzimuthDisplay") {
+                const pane = section(root,"Line appearance");
+                for (const name of ["ObjectMask","ScaleDownFactor","LineScale","LineWidth","LineAlpha","ColorMode","Color"]) {
+                    field(pane,domain,name);
+                }
+                continue;
+            }
+            const pane = section(root,"Plot appearance");
+            for (const name of [...data,...Object.keys(values[domain]).filter(name=>!data.includes(name))]) {
+                if (!Object.hasOwn(values[domain],name)) continue;
+                if (name.endsWith("ColorMode") && Object.hasOwn(values[domain],name.replace(/Mode$/,""))) continue;
+                field(pane,domain,name);
+            }
+            const style = domain+"Axes";
+            const grid = section(root,"Axes appearance");
+            for (const name of axes) {
+                // Polar axes are hidden and own their range and aspect ratio.
+                if (domain === "PolarHistogram" && !["BackgroundColor","ForegroundColor","FontName","FontSize",
+                    "FontUnits","TitleVisible","TitleFontSizeMultiplier"].includes(name)) continue;
+                if (!Object.hasOwn(values[style],name)) continue;
+                if (/Limits$|TickInterval$/.test(name)) axisField(grid,style,name);
+                else field(grid,style,name);
+            }
+        }
+    }
+
+    function result(domain,next) {
+        values[domain] = structuredClone(next);
+        for (const name of Object.keys(next)) fields.get(domain+"."+name)?.();
+    }
+
+    return {update,result};
+}

@@ -11,6 +11,7 @@ classdef Exporter
             arguments
                 project (1,1) oops.model.Project
                 opts.Progress = []
+                opts.Owner = []
             end
             result = false;
             folder = pwd;
@@ -22,7 +23,8 @@ classdef Exporter
             base = strip(base,"both","-");
             if base == "", base = "OOPS-project"; end
             defaultName = fullfile(folder,base+"_summary-tables.xlsx");
-            [file,path] = uiputfile({'*.xlsx','Excel workbook (*.xlsx)'}, ...
+            [file,path] = oops.app.withDialogFocus(opts.Owner,@uiputfile, ...
+                {'*.xlsx','Excel workbook (*.xlsx)'}, ...
                 'Export summary tables',char(defaultName));
             if isequal(file,0), return; end
             filename = string(fullfile(path,file));

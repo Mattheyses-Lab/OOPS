@@ -9,7 +9,7 @@ tint = {'Tint','Tint color','color',[1 1 1]};
 if kind == "Montage"
     object = project.ActiveObject;
     if isempty(object), error('oops:app:NoActiveObject','Activate an object first.'); end
-    options = matlabx.app.ParamsDialog.prompt('Intensity montage', ...
+    options = oops.app.withDialogFocus(owner,@matlabx.app.ParamsDialog.prompt,'Intensity montage', ...
         {'Stack','Stack','choice','Corrected',["Corrected","Raw","Pixel-normalized"]}, ...
         {'Scaling','Scaling method','choice','Data range',methods},appearance,tint,Owner=owner);
     if isempty(options), return; end
@@ -30,11 +30,11 @@ if kind == "Montage"
     limits = displayRange(samples,string(options.Scaling));
     map = colorMap(settings,"Intensity",options);
     [canvas,dividers] = oops.render.tileObjectImages(tiles,[],4,false,limits);
-    showViewer("Intensity montage — "+object.Name,canvas,dividers,[],[],map,limits,settings.GUIStyle);
+    showViewer("Intensity montage — "+object.Name,canvas,dividers,[],[],map,limits,settings.GUIStyle,owner);
     return;
 end
 
-options = oops.app.tiledOverviewDialog(methods,settings.GUIStyle);
+options = oops.app.withDialogFocus(owner,@oops.app.tiledOverviewDialog,methods,settings.GUIStyle);
 if isempty(options), return; end
 domain = string(options.Domain);
 if domain == "Average intensity", domain = "Intensity"; end
@@ -65,7 +65,7 @@ else
 end
 map = colorMap(settings,domain,options);
 [pixels,dividers] = renderGroup(1);
-showViewer("Tiled overview",pixels,dividers,groupNames,@renderGroup,map,limits,settings.GUIStyle);
+showViewer("Tiled overview",pixels,dividers,groupNames,@renderGroup,map,limits,settings.GUIStyle,owner);
 
     function [pixels,dividers] = renderGroup(index)
         selected = groupIndex == index;
@@ -151,8 +151,9 @@ else
 end
 end
 
-function showViewer(title,pixels,dividers,groups,renderGroup,map,limits,style)
+function showViewer(title,pixels,dividers,groups,renderGroup,map,limits,style,owner)
 fig = uifigure(Theme=style.MATLABTheme,Name=title,Visible="off",Position=[100 100 900 600],Color=style.DialogBackgroundColor);
+fig.CloseRequestFcn = @(src,~) oops.app.withDialogFocus(owner,@delete,src);
 try
     grid = uigridlayout(fig,[1 1],Padding=0,RowHeight={'1x'},ColumnWidth={'1x'}, ...
         BackgroundColor=style.DialogContentBackgroundColor);

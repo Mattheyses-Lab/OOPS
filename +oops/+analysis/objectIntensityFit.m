@@ -1,9 +1,11 @@
-function data = objectIntensityFit(object)
+function data = objectIntensityFit(object,corrected)
 %OBJECTINTENSITYFIT Fit each corrected, pixel-normalized four-angle sample.
 
-stack = double(oops.analysis.Analyzer.correctedStack(object.Parent));
-pixels = reshape(stack,[],4);
-samples = pixels(object.PixelIdxList,:);
+if nargin < 2 || isempty(corrected)
+    corrected = oops.analysis.Analyzer.correctedStack(object.Parent);
+end
+pixels = reshape(corrected,[],4);
+samples = double(pixels(object.PixelIdxList,:));
 samples = samples ./ (sum(samples,2)./2);
 if any(~isfinite(samples),'all')
     error('oops:plot:InvalidFitSamples', ...

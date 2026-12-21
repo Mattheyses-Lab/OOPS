@@ -2,7 +2,7 @@
 % Copyright (C) 2026 William Dean
 % SPDX-License-Identifier: GPL-3.0-or-later
 
-function [data,info] = source(image,sourceID,settings)
+function [data,info] = source(image,sourceID,settings,opts)
 %SOURCE Wrap numerical sources for ImageAxes/exports without changing model data.
 % Azimuth remains scalar degrees with a cyclic LUT so inspection reports angles.
 
@@ -10,6 +10,7 @@ arguments
     image (:,1) oops.model.Image
     sourceID (1,1) string
     settings (1,1) oops.config.Settings
+    opts.ReadAuxiliaryPlane (1,1) function_handle = @(assignment) assignment.getPlane()
 end
 
 % Render-source timing includes cache lookup, file reads, conversion, and wrapping.
@@ -82,7 +83,7 @@ try
             values = oops.render.intensityDisplayValues(image,values);
             data = matlabx.image.Image5D.fromComponents(values,Names="Average intensity");
         case "Channels"
-            [data,channelInfo] = channels(image,settings);
+            [data,channelInfo] = channels(image,settings,opts.ReadAuxiliaryPlane);
 
             if isempty(data)
                 info.Reason = channelInfo.Reason;
@@ -254,7 +255,7 @@ oops.Log.DEBUG(sprintf( ...
     name,imageName,toc(started)));
 end
 
-function [data,info] = channels(image,settings)
+function [data,info] = channels(image,settings,readPlane)
 %CHANNELS Build primary-first channel data with registry-ordered auxiliaries.
 
     data = matlabx.image.Image5D.empty(0,1);
@@ -325,7 +326,7 @@ function [data,info] = channels(image,settings)
         end
 
         % Preserve native detector values until the stack class is resolved.
-        values = assignment.getPlane();
+        values = readPlane(assignment);
         planes{index} = values;
         available(index) = true;
         sourceClasses(index) = string(class(values));
