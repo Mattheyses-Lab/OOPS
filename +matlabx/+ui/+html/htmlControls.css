@@ -96,3 +96,35 @@ fieldset.display-fields { border: 1px solid var(--border); padding: 8px; border-
 .display-dropdown-menu button[aria-selected="true"] { background: var(--hover); }
 .pane-bar .display-dropdown-menu button { white-space: nowrap; }
 .display-histogram [data-limit] { cursor: ew-resize; }
+.html-export-dialog, .html-inspector-dialog {
+    max-height: calc(100vh - 24px);
+    color: var(--text, CanvasText);
+    background: var(--surface, Canvas);
+    border: 1px solid var(--border, GrayText);
+    border-radius: 6px;
+    padding: 16px;
+}
+.html-export-dialog[data-theme="light"] { color-scheme: light; }
+.html-export-dialog[data-theme="dark"] { color-scheme: dark; }
+.html-export-dialog { width: min(360px, calc(100vw - 24px)); }
+.html-inspector-dialog { width: min(540px, calc(100vw - 24px)); }
+.html-inspector-dialog .image-inspector { margin: 14px 0; }
+.html-export-dialog::backdrop, .html-inspector-dialog::backdrop { background: #0006; }
+.html-export-dialog form, .html-export-dialog label { display: grid; gap: 6px; }
+.html-export-dialog form { gap: 14px; }
+.html-export-dialog h2, .html-inspector-dialog h2 { margin: 0; font-size: 1.15em; }
+.html-export-dialog :is(input[type="number"],select) {
+    min-width: 0; width: 100%; padding: 5px;
+    color: var(--text, CanvasText); background: var(--input-background, Canvas);
+    border: 1px solid var(--border, GrayText); border-radius: 4px;
+}
+.export-size-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.export-size-fields :is([data-longest],[data-dpi],[data-aspect],[data-physical-style]) { grid-column: 1 / -1; }
+.html-export-dialog label:is([data-aspect],[data-physical-style]) { display: flex; align-items: center; }
+.export-size-summary { color: var(--muted, inherit); font-size: 12px; }
+.export-size-fields input[readonly] { opacity: .65; }
+.export-dialog-actions { display: flex; justify-content: end; gap: 8px; }
+.export-dialog-actions button { border-color: var(--border, GrayText); }
+
+.export-decoration-options { display: grid; gap: 6px; margin: 0; border: 1px solid var(--border, GrayText); }
+.html-export-dialog .export-decoration-options label { display: flex; align-items: center; }

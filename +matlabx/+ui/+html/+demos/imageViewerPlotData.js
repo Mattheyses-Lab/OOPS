@@ -83,6 +83,12 @@ function scatterTraces(groups, style, selection) {
 function polarPlot(counts, style) {
     const step = 2 * Math.PI / counts.length;
     const point = (angle, radius) => [radius * Math.cos(angle), radius * Math.sin(angle)];
+    // Color editors supply six-digit hex colors. Keep opacity on each
+    // wedge's fill and outline so it survives ungrouping the SVG traces.
+    const withOpacity = color => {
+        const rgb = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+        return rgb ? `rgba(${rgb.slice(1).map(channel => parseInt(channel,16)).join(",")},${style.opacity})` : color;
+    };
     const traces = counts.flatMap((radius, index) => {
         if (!radius) return [];
         const a = point(index * step, radius);
@@ -96,9 +102,9 @@ function polarPlot(counts, style) {
             name: label, hovertemplate: `${label}<extra></extra>`,
             // Filled traces also supply a separate name label in Plotly.
             hoverlabel: { namelength: 0 },
-            fillcolor: style.angleColors ? `hsl(${period * 360}, 72%, 49%)` : style.color,
-            opacity: style.opacity, showlegend: false,
-            line: { color: style.wedgeOutline, width: style.wedgeOutlineWidth }
+            fillcolor: style.angleColors ? `hsla(${period * 360}, 72%, 49%, ${style.opacity})` : withOpacity(style.color),
+            showlegend: false,
+            line: { color: withOpacity(style.wedgeOutline), width: style.wedgeOutlineWidth }
         }];
     });
 
@@ -124,15 +130,37 @@ function polarPlot(counts, style) {
                 line: { color: style.gridColor, width: style.gridWidth } });
         }
     }
+    // Place the inward edge or corner of the label a fixed CSS-pixel gap
+    // beyond the outline. Plotly reuses that gap when it lays out exports.
+    const labelGap = 5 + style.circleWidth/2;
     const annotations = style.angleLabels ? Array.from({ length: 12 }, (_, i) => {
-        const [x, y] = point(i * Math.PI / 6, 1.08 * radius);
-        return { x, y, text: `${i * 30}°`, showarrow: false, font: { color: style.angleColor, size: style.labelSize } };
+        const angle = i * Math.PI / 6;
+        const [dx,dy] = point(angle,1);
+        return {
+            x:dx*radius, y:dy*radius, xshift:dx*labelGap, yshift:dy*labelGap,
+            xanchor:i % 6 === 3 ? "center" : dx > 0 ? "left" : "right",
+            yanchor:i % 6 === 0 ? "middle" : dy > 0 ? "bottom" : "top",
+            borderpad:0, text:`${i * 30}°`, showarrow:false,
+            font:{ color:style.angleColor, size:style.labelSize }
+        };
     }) : [];
+    // Reserve room for labels at small sizes even though the plot axes are hidden.
+    const side = style.angleLabels ? Math.ceil(2.5*style.labelSize + labelGap) : 12;
+    const bottom = style.angleLabels ? Math.ceil(1.25*style.labelSize + labelGap) : 12;
+    // Anchor the title to the circle so unused pane height stays outside the artwork.
+    // Leave clearance for the top angle label when it is visible.
+    const titleOffset = (style.angleLabels ? bottom : style.circleWidth/2) + 8;
+    annotations.push({
+        x:0, y:radius, yshift:titleOffset, xanchor:"center", yanchor:"bottom",
+        borderpad:0, text:style.title, showarrow:false, font:{ size:style.titleSize }
+    });
+    // Reserve space for the title and angle label when the circle fills the pane vertically.
+    const top = Math.ceil(titleOffset + 1.25*style.titleSize + 2);
     return { traces, layout: {
         shapes, annotations, showlegend: false,
         xaxis: { visible: false, fixedrange: true, range: [-bound, bound], constrain: "domain" },
         yaxis: { visible: false, fixedrange: true, range: [-bound, bound], scaleanchor: "x", scaleratio: 1, constrain: "domain" },
-        margin: { l: 12, r: 12, t: 48, b: 12 }
+        margin: { l:side, r:side, t:top, b:bottom }
     } };
 }
 

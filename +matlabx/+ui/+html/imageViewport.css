@@ -123,26 +123,15 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 }
 
 .image-context-menu, .plot-context-menu {
-    position: fixed;
     z-index: 4;
     max-height: min(430px,85vh);
-    overflow: auto;
-    display: grid;
-    min-width: 170px;
-    padding: 4px;
-    background: var(--raised, Canvas);
-    color: var(--text, CanvasText);
-    border: 1px solid var(--border, GrayText);
-    border-radius: 5px;
-    box-shadow: 0 5px 16px #0005;
 }
-.image-context-menu button, .plot-context-menu button { text-align: left; }
 
 .viewport-tool-group { position: relative; display: inline-flex; }
 .viewport-icon-button { display: grid; place-items: center; width: 29px; height: 29px; padding: 0; }
 .viewport-icon-button span { font-size: 12px; }
 .viewport-menu-toggle { display: grid; place-items: center; padding: 0 3px; min-width: 15px; }
-.viewport-menu-toggle::after, .display-dropdown > button::after, .toolbar-collapse::after {
+.display-dropdown > button::after {
     content: "";
     flex: none;
     width: 8px;
@@ -152,8 +141,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 }
 .toolbar-tools { display: flex; flex-wrap: wrap; align-items: center; gap: inherit; min-width: 0; }
 .toolbar-collapse { flex: none; }
-.toolbar-collapse::after { transform: rotate(90deg); }
-.toolbar-collapse[aria-expanded="true"]::after { transform: rotate(-90deg); }
+.viewport-menu-toggle [data-icon] { width: 12px; height: 12px; }
 .viewport-tool-group > .viewport-icon-button { border-radius: 4px 0 0 4px; }
 .viewport-tool-group > .viewport-menu-toggle {
     border-radius: 0 4px 4px 0;
@@ -187,6 +175,3 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
     text-align: center; white-space: nowrap; filter: drop-shadow(0 1px 1px #000);
 }
 .image-scale-bar > div { border-bottom: var(--viewport-scale-width,2px) solid currentColor; }
-.image-context-menu details { border: 0; }
-.image-context-menu summary { background: transparent; padding: 4px 7px; font-weight: 600; }
-.image-context-menu details button { display: block; width: 100%; padding-left: 20px; }

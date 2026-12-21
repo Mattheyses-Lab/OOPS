@@ -257,7 +257,7 @@ function createAppMenuBar(bar, { menus, onCommand, label = "Application menu" })
             items.set(id,item);
             if (children) {
                 const menu = doc.createElement("div");
-                menu.className = "app-menu-popup";
+                menu.className = "app-menu-popup menu-popup";
                 // Menus are siblings. Keep each nested popup above its ancestors.
                 menu.style.zIndex = item.depth + 1;
                 menu.setAttribute("role","menu");
@@ -309,16 +309,14 @@ function createAppMenuBar(bar, { menus, onCommand, label = "Application menu" })
         button.setAttribute("aria-expanded","true");
         const bounds = button.getBoundingClientRect();
         const parentBounds = parent?.menu.getBoundingClientRect();
-        const { clientWidth: width, clientHeight: height } = doc.documentElement;
+        const { clientWidth: width } = doc.documentElement;
         // Overlap the parent's border by one pixel for a continuous hover path.
         let x = bounds.left;
         if (parentBounds) {
             const right = parentBounds.right - 1;
             x = right + menu.offsetWidth <= width ? right : parentBounds.left - menu.offsetWidth + 1;
         }
-        menu.style.left = `${Math.max(0,Math.min(x,width-menu.offsetWidth))}px`;
-        const y = parent ? bounds.top : bounds.bottom;
-        menu.style.top = `${Math.max(0,Math.min(y,height-menu.offsetHeight))}px`;
+        positionPopup(menu,x,parent ? bounds.top : bounds.bottom);
         open.push(item);
         const children = available(item.children);
         if (focus) (last ? children.at(-1) : children[0])?.button.focus();
@@ -402,4 +400,11 @@ function createAppMenuBar(bar, { menus, onCommand, label = "Application menu" })
         },
         close() { closeFrom(); }
     };
+}
+
+// Keep a fixed-position menu popup within its document viewport.
+function positionPopup(popup, x, y) {
+    const { clientWidth, clientHeight } = popup.ownerDocument.documentElement;
+    popup.style.left = `${Math.max(0,Math.min(x,clientWidth-popup.offsetWidth))}px`;
+    popup.style.top = `${Math.max(0,Math.min(y,clientHeight-popup.offsetHeight))}px`;
 }

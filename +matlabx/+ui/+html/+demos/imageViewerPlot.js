@@ -322,6 +322,8 @@ function setupViewerPlots(htmlComponent) {
         let selection;
         const supportsSelection = () => mode === "scatter" || mode === "violin";
         const host = createPlotHost(view,{
+            onOutput: request => htmlComponent.sendEventToMATLAB("svgOutput",request),
+            onOutputError: error => { view.querySelector(".plot-status").textContent = error.message; },
             onToolbarPlacement(value) {
                 const placement = settings[mode].style.toolbarPlacement;
                 placement.value = value;
@@ -342,6 +344,8 @@ function setupViewerPlots(htmlComponent) {
         function buildPlot({ revision: hostRevision }) {
             const state = settings[mode];
             const style = values(state.style);
+            // Resolve the title once for both native and polar plot layouts.
+            const title = style.title || titles[mode];
             const dataRevision = `${hostRevision}:${state.dataRevision}`;
             const revision = direction => `${dataRevision}:${state.axisRevision[direction]}`;
             const histogram = state.data ?? counts;
@@ -349,7 +353,7 @@ function setupViewerPlots(htmlComponent) {
             let specialLayout = {};
             switch (mode) {
                 case "polar": {
-                    const polar = polarPlot(state.data, { ...style, ...values(state.polar) });
+                    const polar = polarPlot(state.data, { ...style, ...values(state.polar), title });
                     traces = polar.traces;
                     specialLayout = polar.layout;
                     break;
@@ -376,14 +380,15 @@ function setupViewerPlots(htmlComponent) {
             }
             return {
                 traces,
+                lockExportAspectRatio:mode === "polar",
                 interactions:mode === "polar" ? [] : supportsSelection() ? ["zoom","pan","select","lasso"] : ["zoom","pan"],
                 interactionRevision:state.interactionRevision,
                 toolbar:style.toolbar,
                 toolbarPlacement:style.toolbarPlacement,
                 config:{ scrollZoom:style.wheel || false },
                 layout:{
-                    title:{ text:style.title || titles[mode], font:{ size:style.titleSize } },
-                    font:{ color:foreground, family:"system-ui, sans-serif" },
+                    title:mode === "polar" ? { text:"" } : { text:title, font:{ size:style.titleSize } },
+                    font:{ color:foreground, family:"Arial" },
                     paper_bgcolor:style.background, plot_bgcolor:style.axesBackground,
                     hovermode:style.hoverTips ? "closest" : false,
                     dragmode:style.drag || false,

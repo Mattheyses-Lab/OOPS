@@ -17,6 +17,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
 function setup(htmlComponent) {
+    // Use the shared catalog for the demo rails.
+    for (const slot of document.querySelectorAll(".rail [data-icon]")) setHTMLIcon(slot,slot.dataset.icon);
     const byId = id => document.getElementById(id);
     const list = byId("image-list");
     const views = byId("views");
@@ -49,9 +51,16 @@ function setup(htmlComponent) {
         }
         switch (action) {
             case "properties":
-            case "metadata":
-                htmlComponent.sendEventToMATLAB("inspectImage",action);
+            case "metadata": {
+                // The sidebar and modal use the same image data already in the browser.
+                const data = htmlComponent.Data;
+                if (data?.Selected) {
+                    const properties = action === "properties";
+                    showImageInspectorDialog(properties ? "Image properties" : "Image metadata",
+                        properties ? data.Properties : data.Metadata);
+                }
                 break;
+            }
             case "color":
             case "lut":
                 display.mode(action);
@@ -75,7 +84,10 @@ function setup(htmlComponent) {
             }
             requestPlane();
         }, pixel => htmlComponent.sendEventToMATLAB("pixelValue", { pane, ...pixel }),
-        action => imageAction(pane,action));
+        action => imageAction(pane,action),{
+            onOutput: request => htmlComponent.sendEventToMATLAB("svgOutput",request),
+            onOutputError: error => { byId("status").textContent = error.message; }
+        });
         const plot = plots.createPlot(plotView, pane);
         let sequence = 0;
         let inFlight = 0;

@@ -54,3 +54,20 @@ function renderImageInspectorSections(data) {
     document.getElementById("image-properties").open = data.Section !== "metadata";
     document.getElementById("image-metadata").open = data.Section === "metadata";
 }
+
+// Show an expandable image information tree in a modal within the current window.
+function showImageInspectorDialog(title, nodes) {
+    const dialog = document.createElement("dialog");
+    dialog.className = "html-inspector-dialog";
+    dialog.setAttribute("aria-label",title);
+    dialog.innerHTML = `
+        <h2></h2>
+        <div class="image-inspector"></div>
+        <form method="dialog" class="export-dialog-actions"><button autofocus>Close</button></form>`;
+    dialog.querySelector("h2").textContent = title;
+    renderImageInspector(dialog.querySelector(".image-inspector"),nodes);
+    // The browser handles Escape and restores focus after closing.
+    dialog.addEventListener("close",() => dialog.remove(),{ once:true });
+    document.body.append(dialog);
+    dialog.showModal();
+}
