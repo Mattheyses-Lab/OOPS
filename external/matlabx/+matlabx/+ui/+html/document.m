@@ -41,7 +41,7 @@ function source = document(markup,options)
     styleNames = ["appShell.css","htmlControls.css","imageViewport.css", ...
         "plotHost.css","logConsole.css","htmlInspectors.css"];
     scriptNames = ["theme.js","appShell.js","dropdown.js","imageOverlays.js","imageViewport.js", ...
-        "imageDisplayControls.js","plotHost.js","logConsole.js","imageInspector.js","colorPicker.js"];
+        "imageDisplayControls.js","svgOutput.js","plotHost.js","logConsole.js","imageInspector.js","colorPicker.js"];
     styles = readAssets(folder,styleNames);
     scripts = readAssets(folder,scriptNames);
 
@@ -61,7 +61,7 @@ function source = document(markup,options)
     assert(contains(markup,"</head>") && contains(markup,"</body>"), ...
         'matlabx:ui:html:InvalidDocument','Markup requires closing head and body tags.');
     head = "<style>" + newline + join([styles(:); options.Styles(:)],newline) + newline + "</style>";
-    body = viewportIconSymbols() + newline + vendor + ...
+    body = htmlIconSymbols() + newline + vendor + ...
         scriptTag(join([scripts(:); themeScript; options.Scripts(:)],newline));
     source = replace(markup,"</head>",head + newline + "</head>");
     source = replace(source,"</body>",body + newline + "</body>");
@@ -80,18 +80,26 @@ function markup = scriptTag(source)
     markup = "<script>" + newline + source + newline + "</script>" + newline;
 end
 
-function symbols = viewportIconSymbols()
-%VIEWPORTICONSYMBOLS Embed reusable symbols from the existing icon artwork.
-    names = ["fit","marquee","lasso","colorbar","info","mask"];
-    assets = ["Home","Selection","Lasso","Colorbar","Info","Mask"];
+function symbols = htmlIconSymbols()
+%HTMLICONSYMBOLS Bundle the shared, theme-aware workspace artwork.
+    % List rail and toolbar artwork separately because names can overlap.
+    folder = matlabx.internal.Paths.icons("html");
+    toolbar = fullfile(folder,"matlabx-toolbar");
+    files = [dir(fullfile(folder,"*.svg")); dir(fullfile(toolbar,"*.svg"))];
     symbols = "<svg width=""0"" height=""0"" aria-hidden=""true"" style=""position:absolute""><defs>";
-    for i = 1:numel(names)
-        % Read the artwork and namespace internal references for this symbol.
-        file = matlabx.internal.Paths.icons(assets(i) + "BlackFGTransparentBG.svg");
-        svg = fileread(file);
-        box = regexp(svg,'viewBox="([^"]+)"','tokens','once');
-        content = string(regexp(svg,'(?s)<svg[^>]*>(.*)</svg>','tokens','once'));
-        prefix = "viewport-icon-" + names(i);
+    for i = 1:numel(files)
+        % Match the source viewBox and root presentation attributes.
+        [~,name] = fileparts(files(i).name);
+        svg = fileread(fullfile(files(i).folder,files(i).name));
+        source = regexp(svg,'(?s)<svg([^>]*)>(.*)</svg>','tokens','once');
+        attrs = regexp(source{1},'\s(?:viewBox|fill|stroke(?:-[a-z-]+)?)="[^"]*"','match');
+        content = string(source{2});
+        prefix = "html-icon-" + string(name);
+        if string(files(i).folder) == toolbar
+            prefix = "html-icon-toolbar-" + string(name);
+        end
+
+        % Namespace any internal references so embedded SVGs can coexist.
         ids = regexp(char(content),'id="([^"]+)"','tokens');
         for id = ids
             old = string(id{1});
@@ -100,7 +108,7 @@ function symbols = viewportIconSymbols()
             content = replace(content,"href=""#" + old + """","href=""#" + prefix + "-" + old + """");
         end
         content = regexprep(content,'(?i)(fill|stroke)="#(?:000000|000)"','$1="currentColor"');
-        symbols = symbols + "<symbol id=""" + prefix + """ viewBox=""" + string(box{1}) + """>" + content + "</symbol>";
+        symbols = symbols + "<symbol id=""" + prefix + """" + join(string(attrs),"") + ">" + content + "</symbol>";
     end
     symbols = symbols + "</defs></svg>";
 end

@@ -90,7 +90,8 @@ button[aria-expanded="true"]:not(.toolbar-collapse), button[aria-pressed="true"]
     z-index: 1;
 }
 
-.app-menu-popup {
+/* Shared popup appearance for the menubar and pane context menus. */
+.menu-popup {
     position: fixed;
     display: grid;
     min-width: 175px;
@@ -98,15 +99,16 @@ button[aria-expanded="true"]:not(.toolbar-collapse), button[aria-pressed="true"]
     max-height: 100vh;
     overflow: auto;
     padding: 4px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border, GrayText);
     border-radius: 4px;
-    background: var(--raised);
+    background: var(--raised, Canvas);
+    color: var(--text, CanvasText);
     box-shadow: 0 4px 12px #0003;
 }
-.app-menu-popup button { display: flex; align-items: center; gap: 8px; text-align: left; }
-.app-menu-popup button[aria-haspopup="menu"]::after { content: "›"; margin-inline-start: auto; }
-.app-menu-popup button[role="menuitemcheckbox"]::before { content: ""; width: 1em; }
-.app-menu-popup button[aria-checked="true"]::before { content: "✓"; }
+.menu-popup button { display: flex; align-items: center; gap: 8px; text-align: left; }
+.menu-popup button[aria-haspopup="menu"]::after { content: "›"; margin-inline-start: auto; }
+.menu-popup button:is([role="menuitemcheckbox"], [role="menuitemradio"])::before { content: ""; width: 1em; }
+.menu-popup button[aria-checked="true"]::before { content: "✓"; }
 
 .workspace { display: flex; min-height: 0; overflow: auto; }
 .rail {
@@ -118,7 +120,8 @@ button[aria-expanded="true"]:not(.toolbar-collapse), button[aria-pressed="true"]
     padding: 5px;
     background: var(--strip);
 }
-.rail-button { width: 34px; height: 34px; padding: 0; font-size: 20px; }
+.rail-button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; font-size: 20px; }
+.rail-button [data-icon] { width: 20px; height: 20px; }
 .rail:first-child { box-shadow: inset -1px 0 var(--border); }
 .rail:last-child { box-shadow: inset 1px 0 var(--border); }
 

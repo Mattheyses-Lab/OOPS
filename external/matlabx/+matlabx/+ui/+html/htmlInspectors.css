@@ -26,6 +26,7 @@
 .image-inspector summary {
     position: relative; cursor: pointer; padding: 3px 0;
     padding-inline-start: var(--inspector-indent); background: transparent; list-style: none;
+    overflow-wrap: anywhere;
 }
 .image-inspector summary::-webkit-details-marker { display: none; }
 .image-inspector summary::before {

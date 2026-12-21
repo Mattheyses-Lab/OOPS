@@ -41,8 +41,6 @@ function fig = imageViewerDemo(files,options)
     % Cache one frame per workspace pane.
     paneFrames = repmat(fileFrame,1,8);
     frameToken = 0;
-    inspector = [];
-    inspectorView = [];
 
     % Subscribe to the active logger without changing its configured sinks.
     logger = matlabx.Log.get();
@@ -86,6 +84,13 @@ function fig = imageViewerDemo(files,options)
                 end
             case "save"
                 saveImage();
+            case "svgOutput"
+                try
+                    matlabx.ui.html.outputGraphic(event.HTMLEventData,Owner=fig);
+                catch exception
+                    logger.error(exception,Source="HTML viewer");
+                    uialert(fig,exception.message,"Graphic Output Failed");
+                end
             case "previewStatus"
                 % Retain the browser result for diagnosing preview issues.
                 setappdata(component,'PreviewStatus',event.HTMLEventData);
@@ -106,32 +111,14 @@ function fig = imageViewerDemo(files,options)
                 sendFilePlane(component,event.HTMLEventData);
             case "pixelValue"
                 sendPixelValue(component,event.HTMLEventData);
-            case "inspectImage"
-                openInspector(event.HTMLEventData);
             case "lutPreviews"
                 sendEventToHTMLSource(component,"lutPreviews",lutPreviews(event.HTMLEventData));
         end
     end
 
     function closeViewer()
-    %CLOSEVIEWER Detach from the logger and close the separate inspector.
+    %CLOSEVIEWER Detach from the logger when the viewer closes.
         delete(subscription);
-        if ~isempty(inspector) && isvalid(inspector), delete(inspector); end
-    end
-
-    function openInspector(section)
-    %OPENINSPECTOR Show structured image information in a separate HTML figure.
-        data = viewer.Data;
-        if ~data.Selected || isempty(data.Properties), return; end
-        if isempty(inspector) || ~isvalid(inspector)
-            % Reuse the same tree renderer and stylesheet as the left sidebar.
-            inspector = uifigure(Name="Image Details",Position=[100 100 540 600],Theme=string(fig.Theme.BaseColorStyle));
-            movegui(inspector,"center");
-            grid = uigridlayout(inspector,[1 1],Padding=[0 0 0 0]);
-            inspectorView = uihtml(grid,HTMLSource=inspectorMarkup(string(fig.Theme.BaseColorStyle)));
-        end
-        inspectorView.Data = struct('Properties',{data.Properties},'Metadata',{data.Metadata},'Section',string(section));
-        focus(inspector);
     end
 
     function appendLogEntry(~,event)
@@ -658,7 +645,13 @@ function node = inspectorNode(label,value)
     text = "";
     if isempty(children) && ~isempty(value)
         if ischar(value) || isstring(value)
-            text = join(string(value(:)),newline);
+            % Convert character rows before flattening string arrays. This keeps
+            % Bio-Formats text and OME XML from splitting into one character per line.
+            lines = string(value);
+            text = join(lines(:),newline);
+        elseif isjava(value)
+            % Identify the live metadata store without printing a Java object dump.
+            text = string(class(value));
         elseif (isnumeric(value) || islogical(value)) && numel(value) > 32
             text = join(string(size(value))," × ") + " " + class(value);
         else
@@ -666,21 +659,6 @@ function node = inspectorNode(label,value)
         end
     end
     node = struct('Label',label,'Text',text,'Children',{children});
-end
-
-function markup = inspectorMarkup(theme)
-%INSPECTORMARKUP Use the shared inspector tree in its own UI figure.
-    folder = fullfile(fileparts(mfilename('fullpath')),'..');
-    css = string(fileread(fullfile(folder,'htmlInspectors.css')));
-    js = string(fileread(fullfile(folder,'imageInspector.js')));
-    markup = "<!doctype html><html><head><meta charset=""utf-8""><style>" + css + ...
-        "</style></head><body class=""inspector-document image-inspector"" data-theme=""" + theme + """>" + ...
-        "<details id=""image-properties""><summary>Properties</summary><div id=""image-properties-tree""></div></details>" + ...
-        "<details id=""image-metadata""><summary>Metadata</summary><div id=""image-metadata-tree""></div></details>" + ...
-        "<script>" + js + newline + ...
-        "function setup(component) {const render=()=>renderImageInspectorSections(component.Data); " + ...
-        "component.addEventListener('DataChanged',render);if(component.Data?.Section) render();}" + ...
-        "</script></body></html>";
 end
 
 function entries = colormapCatalog()

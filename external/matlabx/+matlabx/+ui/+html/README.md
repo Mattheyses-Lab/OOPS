@@ -16,8 +16,13 @@ Pass trusted app markup and source to `matlabx.ui.html.document`. Markup is a
 complete HTML document with closing `</head>` and `</body>` tags. Supply the
 app's `setup(htmlComponent)` function through `Scripts` and keep application
 data in `uihtml.Data` or named events. The document function embeds MATLABX
-styles, scripts, and viewport icons. `IncludePlotly=true` adds the local,
+styles, scripts, and the shared HTML icon catalog. `IncludePlotly=true` adds the local,
 MIT-licensed Plotly.js Basic bundle. It requires no CDN.
+
+Find the source SVGs under `assets/icons/html`. Call
+`setHTMLIcon(slot, "histogram")` to place a catalog icon in an element.
+Use the `toolbar-` prefix for the `matlabx-toolbar` subfolder, for example
+`setHTMLIcon(slot, "toolbar-pan")`. Icons inherit the surrounding text color.
 
 ```matlab
 source = matlabx.ui.html.document(markup,Styles=appCSS,Scripts=appJS, ...
@@ -124,7 +129,10 @@ manual zoom at 200% and above displays pixelated previews.
   that should respond to the viewport's selection tools, use the separate
   registration API below.
 - After loading the source image, call `viewport.roi.setBoundaries(records)`
-  with `{id, points, visible?}` records in source pixel-edge coordinates.
+  with `{id, points, visible?, stroke?}` records in source pixel-edge coordinates.
+  An optional CSS `stroke` color overrides the base outline. Hover and
+  selection styles take precedence. Updating colors reuses paths for
+  matching IDs and preserves their active and selected state.
   Use unique string IDs. Supply `rings` in place of `points` for multiple
   contours or holes, which use even-odd fill. Registering a new list
   replaces the geometry, keeps state for matching IDs, and clears it for
@@ -177,6 +185,12 @@ manual zoom at 200% and above displays pixelated previews.
   `imagePoint` uses source pixel-edge coordinates, or null outside the
   image. Use an existing section title to append to it. New sections appear
   after the built-in sections, and the default section is **Actions**.
+- The **Overlays** menu selects or inverts selection for drawn overlays and
+  visible registered boundaries. **Deselect all** also clears hidden
+  selections. Changes to boundary selection use `onBoundaryStateChange`.
+  **Delete selected** and **Delete all** remove viewport-drawn overlays on
+  the current image. Apps retain ownership of registered boundaries and can
+  supply their own deletion command through `contextActions`.
 
 ## Plot host
 
@@ -206,6 +220,52 @@ receives `{revision}` and returns Plotly `traces`, `layout`, and optional
   integration, and export sizing policy. The bundled Basic build supports
   the trace types exercised by the demo. Verify new trace types in that build.
 
+### Copy and export
+
+Both `createImageViewport` and `createPlotHost` return an asynchronous
+`toSVG()` method for collecting SVG markup directly. The image viewport
+exports the visible image area at source-pixel dimensions. The displayed
+PNG and any enabled mask are embedded, and visible SVG layers and ROIs
+remain vector geometry. The pen preview, resize handles, and viewport
+chrome are excluded. A reduced preview exports the currently displayed
+pixels at their source extent. The plot host exports the completed plot
+using Plotly's SVG renderer. Plot copy and export omit the outer paper
+background and trim the canvas to the drawn artwork, including titles,
+labels, and the plot-area fill. The dialog sizes that artwork for both
+SVG and PNG. A locked export scales it uniformly.
+
+Pass `options.onOutput` to enable the toolbar and right-click **Copy** and
+**Export** actions. Both copy actions use SVG.
+Export opens an HTML dialog to choose SVG or PNG and dimensions in pixels,
+inches, centimeters, millimeters, or points. PNG uses the selected DPI to
+convert physical units to pixels and embeds that resolution in the file.
+Enable **Preserve physical style sizes** for PNG exports whose text and
+strokes should stay the same physical size across output dimensions.
+Plots reflow with their existing font, line, and marker sizes. Viewport
+exports preserve the styled stroke and text sizes of visible SVG overlays.
+Programmatic callers can pass `preservePhysicalStyle: true`.
+The image viewport locks its aspect ratio and exposes the longest side.
+Plots offer a **Lock aspect ratio** checkbox. A plot specification can
+require the lock with `lockExportAspectRatio: true`. The host also accepts
+that property as a default in its constructor options. The demo's polar renderer locks its
+aspect ratio. The dialog uses the document theme or an optional
+`exportTheme` record from `matlabx.ui.html.themeData`.
+
+Call `exportGraphic()` to open the dialog programmatically, or supply
+`{format, width, height, filename, units?, dpi?, lockAspectRatio?}` to skip it. Use `longest` instead of
+width and height for a locked ratio. `copySVG()` and `exportSVG(filename?)`
+use the current artwork size. The handler receives `{action, format?, svg?,
+png?, filename?}`. MATLAB apps can forward it to
+`matlabx.ui.html.outputGraphic(event.HTMLEventData,Owner=figure)`. A native
+save dialog opens when the filename is omitted. Copy supplies native SVG
+data and text on macOS. Other platforms receive SVG markup as text.
+
+Viewport output includes the visible viewport indicator, colorbar, and scale
+bar by default. The export dialog lets users omit them individually. To omit
+decorations from a programmatic export, pass a `decorations` record in
+the export settings, for example `{indicator: false, colorbar: false, scale: false}`.
+Hidden decorations are excluded from copy and export.
+
 The demo has example histogram, scatter, violin/swarm, and polar histogram
 specification providers. Each app supplies its own plot specifications and data.
 
@@ -234,6 +294,8 @@ specification providers. Each app supplies its own plot specifications and data.
   existing sinks. `renderImageInspector` and `createHTMLColorPicker` are also
   included in the bundle. Place the log's `details` directly in a full-width
   shell row to let its header paint to the workspace edges.
+- Call `showImageInspectorDialog(title, nodes)` with the same tree data used
+  by `renderImageInspector` to open a themed modal within the app window.
 - The default palette matches the prototype's browser light/dark styling.
   An explicit MATLABX theme applies registry roles to the document.
   For live changes send `matlabx.ui.html.themeData(selection)` and call
