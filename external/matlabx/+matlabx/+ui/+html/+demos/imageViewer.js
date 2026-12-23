@@ -26,16 +26,78 @@ function setup(htmlComponent) {
     const imageStyles = new Map();
     let activePane = 1;
     let filePreview = { message: "Open images from the File menu." };
-    const display = createImageDisplayControls(byId("image-display-controls"),{
-        onChannel: c => panes[activePane - 1].viewport.setChannel(c),
-        onStyle: (c,live = false) => panes.filter(pane => pane.viewport.composite || pane.viewport.coordinates[0] === c)
-            .forEach(pane => pane.requestPlane("",live)),
+    let adjustment;
+    const displayEditor = byId("image-display-controls");
+    const displayHome = displayEditor.parentElement;
+    const display = createImageDisplayControls(displayEditor,{
+        lutPopover:true,
+        onChannel: c => {
+            if (adjustment) adjustment.dirty = true;
+            panes[activePane - 1].viewport.setChannel(c);
+        },
+        onStyle: (c,live = false) => {
+            if (adjustment) adjustment.dirty = true;
+            panes.filter(pane => pane.viewport.composite || pane.viewport.coordinates[0] === c)
+                .forEach(pane => pane.requestPlane("",live));
+        },
         onAuto: (c,method) => {
+            if (adjustment) adjustment.dirty = true;
             const pane = panes[activePane - 1];
             if (pane.viewport.coordinates[0] === c) pane.requestPlane(method);
         },
         requestPreviews: entries => htmlComponent.sendEventToMATLAB("lutPreviews",entries)
     });
+    const adjustPanel = document.createElement("div");
+    adjustPanel.className = "image-adjust-panel";
+    adjustPanel.tabIndex = -1;
+    const adjustHeader = document.createElement("header");
+    adjustHeader.className = "image-adjust-header";
+    const adjustTitle = document.createElement("strong");
+    adjustTitle.textContent = "Adjust image";
+    adjustHeader.append(adjustTitle);
+    const adjustFooter = document.createElement("footer");
+    adjustFooter.className = "image-adjust-footer";
+    for (const [label,apply] of [["Cancel",false],["Apply",true]]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = label;
+        if (apply) button.dataset.apply = "";
+        button.addEventListener("click",() => {
+            if (!adjustment) return;
+            adjustment.applied = apply;
+            adjustment.close();
+        });
+        adjustFooter.append(button);
+    }
+    adjustPanel.append(adjustHeader,adjustFooter);
+    function openAdjust(pane, close) {
+        imageAction(pane,"activate");
+        const file = filePreview;
+        const viewport = panes[pane - 1].viewport;
+        const channel = viewport.coordinates[0];
+        const revert = display.beginPreview();
+        const session = { close, applied:false, dirty:false };
+        adjustment = session;
+        // Move the editor so the sidebar and flyout share the same display state.
+        adjustFooter.before(displayEditor);
+        return {
+            element:adjustPanel,
+            close() {
+                adjustment = undefined;
+                display.closePopups();
+                displayHome.append(displayEditor);
+                if (!session.applied && filePreview === file && revert(session.dirty)) {
+                    for (const item of panes) item.discardAdjustmentPreview();
+                    const channelChanged = channel !== viewport.coordinates[0];
+                    viewport.setChannel(channel);
+                    for (const item of panes) {
+                        if (!channelChanged || item.viewport !== viewport) item.requestPlane();
+                    }
+                }
+            }
+        };
+    }
+
     const overlayFields = document.querySelectorAll("#overlay-panel input, #overlay-panel select");
 
     const decorationChecks = [...document.querySelectorAll("[data-decoration]")];
@@ -85,12 +147,16 @@ function setup(htmlComponent) {
             requestPlane();
         }, pixel => htmlComponent.sendEventToMATLAB("pixelValue", { pane, ...pixel }),
         action => imageAction(pane,action),{
+            hiddenContextActions:["channelDisplay.color","channelDisplay.lut"],
+            onAdjustImage: (_,close) => openAdjust(pane,close),
             onOutput: request => htmlComponent.sendEventToMATLAB("svgOutput",request),
+            getChannelDisplayMode: ({ indices }) => display.settings(indices[0]).mode,
             onOutputError: error => { byId("status").textContent = error.message; }
         });
         const plot = plots.createPlot(plotView, pane);
         let sequence = 0;
         let inFlight = 0;
+        let discardThrough = 0;
         let requestedRevision = 0;
         let queued = false;
         let nextAuto = "";
@@ -130,8 +196,13 @@ function setup(htmlComponent) {
             viewport.setCompositeAvailable(preview.canComposite);
             viewport.updateNavigation(preview.dimensions?.length ? preview.dimensions : [1, 1, 1],
                 Boolean(preview.dimensions?.length), [1, 1, 1]);
-            return viewport.showImage(preview).then(state => {
+            return viewport.showImage(preview).then(async state => {
                 if (state === "stale" || filePreview !== preview) return state;
+                // Register the mask only once the image source dimensions are available.
+                if (state === "ready" && preview.maskPNG) {
+                    await viewport.setMask(preview.maskPNG);
+                    if (filePreview !== preview) return "stale";
+                }
                 lastDisplay = { indices: [1, 1, 1], histogram: preview.histogram, colorbar: preview.colorbar,
                     limits: preview.colorbar?.limits, revision: 0, plotHistogram: preview.plotHistogram };
                 return state;
@@ -171,6 +242,10 @@ function setup(htmlComponent) {
         return {
             node, select, viewport, requestPlane, showFile,
             restoreDisplay,
+            discardAdjustmentPreview() {
+                discardThrough = inFlight;
+                nextAuto = "";
+            },
             refreshLayout() {
                 if (select.value === "image") viewport.refreshSize();
                 else plot.request();
@@ -181,6 +256,10 @@ function setup(htmlComponent) {
                 const refresh = queued;
                 queued = false;
                 if (select.value !== "image" || data.File !== filePreview.file) return;
+                if (data.Sequence <= discardThrough) {
+                    if (refresh) requestPlane(nextAuto,nextLive);
+                    return;
+                }
                 const { PNG: png, Colorbar: colorbar, Message: message, Token: token, Indices: indices } = data;
                 // Skip superseded planes, but show completed contrast previews of the current plane.
                 if (refresh && (Boolean(data.Composite) !== viewport.composite ||
@@ -193,7 +272,8 @@ function setup(htmlComponent) {
                 const info = display.channel(indices[0]);
                 viewport.showImage({ png, colorbar, message, token, indices, dimensions: filePreview.dimensions,
                     sourceSize: data.SourceSize, calibration: filePreview.calibration,
-                    file: filePreview.file, name: filePreview.name, type: info?.Type, channel: info?.Name,
+                    file: filePreview.file, name: filePreview.name, type: info?.BitDepth, channel: info?.TitleName,
+                    channelColor: info?.Scalar ? preview.colorTints?.[display.settings(indices[0]).color] : undefined,
                     integer: info?.Integer, composite:Boolean(data.Composite) }).then(state => {
                     if (state === "stale" || filePreview !== preview || select.value !== "image") return;
                     lastDisplay = { indices, histogram: data.DisplayHistogram, colorbar, limits: data.Limits,
@@ -269,6 +349,7 @@ function setup(htmlComponent) {
     byId("overlay-clear").addEventListener("click", () => panes[activePane - 1].viewport.roi.clearSelection());
     byId("overlay-delete").addEventListener("click", () => panes[activePane - 1].viewport.roi.deleteSelection());
 
+    const themes = new Map(imageViewerThemeMenu.map(theme => [`theme:${theme.ID}`,theme]));
     const shell = createAppShell(document,panes.map(pane => pane.node),{
         menuBar:{
             menus:[{ id:"file", label:"File", items:[
@@ -276,8 +357,20 @@ function setup(htmlComponent) {
                 { id:"export", label:"Export", items:[
                     { id:"save", label:"Save Image As…", enabled:false }
                 ] }
+            ] },{ id:"settings", label:"Settings", items:[
+                { id:"themes", label:"Themes", items:[...themes].map(([id,theme]) => ({
+                    id, label:theme.Name, checked:theme.ID === "startup"
+                })) }
             ] }],
-            onCommand: id => htmlComponent.sendEventToMATLAB(id,null)
+            onCommand(id) {
+                const theme = themes.get(id);
+                if (!theme) {
+                    htmlComponent.sendEventToMATLAB(id,null);
+                    return;
+                }
+                applyHTMLTheme(document.documentElement,theme.Appearance);
+                for (const item of themes.keys()) shell.menuBar.setItem(item,{ checked:item === id });
+            }
         },
         onLayoutChange({ visible, revealed }) {
             if (!visible.includes(activePane)) imageAction(visible[0],"activate");
@@ -310,10 +403,11 @@ function setup(htmlComponent) {
         byId("count").textContent = `${data.Files.length} ${data.Files.length === 1 ? "image" : "images"}`;
         shell.menuBar.setItem("save",{ enabled:Boolean(data.ImagePNG) });
         const preview = {
-            png: data.ImagePNG, name, message: data.Message || "Open images from the File menu.",
+            png: data.ImagePNG, maskPNG: data.MaskPNG, name, message: data.Message || "Open images from the File menu.",
             token: data.Token, file: data.Selected,
             dimensions: data.PlaneCounts, indices: [1, 1, 1], colorbar: data.Colorbar,
-            type: info?.Type, channel: info?.Name, integer: info?.Integer, histogram: data.DisplayHistogram,
+            type: info?.BitDepth, channel: info?.TitleName, integer: info?.Integer, histogram: data.DisplayHistogram,
+            channelColor: info?.Scalar ? data.ColorTints?.[info.Color] : undefined, colorTints: data.ColorTints,
             plotHistogram: data.Histogram, calibration: data.Calibration, canComposite:data.CanComposite
         };
         filePreview = preview;

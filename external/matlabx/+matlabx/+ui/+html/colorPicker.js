@@ -18,14 +18,24 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 
 // Replace the native picker UI while retaining its value and input event API.
-function createHTMLColorPicker(input) {
+let htmlColorPickerCount = 0;
+function createHTMLColorPicker(input, popupHost = input.closest("dialog") ?? input.ownerDocument.body) {
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const wasHidden = input.hidden;
+    const doc = input.ownerDocument;
     const button = document.createElement("button");
     const popover = document.createElement("div");
-    const labels = Array.from(input.labels);
+    // A type=hidden backing input has no labels collection.
+    const fallbackLabels = () => [...new Set([
+        ...(input.id ? doc.querySelectorAll(`label[for="${CSS.escape(input.id)}"]`) : []),
+        input.closest("label")
+    ].filter(Boolean))];
+    const labels = Array.from(input.labels ?? fallbackLabels(),label => [label,label.htmlFor]);
     button.type = "button";
     button.className = "color-picker-button";
-    button.id = `${input.id}-button`;
-    button.setAttribute("aria-label",labels[0]?.textContent || "Choose color");
+    button.id = input.id ? `${input.id}-button` : `html-color-picker-${++htmlColorPickerCount}`;
+    button.setAttribute("aria-label",labels[0]?.[0].textContent || "Choose color");
     button.setAttribute("aria-haspopup","dialog");
     popover.className = "color-picker-popover";
     popover.setAttribute("role","dialog");
@@ -41,8 +51,8 @@ function createHTMLColorPicker(input) {
         <label>Hex <input type="text" maxlength="7"></label>`;
     input.hidden = true;
     input.after(button);
-    for (const label of labels) label.htmlFor = button.id;
-    document.body.append(popover);
+    for (const [label] of labels) label.htmlFor = button.id;
+    popupHost.append(popover);
     const saturation = popover.querySelector(".color-saturation");
     const marker = saturation.firstElementChild;
     const hue = popover.querySelector('input[type="range"]');
@@ -92,7 +102,8 @@ function createHTMLColorPicker(input) {
         }
     }
     function readInput() {
-        hsv = rgbToHsv(input.value.slice(1).match(/../g).map(value => parseInt(value,16)));
+        const value = /^#[0-9a-f]{6}$/i.test(input.value) ? input.value : "#000000";
+        hsv = rgbToHsv(value.slice(1).match(/../g).map(value => parseInt(value,16)));
         refresh();
     }
     function popup(open) {
@@ -106,18 +117,23 @@ function createHTMLColorPicker(input) {
             popover.style.top = `${Math.max(0,below ? box.bottom+4 : box.top-popover.offsetHeight-4)}px`;
         }
     }
-    button.addEventListener("click",() => popup(popover.hidden));
+    button.addEventListener("click",() => popup(popover.hidden),{ signal });
+    input.addEventListener("click",event => event.preventDefault(),{ signal });
     input.addEventListener("input",() => {
         // External updates synchronize the swatch while HSV drags keep their exact hue.
         if (popover.hidden) readInput();
-    });
-    document.addEventListener("pointerdown",event => {
+    },{ signal });
+    doc.addEventListener("pointerdown",event => {
         if (!popover.contains(event.target) && !button.contains(event.target)) popup(false);
-    });
-    document.addEventListener("keydown",event => {
-        if (!popover.hidden && event.key === "Escape") { popup(false); button.focus(); }
-    });
-    hue.addEventListener("input",() => { hsv[0] = hue.valueAsNumber; commit(); });
+    },{ signal });
+    doc.addEventListener("keydown",event => {
+        if (!popover.hidden && event.key === "Escape") {
+            event.preventDefault();
+            popup(false);
+            button.focus();
+        }
+    },{ signal });
+    hue.addEventListener("input",() => { hsv[0] = hue.valueAsNumber; commit(); },{ signal });
     function setSaturation(event) {
         const box = saturation.getBoundingClientRect();
         const clamp = number => Math.min(1,Math.max(0,number));
@@ -129,22 +145,37 @@ function createHTMLColorPicker(input) {
         if (event.button !== 0) return;
         if (event.isTrusted) saturation.setPointerCapture(event.pointerId);
         setSaturation(event);
-    });
+    },{ signal });
     saturation.addEventListener("pointermove",event => {
         if (saturation.hasPointerCapture(event.pointerId)) setSaturation(event);
-    });
+    },{ signal });
     for (const field of rgbFields) {
         field.addEventListener("change",() => {
             const rgb = rgbFields.map(input => input.valueAsNumber);
             if (rgb.every(Number.isFinite)) hsv = rgbToHsv(rgb.map(value => Math.round(Math.max(0,Math.min(255,value)))));
             commit();
-        });
+        },{ signal });
     }
     hex.addEventListener("change",() => {
         const valid = /^#?([0-9a-f]{6})$/i.exec(hex.value.trim());
         if (valid) hsv = rgbToHsv(valid[1].match(/../g).map(value => parseInt(value,16)));
         commit();
-    });
+    },{ signal });
     popup(false);
     readInput();
+    button.disabled = input.disabled;
+    return {
+        trigger:button,
+        dispose() {
+            if (signal.aborted) return;
+            listeners.abort();
+            popup(false);
+            popover.remove();
+            button.remove();
+            input.hidden = wasHidden;
+            for (const [label,originalFor] of labels) {
+                if (label.htmlFor === button.id) label.htmlFor = originalFor;
+            }
+        }
+    };
 }

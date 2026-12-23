@@ -18,6 +18,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 .image-viewport {
     display: grid;
+    grid-template-columns: minmax(0,1fr);
     grid-template-rows: auto auto minmax(0,1fr);
     height: 100%;
     min-height: 0;
@@ -25,10 +26,11 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 }
 .image-viewport-toolbar {
     grid-row: 1;
+    position: relative;
     display: flex;
     align-items: flex-start;
     gap: 5px;
-    padding: 3px 6px;
+    padding: 3px 0 3px 6px;
     background: var(--strip, Canvas);
 }
 .image-viewport-toolbar { border-bottom: 1px solid var(--border, GrayText); }
@@ -50,6 +52,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 .image-viewport-scroll { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; overflow: auto; }
 .image-viewport-scroll[data-pointer-focus]:focus { outline: none; }
 .image-viewport-scroll.is-fit { overflow: hidden; }
+.image-viewport-scroll.is-aspect-locked { flex: none; margin: auto; scrollbar-width: none; }
 .image-viewport-scroll.can-pan { cursor: grab; }
 .image-viewport-scroll.is-drawing { cursor: crosshair; }
 .image-viewport-scroll:not(.can-pan):not(.is-drawing) [data-overlay]:not([data-handle], [data-boundary]) { cursor: move; }
@@ -139,8 +142,32 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
     background: currentColor;
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='m1 2.5 3 3 3-3' fill='none' stroke='black' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-.toolbar-tools { display: flex; flex-wrap: wrap; align-items: center; gap: inherit; min-width: 0; }
+.scrollable-toolbar { min-width: 0; }
+.toolbar-tools {
+    display: flex; flex-wrap: nowrap; align-items: center; gap: inherit; min-width: 0;
+    overflow-x: auto; scrollbar-width: none;
+}
+.scrollable-toolbar > .toolbar-tools > * { flex-shrink: 0; }
+.scrollable-toolbar[data-tools-overflow]::after,
+.scrollable-toolbar:not(.is-overlay)[data-tools-scrolled]::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    top: 3px;
+    bottom: 3px;
+    width: 14px;
+    pointer-events: none;
+}
+.scrollable-toolbar[data-tools-overflow]::after {
+    right: var(--toolstrip-shadow-inset, 0px);
+    background: linear-gradient(to right, transparent, #0007);
+}
+.scrollable-toolbar:not(.is-overlay)[data-tools-scrolled]::before {
+    left: var(--toolstrip-start-inset, 0px);
+    background: linear-gradient(to left, transparent, #0007);
+}
 .toolbar-collapse { flex: none; }
+.scrollable-toolbar:not(.is-overlay) .toolbar-collapse svg { transform: scaleX(-1); }
 .viewport-menu-toggle [data-icon] { width: 12px; height: 12px; }
 .viewport-tool-group > .viewport-icon-button { border-radius: 4px 0 0 4px; }
 .viewport-tool-group > .viewport-menu-toggle {
@@ -151,7 +178,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
     border-color: var(--border, GrayText);
 }
 .viewport-tool-menu {
-    position: absolute; z-index: 5; top: 100%; left: 0; min-width: 130px;
+    position: fixed; z-index: 5; min-width: 130px; max-height: 85vh; overflow-y: auto;
     display: grid; padding: 3px; background: var(--raised, Canvas); color: var(--text, CanvasText);
     border: 1px solid var(--border,GrayText); border-radius: 4px; box-shadow: 0 3px 8px #0004;
 }

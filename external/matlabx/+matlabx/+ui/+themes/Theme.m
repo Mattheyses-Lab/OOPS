@@ -28,8 +28,11 @@ classdef Theme
         % Native figure appearance used for MATLAB-managed controls.
         MATLABTheme (1,1) string
 
-        % Named RGB roles used by app layouts and shared controls.
+        % Named RGB roles suitable for native MATLAB controls.
         Colors (1,1) struct
+
+        % Named HTML roles with RGB values or the string "transparent".
+        HTMLColors (1,1) struct
 
         % Optional font size for supported controls. Empty leaves control sizing to the app.
         FontSize double
@@ -46,16 +49,32 @@ classdef Theme
                 fontSize double = []
             end
 
-            % JSON settings may represent RGB triples as column vectors.
+            % Preserve RGB values for native controls even when HTML uses transparency.
+            htmlColors = colors;
+            fallback = struct([]);
             for role = string(fieldnames(colors)).'
                 rgb = colors.(role);
+                if isequal(rgb,"transparent") || isequal(rgb,'transparent')
+                    if isempty(fallback)
+                        fallback = matlabx.ui.themes.Registry.baseColors(base);
+                    end
+                    if ~isfield(fallback,role)
+                        error('matlabx:ui:themes:UnknownRole','Unknown transparent theme role "%s".',role);
+                    end
+                    colors.(role) = fallback.(role);
+                    htmlColors.(role) = "transparent";
+                    continue
+                end
+                % JSON settings may represent RGB triples as column vectors.
                 validateattributes(rgb,{'numeric'},{'real','finite','vector','numel',3,'>=',0,'<=',1});
                 colors.(role) = reshape(double(rgb),1,3);
+                htmlColors.(role) = colors.(role);
             end
             obj.ID = id;
             obj.Name = name;
             obj.MATLABTheme = base;
             obj.Colors = colors;
+            obj.HTMLColors = htmlColors;
             if ~isempty(fontSize)
                 validateattributes(fontSize,{'double'},{'scalar','real','finite','positive'});
             end

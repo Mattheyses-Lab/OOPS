@@ -33,5 +33,5 @@ function data = themeData(selection)
         return
     end
     data = struct('ID',theme.ID,'ColorScheme',theme.MATLABTheme, ...
-        'Colors',theme.Colors,'FontSize',theme.FontSize);
+        'Colors',theme.HTMLColors,'FontSize',theme.FontSize);
 end

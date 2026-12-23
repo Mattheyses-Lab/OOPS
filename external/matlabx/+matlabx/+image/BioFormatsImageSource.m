@@ -276,6 +276,8 @@ classdef BioFormatsImageSource < matlabx.image.ImageSource
             obj.CoreMetadata_.ImageCount = r.getImageCount();
             obj.CoreMetadata_.DimensionOrder = string(char(r.getDimensionOrder()));
             obj.CoreMetadata_.PixelType = string(obj.bfPixelTypeToMatlabClass_(r.getPixelType()));
+            % Preserve the reader's source precision independently of the MATLAB storage class.
+            obj.CoreMetadata_.BitsPerSample = double(r.getBitsPerPixel());
             obj.CoreMetadata_.IsRGB = logical(r.isRGB());
             obj.CoreMetadata_.RGBChannelCount = double(r.getRGBChannelCount());
             obj.CoreMetadata_.IsIndexed = logical(r.isIndexed());

@@ -41,7 +41,7 @@ function source = document(markup,options)
     styleNames = ["appShell.css","htmlControls.css","imageViewport.css", ...
         "plotHost.css","logConsole.css","htmlInspectors.css"];
     scriptNames = ["theme.js","appShell.js","dropdown.js","imageOverlays.js","imageViewport.js", ...
-        "imageDisplayControls.js","svgOutput.js","plotHost.js","logConsole.js","imageInspector.js","colorPicker.js"];
+        "lutPicker.js","imageDisplayControls.js","svgOutput.js","plotHost.js","logConsole.js","imageInspector.js","colorPicker.js"];
     styles = readAssets(folder,styleNames);
     scripts = readAssets(folder,scriptNames);
 

@@ -24,6 +24,10 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
  * Pane-content selectors size the popup independently of the trigger.
  */
 function createHTMLDropdown(select, label) {
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const wasHidden = select.hidden;
+    const originalLabelFor = select.labels?.[0]?.htmlFor;
     // A disclosure button can toggle the menu even when it is already open.
     const wrapper = document.createElement("div");
     const button = document.createElement("button");
@@ -60,6 +64,7 @@ function createHTMLDropdown(select, label) {
         }
     }
     function refresh() {
+        if (signal.aborted) return;
         button.textContent = select.selectedOptions[0]?.textContent || label;
         button.disabled = select.disabled;
         if (menu.hidden) return;
@@ -86,18 +91,18 @@ function createHTMLDropdown(select, label) {
     button.addEventListener("click",() => {
         open(menu.hidden);
         refresh();
-    });
-    select.addEventListener("change",refresh);
+    },{ signal });
+    select.addEventListener("change",refresh,{ signal });
     document.addEventListener("pointerdown",event => {
         if (!wrapper.contains(event.target)) open(false);
-    });
+    },{ signal });
     document.addEventListener("scroll",event => {
         if (!menu.contains(event.target)) open(false);
-    },true);
-    window.addEventListener("resize",() => open(false));
+    },{ capture:true,signal });
+    window.addEventListener("resize",() => open(false),{ signal });
     wrapper.addEventListener("focusout",event => {
         if (!wrapper.contains(event.relatedTarget)) open(false);
-    });
+    },{ signal });
     wrapper.addEventListener("keydown",event => {
         if (event.key === "Escape" && !menu.hidden) {
             open(false);
@@ -111,8 +116,18 @@ function createHTMLDropdown(select, label) {
             options[next]?.focus();
             event.preventDefault();
         }
-    });
+    },{ signal });
     open(false);
     refresh();
-    return { refresh, close: () => open(false) };
+    return {
+        refresh, close:() => open(false),
+        dispose() {
+            if (signal.aborted) return;
+            listeners.abort();
+            open(false);
+            wrapper.remove();
+            select.hidden = wasHidden;
+            if (fieldLabel?.htmlFor === button.id) fieldLabel.htmlFor = originalLabelFor;
+        }
+    };
 }

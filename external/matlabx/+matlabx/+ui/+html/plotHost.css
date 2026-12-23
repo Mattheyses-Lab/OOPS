@@ -21,12 +21,14 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
     position: relative;
     display: grid;
     grid-template-rows: auto minmax(0,1fr);
+    grid-template-columns: minmax(0,1fr);
     min-width: 0;
     min-height: 0;
 }
 .plot-frame { grid-row: 2; position: relative; min-height: 0; }
 .plot-toolbar {
-    display: flex; align-items: flex-start; gap: 5px; padding: 3px 6px;
+    position: relative;
+    display: flex; align-items: flex-start; gap: 5px; padding: 3px 0 3px 6px;
     background: var(--strip); border-bottom: 1px solid var(--border);
 }
 .plot-toolbar.is-overlay {

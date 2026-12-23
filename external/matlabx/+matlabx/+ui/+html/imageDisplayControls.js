@@ -30,10 +30,7 @@ const imageDisplayMarkup = `
                 <div id="display-color-controls" class="display-fields">
                     <label for="display-color">Channel color</label><select id="display-color"></select>
                 </div>
-                <div id="display-lut-controls" class="display-fields" hidden>
-                    <div class="lut-search"><input id="display-lut-search" type="search" aria-label="Search colormaps" placeholder="Search colormaps"></div>
-                    <div id="display-lut" class="lut-list" role="listbox" aria-label="Colormaps"></div>
-                </div>
+                <div id="display-lut-controls" class="display-fields" hidden></div>
             </div>
             <div class="display-fields" data-display-section="limits">
                 <label>Display limits</label>
@@ -99,6 +96,8 @@ function paintContrastIcons(parent) {
  */
 function createImageDisplayControls(parent, options = {}) {
     const { onChannel = () => {}, onStyle = () => {}, onAuto = () => {}, requestPreviews = () => {} } = options;
+    const lifetime = new AbortController();
+    const { signal } = lifetime;
     const prefix = options.idPrefix ?? `image-display-${++imageDisplayCount}`;
     parent.classList.add("image-display-controls");
     // Prefix only IDs and their label references so instances remain independent.
@@ -114,8 +113,6 @@ function createImageDisplayControls(parent, options = {}) {
     const method = get("auto");
     const mode = get("mode");
     const color = get("color");
-    const lut = get("lut");
-    const search = get("lut-search");
     const low = get("low");
     const high = get("high");
     const minField = get("min");
@@ -131,11 +128,8 @@ function createImageDisplayControls(parent, options = {}) {
     let policy = "";
     let lockedLimits;
 
-    const previews = new Map();
-    const awaiting = new Map();
     let colors = [];
     let colorTints = {};
-    let previewTimer;
     const normalize = value => Array.isArray(value) ? value : value ? [value] : [];
     let channels = [];
     let styles = [];
@@ -150,68 +144,31 @@ function createImageDisplayControls(parent, options = {}) {
     if (sections.limits === false) parent.querySelector("[data-display-section=limits]").hidden = true;
     const modeDropdown = createHTMLDropdown(mode,"Color mode");
     const colorDropdown = createHTMLDropdown(color,"Channel color");
-    createHTMLDropdown(method,"Autoscale method");
+    const methodDropdown = createHTMLDropdown(method,"Autoscale method");
+    const dropdowns = [channelDropdown,modeDropdown,colorDropdown,methodDropdown];
+    const lutPicker = createHTMLLUTPicker(get("lut-controls"),{
+        popup:options.lutPopover === true,
+        requestPreviews,
+        onSelect({ Category,Name }) {
+            const style = currentStyle();
+            if (!style || !channels[selected - 1]?.Scalar) return;
+            style.category = Category;
+            style.lut = Name;
+            onStyle(selected);
+        }
+    });
     let dragChannel;
     let dragChanged = false;
 
     function currentStyle() { return styles[selected - 1]; }
-    function lutKey(entry) { return JSON.stringify([entry.Category, entry.Name]); }
-
     function syncLUTSelection() {
         const style = currentStyle();
-        const value = style ? lutKey({ Category: style.category, Name: style.lut }) : "";
-        for (const row of lut.children) row.setAttribute("aria-selected",row.dataset.key === value);
+        lutPicker.setSelection(style ? { Category:style.category,Name:style.lut } : undefined);
     }
 
-    function queuePreview(entry) {
-        const key = lutKey(entry);
-        if (previews.has(key) || awaiting.has(key)) return;
-        awaiting.set(key,entry);
-        clearTimeout(previewTimer);
-        previewTimer = setTimeout(() => {
-            if (!awaiting.size) return;
-            const queued = [...awaiting.entries()].filter(([key]) => !previews.has(key));
-            for (let index=0; index<queued.length; index+=16) {
-                const batch = queued.slice(index,index+16);
-                batch.forEach(([key]) => previews.set(key,""));
-                requestPreviews(batch.map(([,entry]) => entry));
-            }
-            awaiting.clear();
-        },50);
-    }
-
-    const inView = new IntersectionObserver(records => {
-        for (const record of records) {
-            if (!record.isIntersecting) continue;
-            const [Category,Name] = JSON.parse(record.target.dataset.key);
-            queuePreview({Category,Name});
-            inView.unobserve(record.target);
-        }
-    },{root:lut});
-
-    function showLUTs() {
-        const query = search.value.trim().toLowerCase();
-        inView.disconnect();
-        lut.replaceChildren();
-        for (const entry of catalog) {
-            if (!`${entry.Name} ${entry.Category}`.toLowerCase().includes(query)) continue;
-            const row = document.createElement("button");
-            const swatch = document.createElement("span");
-            row.type = "button";
-            row.dataset.key = lutKey(entry);
-            row.setAttribute("role","option");
-            swatch.className = "lut-swatch";
-            swatch.style.background = previews.get(row.dataset.key) || "";
-            row.append(`${entry.Name} · ${entry.Category}`,swatch);
-            row.addEventListener("click",() => {
-                [currentStyle().category,currentStyle().lut] = JSON.parse(row.dataset.key);
-                syncLUTSelection();
-                onStyle(selected);
-            });
-            lut.append(row);
-            if (!previews.has(row.dataset.key)) inView.observe(row);
-        }
-        syncLUTSelection();
+    function closePopups() {
+        for (const dropdown of dropdowns) dropdown.close();
+        lutPicker.close();
     }
 
     paintContrastIcons(parent);
@@ -298,9 +255,9 @@ function createImageDisplayControls(parent, options = {}) {
 
     for (const input of [low,high]) input.addEventListener("pointerdown",beginDrag);
     for (const event of ["pointerup","pointercancel"]) {
-        window.addEventListener(event,finishDrag,true);
+        window.addEventListener(event,finishDrag,{ capture:true,signal });
     }
-    window.addEventListener("blur",finishDrag);
+    window.addEventListener("blur",finishDrag,{ signal });
 
     histogram.addEventListener("pointerdown",event => {
         if (event.button !== 0 || get("scalar-controls").disabled || !event.target.hasAttribute("data-limit")) return;
@@ -390,7 +347,6 @@ function createImageDisplayControls(parent, options = {}) {
     }
     mode.addEventListener("change", () => updateMode(mode.value));
     color.addEventListener("change", () => { currentStyle().color = color.value; updateEditor(); onStyle(selected); });
-    search.addEventListener("input", showLUTs);
     for (const input of [low, high]) {
         input.addEventListener("input", () => {
             const a = Number(low.value), b = Number(high.value);
@@ -445,6 +401,32 @@ function createImageDisplayControls(parent, options = {}) {
     });
 
     return {
+        beginPreview() {
+            const read = () => ({ styles, selected, policy, lockedLimits, method:method.value });
+            const before = structuredClone(read());
+            const originalStyles = styles;
+            const histogramBefore = distribution;
+            return function revert(force = false) {
+                if (styles !== originalStyles || (!force && JSON.stringify(read()) === JSON.stringify(before))) return false;
+                clearTimeout(updateTimer);
+                updateTimer = dragChannel = draggingLimit = undefined;
+                dragChanged = false;
+                // Keep the saved style array shared and invalidate asynchronous preview replies.
+                const restored = before.styles.map((style,i) => ({
+                    ...style, revision:Math.max(style.revision ?? 0,styles[i]?.revision ?? 0)+1
+                }));
+                styles.splice(0,styles.length,...restored);
+                selected = before.selected;
+                lockedLimits = before.lockedLimits;
+                setPolicy(before.policy);
+                method.value = before.method;
+                methodDropdown.refresh();
+                distribution = histogramBefore;
+                histogramPending = false;
+                updateEditor();
+                return true;
+            };
+        },
         load(records, entries, canonicalColors, tints, saved) {
             clearTimeout(updateTimer);
             updateTimer = undefined;
@@ -462,12 +444,10 @@ function createImageDisplayControls(parent, options = {}) {
             }));
             selected = 1;
             histogramPending = true;
-            channelDropdown.close();
-            modeDropdown.close();
-            colorDropdown.close();
+            closePopups();
             channel.replaceChildren(...channels.map((info, i) => new Option(info.Name || `C${i + 1}`, i + 1)));
             channel.disabled = !channels.length;
-            showLUTs();
+            lutPicker.setEntries(catalog);
             updateEditor();
             return styles;
         },
@@ -498,16 +478,15 @@ function createImageDisplayControls(parent, options = {}) {
             if (style.mode === "lut" && colorbar?.colors?.length) this.previews([{Category:style.category,Name:style.lut,Colors:colorbar.colors}]);
             if (c === selected) updateEditor();
         },
-        previews(records) {
-            for (const record of normalize(records)) {
-                if (!record.Colors?.length) continue;
-                const key = lutKey(record);
-                const gradient = `linear-gradient(to right,${record.Colors.join(",")})`;
-                previews.set(key,gradient);
-                for (const row of lut.children) {
-                    if (row.dataset.key === key) row.firstElementChild.style.background = gradient;
-                }
-            }
+        previews:lutPicker.previews,
+        closePopups,
+        dispose() {
+            if (signal.aborted) return;
+            lifetime.abort();
+            clearTimeout(updateTimer);
+            for (const dropdown of dropdowns) dropdown.dispose();
+            lutPicker.dispose();
+            parent.replaceChildren();
         },
         channel(c) { return channels[c - 1]; },
         mode: updateMode
