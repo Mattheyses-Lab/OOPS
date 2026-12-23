@@ -148,6 +148,19 @@ function createHTMLLUTPicker(control, { popup = true, onSelect = () => {}, reque
     }
 
     search.addEventListener("input",render,{ signal });
+    // Search and result rows share keyboard navigation without intercepting Escape.
+    function navigate(event) {
+        if (!["ArrowDown","ArrowUp"].includes(event.key)) return;
+        const rows = Array.from(list.children);
+        if (!rows.length) return;
+        const index = rows.indexOf(document.activeElement);
+        const down = event.key === "ArrowDown";
+        const next = index < 0 ? (down ? rows[0] : rows.at(-1)) : rows[index + (down ? 1 : -1)];
+        (next ?? search).focus();
+        event.preventDefault();
+    }
+    search.addEventListener("keydown",navigate,{ signal });
+    list.addEventListener("keydown",navigate,{ signal });
     list.addEventListener("click",event => {
         const row = event.target.closest("button[data-key]");
         if (!row || !list.contains(row)) return;

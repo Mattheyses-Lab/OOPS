@@ -29,19 +29,17 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 .plot-toolbar {
     position: relative;
     display: flex; align-items: flex-start; gap: 5px; padding: 3px 0 3px 6px;
-    background: var(--strip); border-bottom: 1px solid var(--border);
+    background: var(--surface, Canvas); border-bottom: 1px solid var(--border);
 }
 .plot-toolbar.is-overlay {
     position: absolute; z-index: 2; top: 56px; right: 18px;
     max-width: calc(100% - 18px);
     padding-right: 6px;
     /* Keep the strip's theme colors while letting the plot show through. */
-    background: color-mix(in srgb, var(--strip, Canvas) 82%, transparent);
+    background: color-mix(in srgb, var(--surface, Canvas) 82%, transparent);
     color: var(--text, CanvasText);
-    --button-highlight: color-mix(in srgb, var(--hover, Highlight) 75%, transparent);
     border: 1px solid var(--border); border-radius: 4px;
 }
-.plot-toolbar button { border-color: var(--border); }
 .content-pane:not(:hover):not(:focus-within) .plot-toolbar.is-hover:not(:has(.toolbar-collapse[aria-expanded="false"])) { opacity: 0; }
 .plot { position: absolute; inset: 0; }
 .plot-status {

@@ -26,9 +26,14 @@ classdef Registry
         function themes = catalog()
         %CATALOG Return the built-in themes in menu order.
             make = @matlabx.ui.themes.Theme;
+            % Native fallbacks and HTML presets share the regular palette.
+            dark = matlabx.ui.themes.Registry.baseColors("dark");
+            light = matlabx.ui.themes.Registry.baseColors("light");
+            dark.ToggleButtonOffBackgroundColor = "transparent";
+            light.ToggleButtonOffBackgroundColor = "transparent";
             themes = [ ...
-                make("dark","Default (dark)","dark",matlabx.ui.themes.Registry.baseColors("dark")), ...
-                make("light","Default (light)","light",matlabx.ui.themes.Registry.baseColors("light")), ...
+                make("dark","Default (dark)","dark",dark), ...
+                make("light","Default (light)","light",light), ...
                 make("midnight","Midnight","dark",roles( ...
                     [18 23 34],[15 20 30],[32 40 55],[25 32 45],[15 20 30], ...
                     [43 53 73],[48 58 78],[67 80 103],[159 170 249], ...
@@ -82,6 +87,10 @@ classdef Registry
                     ~isequal(colors.MutedTextColor,theme.HTMLColors.MutedTextColor)
                 colors.MutedIconColor = colors.MutedTextColor;
             end
+            % Follow the resolved regular button color unless explicitly overridden.
+            if ~isfield(overrides,'ToggleButtonOnBackgroundColor')
+                colors.ToggleButtonOnBackgroundColor = colors.ButtonBackgroundColor;
+            end
             theme = matlabx.ui.themes.Theme(theme.ID,theme.Name,base,colors,fontSize);
         end
 
@@ -93,7 +102,7 @@ classdef Registry
             if base == "dark"
                 % Give each structural role its own neutral shade, as in Midnight.
                 colors = roles( ...
-                    [24 24 24],[18 18 18],[32 32 32],[37 37 37],[18 18 18], ...
+                    [24 24 24],[18 18 18],[37 37 37],[32 32 32],[18 18 18], ...
                     [44 44 44],[54 54 54],[70 70 70],[179 215 255], ...
                     [242 242 242],[184 184 184],[20 37 56]);
             else
@@ -102,6 +111,9 @@ classdef Registry
                     [252 253 255],[224 230 238],[213 223 236],[174 184 197], ...
                     [30 83 174],[35 43 55],[78 90 106],[255 255 255]);
             end
+            % Transparent HTML toggles still need a numeric native fallback.
+            colors.ToggleButtonOffBackgroundColor = colors.SurfaceColor;
+            colors.ToggleButtonOnBackgroundColor = colors.ButtonBackgroundColor;
         end
     end
 end
@@ -114,7 +126,8 @@ function colors = roles(window,surface,raised,header,input,button,hover,border,a
         'HoverBackgroundColor',hover/255,'BorderColor',border/255, ...
         'AccentColor',accent/255,'ActiveIconColor',accent/255,'IconColor',text/255,'MutedIconColor',muted/255, ...
         'TextColor',text/255,'MutedTextColor',muted/255, ...
-        'AccentTextColor',accentText/255);
+        'AccentTextColor',accentText/255, ...
+        'ToggleButtonOffBackgroundColor',"transparent",'ToggleButtonOnBackgroundColor',button/255);
 end
 
 function colors = tintedRoles(window,header,raised,button,border,accent,muted)

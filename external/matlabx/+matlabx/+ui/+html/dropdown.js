@@ -21,9 +21,12 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
  * Replace a select's visible UI with the MATLABX disclosure and listbox.
  * The original select retains the value, options, and change event.
  * Call refresh() after changing options or values programmatically.
- * Pane-content selectors size the popup independently of the trigger.
+ * Use fitOptions to fit the widest option and anchor to position the popup
+ * relative to a composite control such as a split button.
  */
-function createHTMLDropdown(select, label) {
+function createHTMLDropdown(select, label, {
+    fitOptions = select.matches("[data-content]"), anchor
+} = {}) {
     const listeners = new AbortController();
     const { signal } = listeners;
     const wasHidden = select.hidden;
@@ -44,20 +47,19 @@ function createHTMLDropdown(select, label) {
     select.hidden = true;
     select.after(wrapper);
     wrapper.append(button,menu);
-    const fitOptions = select.matches("[data-content]");
     function open(value) {
         menu.hidden = !value;
         button.setAttribute("aria-expanded",value);
         if (value) {
             // Keep the popup clear of scrolling panes and accordion clipping.
-            const bounds = button.getBoundingClientRect();
+            const bounds = (anchor ?? button).getBoundingClientRect();
             const below = innerHeight - bounds.bottom;
             const above = bounds.top;
             const openAbove = below < 120 && above > below;
             menu.style.left = `${bounds.left}px`;
             menu.style.width = fitOptions ? "max-content" : `${bounds.width}px`;
             menu.style.minWidth = `${bounds.width}px`;
-            menu.style.maxWidth = fitOptions ? "100vw" : "";
+            menu.style.maxWidth = fitOptions ? (anchor ? `${innerWidth - bounds.left}px` : "100vw") : "";
             menu.style.maxHeight = `${Math.min(200,openAbove ? above : below)}px`;
             menu.style.top = openAbove ? "auto" : `${bounds.bottom}px`;
             menu.style.bottom = openAbove ? `${innerHeight - bounds.top}px` : "auto";
@@ -65,7 +67,9 @@ function createHTMLDropdown(select, label) {
     }
     function refresh() {
         if (signal.aborted) return;
-        button.textContent = select.selectedOptions[0]?.textContent || label;
+        const selection = select.selectedOptions[0]?.textContent;
+        button.textContent = selection || label;
+        if (anchor) button.setAttribute("aria-label",selection ? `${label}, ${selection}` : label);
         button.disabled = select.disabled;
         if (menu.hidden) return;
         menu.replaceChildren(...Array.from(select.options,option => {
@@ -83,7 +87,7 @@ function createHTMLDropdown(select, label) {
             });
             return row;
         }));
-        if (fitOptions) {
+        if (fitOptions && !anchor) {
             const left = button.getBoundingClientRect().left;
             menu.style.left = `${Math.max(0,Math.min(left,innerWidth - menu.offsetWidth))}px`;
         }
@@ -120,7 +124,7 @@ function createHTMLDropdown(select, label) {
     open(false);
     refresh();
     return {
-        refresh, close:() => open(false),
+        trigger:button, refresh, close:() => open(false),
         dispose() {
             if (signal.aborted) return;
             listeners.abort();

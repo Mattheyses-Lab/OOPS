@@ -30,7 +30,6 @@ function setup(htmlComponent) {
     const displayEditor = byId("image-display-controls");
     const displayHome = displayEditor.parentElement;
     const display = createImageDisplayControls(displayEditor,{
-        lutPopover:true,
         onChannel: c => {
             if (adjustment) adjustment.dirty = true;
             panes[activePane - 1].viewport.setChannel(c);

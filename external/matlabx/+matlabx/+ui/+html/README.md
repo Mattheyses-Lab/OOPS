@@ -28,12 +28,20 @@ HTML theme roles accept RGB triples or `"transparent"`. For example,
 uses transparent HTML buttons. `theme.HTMLColors` preserves transparency.
 `theme.Colors` supplies native RGB fallbacks based on the theme's light or
 dark MATLAB appearance.
-`ActiveIconColor` controls icon tint on pressed buttons and defaults to
+`ActiveIconColor` controls icon tint on pressed buttons and selected rail icons. It defaults to
 `AccentColor` in all built-in presets. Override it independently to tune
 active icons without changing the focus or primary button accent.
-`IconColor` styles ordinary button icons and selected rail icons.
+`IconColor` styles ordinary button icons.
 `MutedIconColor` styles unselected rail icons. These roles fall back to
 the control foreground and muted text settings when omitted.
+Regular buttons use `ButtonBackgroundColor`. Buttons with `aria-pressed`
+use `ToggleButtonOffBackgroundColor` (transparent by default) and
+`ToggleButtonOnBackgroundColor` (inherits the resolved button background by
+default). Side rail buttons use those backgrounds based on `aria-expanded`.
+Menubar items, menu rows, and popup actions show their surrounding surface
+at rest and retain hover feedback.
+Use `flush-accordion` on a sidebar or its direct accordion wrapper to opt
+into flush sections with divider borders.
 
 ## Load the shared components
 
@@ -267,8 +275,8 @@ scrollbar is hidden and edge shadows indicate tools outside the visible strip.
   DOM element for an icon. The app can set its pressed state with
   `aria-pressed`. Custom gestures should use the exposed viewport scroll
   element and coordinate their input with the existing ROI tools.
-- `addToolbarGroup({id, label, tools, onSelect})` adds a split button with
-  the same chevron and dropdown as the built-in groups. Supply an ordered
+- `addToolbarGroup({id, label, tools, onSelect})` adds a square tool button
+  with a narrow dropdown button to its right, like the built-in groups. Supply an ordered
   list of `{id, label, icon}` tools. Each icon can be a DOM element or short
   text. `onSelect(toolID)` runs on dropdown selection or a primary-button
   click. The primary button repeats the most recently chosen tool.
@@ -430,10 +438,6 @@ specification providers. Each app supplies its own plot specifications and data.
   reflect app state, and `previews([{Name, Category, Colors}])` to supply
   gradients as the app loads them. `onSelect(entry)` reports a user choice.
   Call `dispose()` when removing the picker.
-- Pass `lutPopover: true` to `createImageDisplayControls` to use the
-  popover picker in the shared channel editor. The default remains inline
-  for apps that embed or customize the list.
-
 - `createImageDisplayControls(parent, options)` provides the channel editor,
   color/LUT picker, histogram, dual-thumb slider, numeric limits, and Auto,
   Keep Auto, Lock, and Reset actions. Use `sections` to hide channel, color
@@ -444,8 +448,14 @@ specification providers. Each app supplies its own plot specifications and data.
   `Color`, and optional `Limits`; LUT records use `Category` and `Name`.
   Histograms use `{Counts,Domain}`, and LUT previews use `{Category,Name,Colors}`.
   See the demo for the `load`, `settings`, `result`, and `previews` flow.
-  The controller manages display policy, while the app computes limits and
-  decides when to apply them across images and planes.
+  Color/LUT opens the mode selector and the relevant color or searchable LUT
+  picker. The histogram button only hides the histogram. Lock, Reset, and
+  manual limits remain available. Auto and Keep auto share the method menu.
+  Use `onPolicy(state)` to observe user policy changes, `getPolicy()` to read
+  `{mode, method, limits}`, and `setPolicy(state)` to load app-owned policy
+  silently. The mode is `""`, `"auto"`, or `"lock"`. Use
+  `setHistogramVisible(visible)` to change histogram visibility.
+  The app computes limits and owns persistence across images and planes.
 - To use just the visual building blocks, call `createHTMLDropdown` on an
   app-owned select, use `paintContrastIcons` for the `data-contrast-icon`
   markers, and reuse the dual-range CSS with `--range-start`, `--range-end`,

@@ -24,7 +24,7 @@ details.log-console {
 details.log-console > summary {
     width: 100%; margin: 0; border-radius: 0;
     min-height: var(--pane-strip-height); padding: 5px 12px; line-height: 18px;
-    background: var(--strip, Canvas);
+    background: var(--raised, Canvas);
 }
 .log-body { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 8px; padding: 4px 8px; }
 .log-body > button { border-color: var(--border); }

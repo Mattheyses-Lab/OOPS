@@ -26,9 +26,11 @@ function setup() {
     let selected = "theme:startup";
     let appearance;
     let synchronizing = false;
+    let toggleOnOverridden = false;
 
     // Resolve system colors and CSS mixtures in Startup appearance for the editors.
     const fallback = {
+        "--toggle-off-background":"transparent", "--toggle-on-background":"var(--button-background, transparent)",
         "--button-background":"transparent", "--accent-text":"HighlightText",
         "--input-background":"Canvas", "--muted":"CanvasText",
         "--icon":"CanvasText", "--muted-icon":"var(--muted, CanvasText)",
@@ -55,7 +57,16 @@ function setup() {
         const color = transparent.checked ? "transparent" :
             input.value.slice(1).match(/../g).map(value => parseInt(value,16)/255);
         appearance = { ...appearance, ID:appearance.ID || "preview", Colors:{ ...appearance.Colors,[role]:color } };
+        if (role === "ToggleButtonOnBackgroundColor") toggleOnOverridden = true;
+        if (role === "ButtonBackgroundColor" && !toggleOnOverridden) {
+            delete appearance.Colors.ToggleButtonOnBackgroundColor;
+        }
         applyHTMLTheme(root,appearance);
+        if (role === "ButtonBackgroundColor" && !toggleOnOverridden) {
+            synchronizing = true;
+            refreshRole(fields.get("ToggleButtonOnBackgroundColor"));
+            synchronizing = false;
+        }
         status.textContent = choices.get(selected).Name + " · Modified";
     }
 
@@ -104,6 +115,14 @@ function setup() {
     });
     shell.setLayout("single");
 
+    function refreshRole({ property,input,transparent,picker }) {
+        const color = renderedColor(property);
+        input.value = color.hex;
+        input.dispatchEvent(new Event("input"));
+        transparent.checked = color.transparent;
+        picker.trigger.disabled = color.transparent;
+    }
+
     function selectTheme(id) {
         const theme = choices.get(id);
         if (!theme) return;
@@ -111,13 +130,8 @@ function setup() {
         appearance = theme.Appearance;
         applyHTMLTheme(root,appearance);
         synchronizing = true;
-        for (const { property,input,transparent,picker } of fields.values()) {
-            const color = renderedColor(property);
-            input.value = color.hex;
-            input.dispatchEvent(new Event("input"));
-            transparent.checked = color.transparent;
-            picker.trigger.disabled = color.transparent;
-        }
+        toggleOnOverridden = false;
+        for (const field of fields.values()) refreshRole(field);
         synchronizing = false;
         for (const key of choices.keys()) shell.menuBar.setItem(key,{ checked:key === id });
         status.textContent = theme.Name;
