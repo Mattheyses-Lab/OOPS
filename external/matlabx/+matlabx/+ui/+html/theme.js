@@ -17,6 +17,16 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
 
+const htmlThemeColorRoles = {
+    WindowBackgroundColor:"--window", SurfaceColor:"--surface",
+    RaisedSurfaceColor:"--raised", HeaderBackgroundColor:"--strip",
+    InputBackgroundColor:"--input-background", ButtonBackgroundColor:"--button-background",
+    HoverBackgroundColor:"--hover", BorderColor:"--border",
+    AccentColor:"--accent", ActiveIconColor:"--active-icon", IconColor:"--icon",
+    MutedIconColor:"--muted-icon", TextColor:"--text", MutedTextColor:"--muted",
+    AccentTextColor:"--accent-text"
+};
+
 /**
  * Apply a themeData record to one HTML document. An appearance with only
  * ColorScheme resets the custom roles to the prototype's native defaults.
@@ -24,18 +34,10 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
  * that take their foreground/background from CSS.
  */
 function applyHTMLTheme(root, data) {
-    const roles = {
-        WindowBackgroundColor:"--window", SurfaceColor:"--surface",
-        RaisedSurfaceColor:"--raised", HeaderBackgroundColor:"--strip",
-        InputBackgroundColor:"--input-background", ButtonBackgroundColor:"--button-background",
-        HoverBackgroundColor:"--hover", BorderColor:"--border",
-        AccentColor:"--accent", TextColor:"--text", MutedTextColor:"--muted",
-        AccentTextColor:"--accent-text"
-    };
     root.dataset.theme = data.ColorScheme === "dark" ? "dark" : "light";
     if (data.ID) root.dataset.themeId = data.ID;
     else delete root.dataset.themeId;
-    for (const [role,property] of Object.entries(roles)) {
+    for (const [role,property] of Object.entries(htmlThemeColorRoles)) {
         const color = data.Colors?.[role];
         if (color === "transparent") {
             root.style.setProperty(property,color);

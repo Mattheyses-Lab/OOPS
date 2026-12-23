@@ -81,6 +81,15 @@ button[aria-expanded="true"]:not(.toolbar-collapse), button[aria-pressed="true"]
     color: var(--button-highlight-color, inherit);
     border-color: var(--border);
 }
+button > :is([data-icon], [data-contrast-icon], svg) {
+    color: var(--icon, inherit);
+}
+.rail-button[aria-expanded="false"] > :is([data-icon], svg) {
+    color: var(--muted-icon, var(--muted, color-mix(in srgb,currentColor 65%,transparent)));
+}
+button[aria-pressed="true"] > :is([data-icon], [data-contrast-icon], svg) {
+    color: var(--active-icon, var(--accent, Highlight));
+}
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .menu-bar, .header, .footer {

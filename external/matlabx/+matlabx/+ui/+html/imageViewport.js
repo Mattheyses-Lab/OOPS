@@ -79,6 +79,10 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     // The active surface owns viewport geometry for both PNG and scalar input.
     let surface = image;
     let scalarPlane;
+    let canvasFrame;
+    let renderedPlanes;
+    let renderRequest;
+    let sourceRevision = 0;
     const message = find(".image-viewport-message");
     const overlays = find(".image-viewport-overlays");
     const bounds = find(".image-viewport-bounds");
@@ -518,8 +522,8 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
                 ["view.lockAspectRatio","Lock viewport aspect ratio", () => setLockViewAspectRatio(!lockViewAspectRatio), true, lockViewAspectRatio],
                 ["view.pan","Pan", () => panButton.click(), true, pan],
                 null,
-                ["view.toolbarOnImage","Toolbar on image", () => setToolbarPlacement(toolbar.parentElement === body ? "docked" : "overlay"),
-                    true, toolbar.parentElement === body],
+                ["view.toolbarAboveImage","Toolbar above image", () => setToolbarPlacement("docked"), true, toolbar.parentElement !== body],
+                ["view.toolbarOnImage","Toolbar on image", () => setToolbarPlacement("overlay"), true, toolbar.parentElement === body],
                 ...(maskURL ? [null,["view.mask","Mask",toggleMask,true,maskEnabled]] : []),
                 null,
                 ...decorationTools.map(([value,label]) => [`view.${value}`,label, () => toggleDecoration(value), true, decorations[value]])],"view"],
@@ -664,6 +668,9 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         if (placement === "overlay") {
             body.append(toolbar);
         } else {
+            // Floating offsets would still shift the toolbar in its grid row.
+            toolbar.style.removeProperty("top");
+            toolbar.style.removeProperty("left");
             root.prepend(toolbar);
         }
         toolbarStrip.setOverlay(placement === "overlay");
@@ -918,6 +925,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
 
     function requestPlane() {
         if (signal.aborted) return;
+        cancelRenderRequest();
         planePending = true;
         clearPixel();
         onPlaneChange(coordinates.slice(),{ composite });
@@ -955,7 +963,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     }
 
     listen(scroll, "pointermove", event => {
-        if (surface.hidden || (!scalarPlane && !frame.token) || drag || bottomInfo.hidden || planePending) return;
+        if (surface.hidden || (!canvasFrame && !frame.token) || drag || bottomInfo.hidden || planePending) return;
         const picture = surface.getBoundingClientRect();
         const x = Math.floor((event.clientX - picture.left) * size[0] / picture.width) + 1;
         const y = Math.floor((event.clientY - picture.top) * size[1] / picture.height) + 1;
@@ -965,6 +973,10 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         if (scalarPlane) {
             sample = { X:x, Y:y, Value:scalarPlane.samples[(y-1)*size[0]+x-1] };
             updateBottomInfo();
+            return;
+        }
+        if (renderedPlanes) {
+            readRenderedPixel();
             return;
         }
         updateBottomInfo();
@@ -1022,13 +1034,15 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
 
     async function showImage(data) {
         if (signal.aborted) return "stale";
+        ++sourceRevision;
         cancelLoad();
+        cancelRenderRequest();
         planePending = true;
         requestedPixel = undefined;
         clearPixel();
         if (!data.png) {
             frame = {};
-            releaseScalarPlane();
+            releaseCanvasFrame();
             releaseImage();
             surface.hidden = true;
             setMask(null);
@@ -1064,7 +1078,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
             await preview.decode();
             if (!active) return "stale";
             const sourceSize = data.sourceSize?.length ? data.sourceSize : [preview.naturalWidth, preview.naturalHeight];
-            releaseScalarPlane();
+            releaseCanvasFrame();
             releaseImage();
             imageURL = url;
             image.src = url;
@@ -1105,8 +1119,16 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         showMessage("");
     }
 
-    function releaseScalarPlane() {
-        if (!scalarPlane) return;
+    function cancelRenderRequest() {
+        if (renderRequest === undefined) return;
+        cancelAnimationFrame(renderRequest);
+        renderRequest = undefined;
+    }
+
+    function releaseCanvasFrame() {
+        cancelRenderRequest();
+        renderedPlanes = scalarPlane = canvasFrame = undefined;
+        if (surface === image) return;
         // Preserve the scroll extent while swapping the two render surfaces.
         image.style.width = surface.style.width;
         image.style.height = surface.style.height;
@@ -1115,55 +1137,124 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         surface.width = surface.height = 0;
         image.style.filter = surface.style.filter;
         surface = image;
-        scalarPlane = undefined;
         roiNeedsLayout = true;
+    }
+
+    function prepareCanvasFrame(width,height) {
+        if (canvasFrame?.bitmap.width === width && canvasFrame.bitmap.height === height) return canvasFrame;
+        const canvas = document.createElement("canvas");
+        canvas.className = "image-viewport-picture";
+        canvas.setAttribute("role","img");
+        canvas.style.width = surface.style.width;
+        canvas.style.height = surface.style.height;
+        canvas.style.filter = surface.style.filter;
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext("2d",{ alpha:false });
+        if (!context) throw new Error("Could not create an image canvas.");
+        const bitmap = context.createImageData(width,height);
+        return { canvas,context,bitmap };
+    }
+
+    function mountCanvasFrame(next, metadata, sourceSize) {
+        cancelLoad();
+        cancelLoad = () => {};
+        cancelRenderRequest();
+        releaseImage();
+        requestedPixel = undefined;
+        planePending = false;
+        clearPixel();
+        if (surface !== next.canvas) {
+            surface.replaceWith(next.canvas);
+            // Drop the old backing store even if an app retained the element.
+            if (surface !== image) surface.width = surface.height = 0;
+            surface = next.canvas;
+            roiNeedsLayout = true;
+        }
+        canvasFrame = next;
+        surface.setAttribute("aria-label",metadata.name || "Selected image");
+        presentFrame({ ...metadata,png:undefined },sourceSize);
     }
 
     function showScalarPlane(data) {
         if (signal.aborted) return "stale";
         const { sourceSize, samples, sampleType, limits, lut, ...metadata } = data;
-        const [width,height] = sourceSize;
-        if (![width,height].every(value => Number.isSafeInteger(value) && value > 0) ||
-            !Number.isSafeInteger(width*height)) throw new RangeError("Invalid scalar plane dimensions.");
+        const [width,height] = validatedPlaneSize(sourceSize);
         const values = scalarPlaneSamples(samples,sampleType,width*height);
         validateScalarLimits(limits);
         const colors = scalarDisplayColors(lut);
-        // Reuse the canvas and pixel buffer for updates to the current display.
-        const canvas = scalarPlane ? surface : document.createElement("canvas");
-        if (!scalarPlane) {
-            canvas.className = "image-viewport-picture";
-            canvas.setAttribute("role","img");
-            canvas.style.width = surface.style.width;
-            canvas.style.height = surface.style.height;
-            canvas.style.filter = surface.style.filter;
-        }
-        canvas.setAttribute("aria-label",data.name || "Selected image");
-        if (canvas.width !== width) canvas.width = width;
-        if (canvas.height !== height) canvas.height = height;
-        const context = canvas.getContext("2d",{ alpha:false });
-        if (!context) throw new Error("Could not create a scalar image canvas.");
-        const bitmap = scalarPlane?.bitmap.width === width && scalarPlane.bitmap.height === height
-            ? scalarPlane.bitmap : context.createImageData(width,height);
-        const rendered = { samples:values,context,bitmap,packed:new Uint32Array(bitmap.data.buffer),limits:[...limits],colors };
+        ++sourceRevision;
+        const next = prepareCanvasFrame(width,height);
+        const rendered = { ...next,samples:values,packed:new Uint32Array(next.bitmap.data.buffer),limits:[...limits],colors };
         paintScalarPlane(rendered,limits,colors);
-
-        cancelLoad();
-        cancelLoad = () => {};
-        releaseImage();
-        requestedPixel = undefined;
-        planePending = false;
-        clearPixel();
-        if (surface !== canvas) {
-            surface.replaceWith(canvas);
-            surface = canvas;
-            roiNeedsLayout = true;
-        }
+        renderedPlanes = undefined;
         scalarPlane = rendered;
-        presentFrame({
-            ...metadata, png:undefined, composite:false, integer:!(values instanceof Float32Array || values instanceof Float64Array),
+        mountCanvasFrame(next,{
+            ...metadata, composite:false, integer:!(values instanceof Float32Array || values instanceof Float64Array),
             colorbar:scalarColorbar(limits,colors)
-        },sourceSize);
+        },[width,height]);
         return "ready";
+    }
+
+    function showRenderedPlanes(data) {
+        if (signal.aborted) return "stale";
+        const { sourceKey, sourceSize, planes, parameters, render, readPixel, ...metadata } = data;
+        if (typeof sourceKey !== "string" || !sourceKey || typeof render !== "function" ||
+            (readPixel !== undefined && typeof readPixel !== "function")) {
+            throw new TypeError("A rendered source requires a sourceKey and a synchronous render callback.");
+        }
+        const [width,height] = validatedPlaneSize(sourceSize);
+        const previous = renderedPlanes?.sourceKey === sourceKey &&
+            renderedPlanes.width === width && renderedPlanes.height === height ? renderedPlanes.cache : undefined;
+        const { cache,named } = decodeRenderedPlanes(planes,width,height,previous);
+        const revision = ++sourceRevision;
+        const next = prepareCanvasFrame(width,height);
+        const state = { sourceKey, width,height, cache, planes:named, render, readPixel, parameters, nextParameters:parameters };
+        renderPlanePixels(state,next,parameters);
+        if (revision !== sourceRevision || signal.aborted) return "stale";
+        next.context.putImageData(next.bitmap,0,0);
+        renderedPlanes = state;
+        scalarPlane = undefined;
+        mountCanvasFrame(next,{ ...metadata,file:metadata.file ?? sourceKey },[width,height]);
+        return "ready";
+    }
+
+    function setRenderParameters(parameters, sourceKey = renderedPlanes?.sourceKey) {
+        if (signal.aborted || planePending || !renderedPlanes || renderedPlanes.sourceKey !== sourceKey) return false;
+        renderedPlanes.nextParameters = parameters;
+        if (renderRequest === undefined) {
+            const state = renderedPlanes;
+            renderRequest = requestAnimationFrame(() => {
+                renderRequest = undefined;
+                if (renderedPlanes !== state || signal.aborted) return;
+                try {
+                    redrawRenderedPlanes(state);
+                } catch (error) {
+                    showMessage(`Could not render image: ${error.message}`);
+                }
+            });
+        }
+        return true;
+    }
+
+    function redrawRenderedPlanes(state) {
+        const revision = sourceRevision;
+        const next = canvasFrame;
+        const parameters = state.nextParameters;
+        renderPlanePixels(state,next,parameters);
+        if (revision !== sourceRevision || renderedPlanes !== state || signal.aborted) return;
+        next.context.putImageData(next.bitmap,0,0);
+        state.parameters = parameters;
+        showMessage("");
+        if (pixel) readRenderedPixel();
+    }
+
+    function readRenderedPixel() {
+        const [x,y] = pixel;
+        const { planes,parameters,width,height,readPixel } = renderedPlanes;
+        const value = readPixel?.({ planes,parameters,width,height,x,y,index:(y-1)*width+x-1 });
+        sample = value == null ? undefined : { X:x,Y:y,Value:value };
+        updateBottomInfo();
     }
 
     function setScalarDisplay({ limits = scalarPlane?.limits, lut } = {}) {
@@ -1197,7 +1288,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         cancelMaskLoad();
         cancelMaskLoad = () => {};
         replaceMask(undefined);
-        releaseScalarPlane();
+        releaseCanvasFrame();
         releaseImage();
         frame = {};
         layers.clear();
@@ -1247,9 +1338,16 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         });
     }
 
-    const output = createSVGOutput(toolbar,(outputSize,physicalScale,included,visibleAreaOnly = true) => viewportSVG(surface,scroll,frame,size,
-        [...layers.values(),drawingLayer],maskEnabled ? maskPNG : undefined,outputSize,physicalScale,
-        exportDecorations(included),visibleAreaOnly),{
+    const output = createSVGOutput(toolbar,(outputSize,physicalScale,included,visibleAreaOnly = true) => {
+        // Capture the most recent drag value even if its animation frame has not run.
+        if (renderRequest !== undefined) {
+            cancelRenderRequest();
+            redrawRenderedPlanes(renderedPlanes);
+        }
+        return viewportSVG(surface,scroll,frame,size,
+            [...layers.values(),drawingLayer],maskEnabled ? maskPNG : undefined,outputSize,physicalScale,
+            exportDecorations(included),visibleAreaOnly);
+    },{
         ...options, signal,
         getExportSize:() => viewportExportBounds(surface,scroll,frame,size,false),
         getVisibleExportSize:() => viewportExportBounds(surface,scroll,frame,size),
@@ -1350,7 +1448,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
             return group;
         },
         get image() { return surface; },
-        scroll, coordinates, updateNavigation, showImage, showScalarPlane, setScalarDisplay, refreshSize, roi,
+        scroll, coordinates, updateNavigation, showImage, showScalarPlane, setScalarDisplay, showRenderedPlanes, setRenderParameters, refreshSize, roi,
         setChannel(c) { setCoordinate(0,c); },
         showPixel(result) {
             if (requestedPixel?.token !== result.Token || requestedPixel.x !== result.X || requestedPixel.y !== result.Y) return;
@@ -1365,9 +1463,53 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     };
 }
 
+function validatedPlaneSize(sourceSize) {
+    if (sourceSize?.length !== 2 || ![...sourceSize].every(value => Number.isSafeInteger(value) && value > 0) ||
+        !Number.isSafeInteger(sourceSize[0]*sourceSize[1])) throw new RangeError("Invalid scalar plane dimensions.");
+    return sourceSize;
+}
+
+// Cache the latest revision of each key for one mounted source.
+function decodeRenderedPlanes(planes, width, height, previous) {
+    const entries = Object.entries(planes ?? {});
+    if (!entries.length) throw new RangeError("A rendered image requires at least one named scalar plane.");
+    const cache = new Map(previous);
+    const seen = new Map();
+    const named = Object.fromEntries(entries.map(([name,record]) => {
+        const { key,revision,samples,sampleType,sourceSize } = record;
+        if (typeof key !== "string" || !key || !(typeof revision === "string" || Number.isSafeInteger(revision))) {
+            throw new TypeError(`Plane "${name}" requires a stable key and revision.`);
+        }
+        if (sourceSize && (sourceSize.length !== 2 || sourceSize[0] !== width || sourceSize[1] !== height)) {
+            throw new RangeError(`Plane "${name}" must match the rendered source dimensions.`);
+        }
+        const duplicate = seen.get(key);
+        if (duplicate && duplicate.revision !== revision) throw new RangeError(`Conflicting revisions for plane "${key}".`);
+        const cached = duplicate ?? previous?.get(key);
+        const entry = cached?.revision === revision ? cached : {
+            revision, values:scalarPlaneSamples(samples,sampleType,width*height)
+        };
+        if (sampleType && entry.values.constructor !== scalarPlaneTypes[sampleType]) {
+            throw new TypeError(`Plane "${name}" has a sample type that does not match its cached data.`);
+        }
+        cache.set(key,entry);
+        seen.set(key,entry);
+        return [name,entry.values];
+    }));
+    return { cache,named:Object.freeze(named) };
+}
+
+function renderPlanePixels(state, canvas, parameters) {
+    const { planes,width,height,render } = state;
+    const result = render({ planes,parameters,width,height,rgba:canvas.bitmap.data });
+    if (typeof result?.then === "function") throw new TypeError("Rendered plane callbacks must be synchronous.");
+}
+
+const scalarPlaneTypes = Object.freeze({ uint8:Uint8Array,uint16:Uint16Array,int16:Int16Array,single:Float32Array,double:Float64Array });
+
 // Decode the row-major little-endian samples used by the uihtml bridge.
 function scalarPlaneSamples(samples, sampleType, count) {
-    const types = { uint8:Uint8Array, uint16:Uint16Array, int16:Int16Array, single:Float32Array, double:Float64Array };
+    const types = scalarPlaneTypes;
     const allowed = Object.values(types);
     if (allowed.some(type => samples instanceof type) && samples.length === count) return samples;
     if (typeof samples !== "string" || !Object.hasOwn(types,sampleType)) {

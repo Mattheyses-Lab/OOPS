@@ -188,17 +188,21 @@ function createPlotHost(view, options = {}) {
     function openMenu(event) {
         if (!current) return;
         event.preventDefault();
-        const floating = toolbarPlacement() === "overlay";
+        const placement = toolbarPlacement();
         const actions = tools.filter(([action]) => supportsTool(action))
             .map(([action,label]) => [action,label, () => runTool(action),
                 action === "reset" ? undefined : action === dragMode()]);
-        actions.unshift(...output.menuActions);
-        actions.push(["toolbarOnPlot",floating ? "Dock toolbar above plot" : "Place toolbar on plot", () => {
-            const value = floating ? "docked" : "overlay";
+        actions.unshift(...output.menuActions,null);
+        const placementChoices = [
+            ["toolbarAbovePlot","Toolbar above plot","docked"],
+            ["toolbarOnPlot","Toolbar on plot","overlay"]
+        ];
+        actions.push(null,...placementChoices.map(([id,label,value]) => [id,label, () => {
+            if (toolbarPlacement() === value) return;
             if (options.onToolbarPlacement) options.onToolbarPlacement(value);
             else placementOverride = value;
             request();
-        }]);
+        },placement === value]));
         for (const { id,label,run,separator,visible = true } of current.contextActions ?? []) {
             if (visible) actions.push(separator ? null : [id,label,run]);
         }
