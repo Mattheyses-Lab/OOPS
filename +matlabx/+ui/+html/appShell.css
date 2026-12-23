@@ -66,20 +66,36 @@ button {
     border: 1px solid transparent;
     border-radius: 4px;
     color: inherit;
-    background: transparent;
+    background: var(--button-background, transparent);
     cursor: pointer;
 }
+button[aria-pressed="false"], .rail-button[aria-expanded="false"] {
+    background: var(--toggle-off-background, transparent);
+}
+button[aria-pressed="true"], .rail-button[aria-expanded="true"] {
+    background: var(--toggle-on-background, var(--button-background, transparent));
+    border-color: var(--border);
+}
+.rail-button:is(:not(:hover), :disabled),
+.layout-controls > button:is(:not(:hover), :disabled) {
+    background: transparent;
+}
+/* Let menu rows and popup actions show their surrounding surface at rest. */
+:where(.menu-bar, .menu-popup, .viewport-tool-menu, .display-dropdown-menu,
+    .lut-list, .image-adjust-footer, .color-picker-popover) > button {
+    background: transparent;
+}
 button:hover:not(:disabled),
-.viewport-tool-group:has(> button:hover:not(:disabled)) > button:not(:disabled) {
+.rail-button[aria-expanded]:hover:not(:disabled),
+:where(.menu-bar, .menu-popup) > button[aria-expanded="true"]:not(:disabled) {
     background: var(--button-highlight, var(--hover));
     color: var(--button-highlight-color, inherit);
 }
 button:disabled { opacity: .5; cursor: default; }
-button[aria-expanded="true"]:not(.toolbar-collapse), button[aria-pressed="true"],
-.viewport-tool-group > button[aria-pressed="true"] + .viewport-menu-toggle {
-    background: var(--button-highlight, var(--hover));
-    color: var(--button-highlight-color, inherit);
-    border-color: var(--border);
+button[aria-expanded="true"]:not(.toolbar-collapse) { border-color: var(--border); }
+.layout-controls > button[aria-pressed="true"],
+button.rail-button[aria-expanded="true"] {
+    border-color: transparent;
 }
 button > :is([data-icon], [data-contrast-icon], svg) {
     color: var(--icon, inherit);
@@ -87,7 +103,8 @@ button > :is([data-icon], [data-contrast-icon], svg) {
 .rail-button[aria-expanded="false"] > :is([data-icon], svg) {
     color: var(--muted-icon, var(--muted, color-mix(in srgb,currentColor 65%,transparent)));
 }
-button[aria-pressed="true"] > :is([data-icon], [data-contrast-icon], svg) {
+button[aria-pressed="true"] > :is([data-icon], [data-contrast-icon], svg),
+.rail-button[aria-expanded="true"] > :is([data-icon], svg) {
     color: var(--active-icon, var(--accent, Highlight));
 }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -105,6 +122,7 @@ button[aria-pressed="true"] > :is([data-icon], [data-contrast-icon], svg) {
 .layout-controls > button { padding-inline: 6px; }
 .layout-icon { display: block; width: 18px; height: 14px; border: 1px solid currentColor; border-radius: 2px; }
 .footer {
+    background: var(--raised);
     min-height: 30px;
     border-top: 1px solid var(--border);
     box-shadow: 0 -2px 6px #0002;
@@ -142,7 +160,7 @@ button[aria-pressed="true"] > :is([data-icon], [data-contrast-icon], svg) {
     flex-direction: column;
     gap: 5px;
     padding: 5px;
-    background: var(--strip);
+    background: var(--raised);
 }
 .rail-button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; font-size: 20px; }
 .rail-button [data-icon] { width: 20px; height: 20px; }
@@ -153,12 +171,17 @@ button[aria-pressed="true"] > :is([data-icon], [data-contrast-icon], svg) {
     flex: 0 0 210px;
     width: 210px;
     overflow: auto;
-    padding: 12px;
+    padding: var(--sidebar-padding, 12px);
     background: var(--surface);
 }
 .left-panel { border-inline-end: 1px solid var(--border); }
 .right-panel { border-inline-start: 1px solid var(--border); }
 .panel h2, .panel > label { display: block; font-size: 1em; font-weight: 650; margin: 0 0 10px; }
+.panel > :is(h2, label, .sidebar-title) {
+    margin: calc(-1 * var(--sidebar-padding, 12px)) calc(-1 * var(--sidebar-padding, 12px)) 10px;
+    padding: 8px 12px;
+    background: var(--raised);
+}
 .panel dd { margin: 0 0 10px; overflow-wrap: anywhere; }
 
 .views {
@@ -179,14 +202,19 @@ button[aria-pressed="true"] > :is([data-icon], [data-contrast-icon], svg) {
 .pane-bar {
     display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
     min-height: var(--pane-strip-height);
-    padding: 2px 8px; background: var(--strip); border-bottom: 1px solid var(--border);
+    padding: 2px 8px; background: var(--surface, Canvas); border-bottom: 1px solid var(--border);
 }
 .pane-bar .display-dropdown { width: max-content; max-width: 100%; }
 .pane-bar .display-dropdown > button { padding-block: 1px; }
+.pane-bar .display-dropdown > button:is(:not(:hover), :disabled) { background: transparent; }
 .image-host { min-width: 0; min-height: 0; }
 
 details { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .panel > details + details { margin-top: 6px; }
+/* Opt in to continuous, edge-to-edge accordion sections inside a sidebar. */
+.panel:has(> .flush-accordion), .panel.flush-accordion { --sidebar-padding: 0px; }
+.flush-accordion > details { border-width: 0 0 1px; border-radius: 0; }
+.flush-accordion > details + details { margin-top: 0; }
 summary { padding: 8px; background: var(--strip); cursor: pointer; }
 .adjustments { display: grid; gap: 8px; padding: 8px; }
 .adjustments label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; }

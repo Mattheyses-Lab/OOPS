@@ -25,7 +25,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 .style-fields button { border-color: var(--border); }
 
 .display-fields { display: grid; gap: 6px; min-width: 0; margin: 0; }
-fieldset.display-fields { border: 1px solid var(--border); padding: 8px; border-radius: 5px; }
+.image-display-controls fieldset.display-fields { border: 0; padding: 0; min-width: 0; }
+.image-display-controls fieldset > legend { display: none; }
 .display-fields label { font-size: 12px; }
 .display-fields input, .display-fields select { min-width: 0; width: 100%; }
 .display-fields .overlay-check { display: flex; align-items: center; gap: 5px; }
@@ -72,8 +73,6 @@ fieldset.display-fields { border: 1px solid var(--border); padding: 8px; border-
     padding: 8px;
 }
 .image-adjust-panel > .image-display-controls { padding: 8px; }
-.image-adjust-panel fieldset.display-fields { border: 0; padding: 0; }
-.image-adjust-panel fieldset.display-fields > legend { display: none; }
 .image-adjust-footer {
     position: sticky; bottom: 0;
     display: flex; justify-content: flex-end; gap: 8px;
@@ -109,14 +108,48 @@ fieldset.display-fields { border: 1px solid var(--border); padding: 8px; border-
 }
 .dual-range input:focus { z-index: 2; }
 .limit-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; }
-.contrast-actions { display: flex; justify-content: space-between; gap: 2px; }
-.contrast-actions .viewport-icon-button { width: 32px; height: 32px; }
-.contrast-actions svg { display: block; width: 25px; height: 25px; }
-.display-histogram {
-    display: block; width: 100%; height: 66px; color: CanvasText; touch-action: none;
-    border: 1px solid var(--border); background: color-mix(in srgb,Canvas 87%,CanvasText);
+/* Keep the actions in the heading so hiding the histogram only hides its plot. */
+.display-limits-heading { display: flex; align-items: center; gap: 2px; }
+.display-limits-heading > label { flex: 1; }
+.display-limits-heading > button {
+    display: grid; place-items: center; flex: 0 0 22px;
+    height: 22px; padding: 0; border: 0;
 }
-.display-histogram .histogram-range-background { fill: color-mix(in srgb,Canvas 82%,white); }
+.display-limits-heading > button:is(:not(:hover), :disabled) {
+    background: transparent;
+}
+.display-limits-heading > button > span { width: 16px; height: 16px; }
+.display-limits-heading svg { display: block; width: 100%; height: 100%; }
+.display-scaling {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(min(100%,6em),1fr));
+    gap: 5px;
+}
+.display-auto-split { display: flex; min-width: 0; }
+.display-scaling button { min-height: 28px; }
+.display-auto-split > button {
+    flex: 1; min-width: 0; padding-inline: 4px;
+    border-radius: 4px 0 0 4px;
+}
+.display-auto-split > .display-dropdown { display: grid; flex: none; }
+.display-auto-split .display-dropdown > button {
+    position: relative;
+    width: 24px; padding: 0; justify-content: center; font-size: 0;
+    border-left: 0; border-radius: 0 4px 4px 0;
+}
+.display-auto-split .display-dropdown > button::after {
+    position: absolute; inset: 0; margin: auto;
+}
+.display-auto-split .display-dropdown-menu button { white-space: nowrap; }
+.display-histogram {
+    --histogram-background: var(--input-background, color-mix(in srgb, Canvas 87%, CanvasText));
+    display: block; width: 100%; height: 66px; color: CanvasText; touch-action: none;
+    border: 1px solid var(--border); background: var(--histogram-background);
+}
+.display-histogram .histogram-range-background {
+    fill: color-mix(in srgb, var(--histogram-background) 82%, var(--text, CanvasText));
+}
+.display-histogram .histogram-outside-range { fill: var(--histogram-background); }
 .display-histogram .histogram-bars {
     fill: var(--histogram-tint,CanvasText); stroke: #555; stroke-width: .6;
     vector-effect: non-scaling-stroke;
@@ -126,9 +159,6 @@ fieldset.display-fields { border: 1px solid var(--border); padding: 8px; border-
 .display-dropdown > button {
     width: 100%; display: flex; align-items: center; justify-content: space-between;
     gap: 6px; text-align: left;
-}
-:root[data-theme-id] .display-dropdown > button:not(:hover):not([aria-expanded="true"]) {
-    background: var(--button-background);
 }
 .display-dropdown-menu {
     position: fixed; z-index: 6; display: grid;

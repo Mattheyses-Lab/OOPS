@@ -21,6 +21,7 @@ const htmlThemeColorRoles = {
     WindowBackgroundColor:"--window", SurfaceColor:"--surface",
     RaisedSurfaceColor:"--raised", HeaderBackgroundColor:"--strip",
     InputBackgroundColor:"--input-background", ButtonBackgroundColor:"--button-background",
+    ToggleButtonOffBackgroundColor:"--toggle-off-background", ToggleButtonOnBackgroundColor:"--toggle-on-background",
     HoverBackgroundColor:"--hover", BorderColor:"--border",
     AccentColor:"--accent", ActiveIconColor:"--active-icon", IconColor:"--icon",
     MutedIconColor:"--muted-icon", TextColor:"--text", MutedTextColor:"--muted",

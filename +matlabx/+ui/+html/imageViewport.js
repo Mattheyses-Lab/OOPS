@@ -478,6 +478,10 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         };
     }
 
+    function adjustmentIsOpen() {
+        return !contextSubmenu.hidden && contextSubmenu.classList.contains("is-adjust-flyout");
+    }
+
     function mountSubmenu(trigger, title, render, interactive) {
         closeSubmenu();
         submenuTrigger = trigger;
@@ -591,7 +595,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
                 if (focus) focusSubmenu(interactive);
             };
             button.addEventListener("pointerenter", event => {
-                if (event.pointerType !== "touch") show(false);
+                if (event.pointerType !== "touch" && !adjustmentIsOpen()) show(false);
             });
             button.addEventListener("click", () => show(true));
             button.addEventListener("keydown", event => {
@@ -619,7 +623,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         ],hiddenContextActions,branches.length > 0).map(command);
         for (const row of direct) {
             row.addEventListener("pointerenter", event => {
-                if (event.pointerType !== "touch") closeSubmenu();
+                if (event.pointerType !== "touch" && !adjustmentIsOpen()) closeSubmenu();
             });
         }
         if (!branches.length && !direct.length) { closeContext(); return; }
@@ -657,6 +661,8 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     }
     function dismissContext(event) {
         if (contextMenu.hidden && contextSubmenu.hidden) return;
+        // Keep the adjustment session open during pointer and keyboard navigation.
+        if (event.type === "focusin" && adjustmentIsOpen()) return;
         if (!contextMenu.contains(event.target) && !contextSubmenu.contains(event.target) &&
             !submenuTrigger?.contains(event.target)) closeContext();
     }

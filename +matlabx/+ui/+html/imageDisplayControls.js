@@ -25,15 +25,24 @@ const imageDisplayMarkup = `
         <fieldset id="display-scalar-controls" class="display-fields">
             <legend>Scalar display</legend>
             <div class="display-fields" data-display-section="color">
-                <label for="display-mode">Color mode</label>
-                <select id="display-mode"><option value="color">Color</option><option value="lut">LUT</option></select>
-                <div id="display-color-controls" class="display-fields">
-                    <label for="display-color">Channel color</label><select id="display-color"></select>
+                <label for="display-appearance">Color/LUT</label>
+                <div class="display-dropdown"><button id="display-appearance" type="button" aria-haspopup="dialog" aria-controls="display-appearance-popup"></button></div>
+                <div id="display-appearance-popup" class="display-fields html-control-popover display-appearance-popup" role="dialog" aria-label="Color/LUT" tabindex="-1">
+                    <label for="display-mode">Color mode</label>
+                    <select id="display-mode"><option value="color">Color</option><option value="lut">LUT</option></select>
+                    <div id="display-color-controls" class="display-fields">
+                        <label for="display-color">Channel color</label><select id="display-color"></select>
+                    </div>
+                    <div id="display-lut-controls" class="display-fields" hidden></div>
                 </div>
-                <div id="display-lut-controls" class="display-fields" hidden></div>
             </div>
             <div class="display-fields" data-display-section="limits">
-                <label>Display limits</label>
+                <div class="display-limits-heading">
+                    <label>Display limits</label>
+                    <button id="display-show-histogram" type="button" title="Show or hide histogram" aria-label="Show histogram" aria-controls="display-histogram" aria-pressed="true"><span data-icon="histogram"></span></button>
+                    <button id="display-lock" type="button" title="Lock limits" aria-label="Lock limits" aria-pressed="false"><span data-icon="toolbar-lock"></span></button>
+                    <button id="display-reset" type="button" title="Reset to data range" aria-label="Reset to data range"><span data-contrast-icon="reset"></span></button>
+                </div>
                 <svg id="display-histogram" class="display-histogram" viewBox="0 0 200 66" preserveAspectRatio="none" role="group" aria-label="Intensity histogram with draggable minimum and maximum"></svg>
                 <div class="dual-range">
                     <input id="display-low" type="range" aria-label="Display minimum">
@@ -43,16 +52,16 @@ const imageDisplayMarkup = `
                     <label>Minimum <input id="display-min" type="number" step="any"></label>
                     <label>Maximum <input id="display-max" type="number" step="any"></label>
                 </div>
-                <div class="contrast-actions" role="group" aria-label="Contrast controls">
-                    <button id="display-autoscale" class="viewport-icon-button" title="Auto" aria-label="Auto"><span data-contrast-icon="auto"></span></button>
-                    <button id="display-keep-auto" class="viewport-icon-button" title="Keep Auto" aria-label="Keep Auto" aria-pressed="false"><span data-contrast-icon="keep"></span></button>
-                    <button id="display-lock" class="viewport-icon-button" title="Lock limits" aria-label="Lock limits" aria-pressed="false"><span data-contrast-icon="lock"></span></button>
-                    <button id="display-reset" class="viewport-icon-button" title="Reset to data range" aria-label="Reset to data range"><span data-contrast-icon="reset"></span></button>
+                <div class="display-scaling" role="group" aria-label="Contrast controls">
+                    <div class="display-auto-split">
+                        <button id="display-autoscale" type="button">Auto</button>
+                        <select id="display-auto" aria-label="Autoscale method">
+                            <option>Light contrast</option><option>Medium contrast</option><option>Strong contrast</option>
+                            <option>Zero to max</option><option>Data range</option>
+                        </select>
+                    </div>
+                    <button id="display-keep-auto" type="button" aria-pressed="false">Keep auto</button>
                 </div>
-                <select id="display-auto" aria-label="Autoscale method">
-                    <option>Light contrast</option><option>Medium contrast</option><option>Strong contrast</option>
-                    <option>Zero to max</option><option>Data range</option>
-                </select>
             </div>
         </fieldset>
     </div>
@@ -75,7 +84,7 @@ function paintContrastIcons(parent) {
         auto: contrast,
         keep: `${contrast}<g transform="translate(16 -2) scale(.6)">${padlock}</g>`,
         lock: padlock,
-        reset: curve(10) + '<path d="M3 10v12m22-12v12"/>'
+        reset: '<path d="M5 13a9 9 0 1 1 2 7M5 6v7h7"/>'
     };
     for (const node of parent.querySelectorAll("[data-contrast-icon]")) {
         if (!Object.hasOwn(glyphs,node.dataset.contrastIcon)) continue;
@@ -93,15 +102,17 @@ function paintContrastIcons(parent) {
  * Pass a unique options.idPrefix for multiple editors or let MATLABX
  * allocate one. options.methods overrides the ordered list of auto methods.
  * options.sections can hide channel, color, or limits independently.
+ * onPolicy({mode,method,limits}) reports policy edits. Use setPolicy to
+ * load app-owned policy silently and setHistogramVisible to control the plot.
  */
 function createImageDisplayControls(parent, options = {}) {
-    const { onChannel = () => {}, onStyle = () => {}, onAuto = () => {}, requestPreviews = () => {} } = options;
+    const { onChannel = () => {}, onStyle = () => {}, onAuto = () => {}, onPolicy = () => {}, requestPreviews = () => {} } = options;
     const lifetime = new AbortController();
     const { signal } = lifetime;
     const prefix = options.idPrefix ?? `image-display-${++imageDisplayCount}`;
     parent.classList.add("image-display-controls");
     // Prefix only IDs and their label references so instances remain independent.
-    parent.innerHTML = imageDisplayMarkup.replace(/(id|for)="display-/g, `$1="${prefix}-`);
+    parent.innerHTML = imageDisplayMarkup.replace(/(id|for|aria-controls)="display-/g, `$1="${prefix}-`);
     const get = name => parent.querySelector(`#${CSS.escape(prefix + "-" + name)}`);
     const sections = options.sections ?? {};
     if (sections.channel === false) {
@@ -144,19 +155,35 @@ function createImageDisplayControls(parent, options = {}) {
     if (sections.limits === false) parent.querySelector("[data-display-section=limits]").hidden = true;
     const modeDropdown = createHTMLDropdown(mode,"Color mode");
     const colorDropdown = createHTMLDropdown(color,"Channel color");
-    const methodDropdown = createHTMLDropdown(method,"Autoscale method");
+    const methodDropdown = createHTMLDropdown(method,"Autoscale method",{
+        fitOptions:true, anchor:method.parentElement
+    });
+    const appearance = get("appearance");
+    const appearancePanel = get("appearance-popup");
     const dropdowns = [channelDropdown,modeDropdown,colorDropdown,methodDropdown];
     const lutPicker = createHTMLLUTPicker(get("lut-controls"),{
-        popup:options.lutPopover === true,
         requestPreviews,
         onSelect({ Category,Name }) {
             const style = currentStyle();
             if (!style || !channels[selected - 1]?.Scalar) return;
             style.category = Category;
             style.lut = Name;
+            updateAppearanceLabel();
             onStyle(selected);
         }
     });
+    const appearancePopup = createHTMLPopover(appearancePanel,{
+        host:appearancePanel.parentElement, focusTarget:modeDropdown.trigger,
+        onClose() {
+            modeDropdown.close();
+            colorDropdown.close();
+            lutPicker.close();
+        }
+    });
+    appearance.addEventListener("click",() => {
+        if (appearancePopup.isOpen) appearancePopup.close();
+        else appearancePopup.open(appearance);
+    },{ signal });
     let dragChannel;
     let dragChanged = false;
 
@@ -166,12 +193,28 @@ function createImageDisplayControls(parent, options = {}) {
         lutPicker.setSelection(style ? { Category:style.category,Name:style.lut } : undefined);
     }
 
+    function updateAppearanceLabel() {
+        const style = currentStyle();
+        appearance.textContent = (style?.mode === "lut" ? style.lut : style?.color) || "Choose color or LUT";
+    }
+
     function closePopups() {
+        appearancePopup.close(false);
         for (const dropdown of dropdowns) dropdown.close();
         lutPicker.close();
     }
 
     paintContrastIcons(parent);
+    const histogramToggle = get("show-histogram");
+    setHTMLIcon(histogramToggle.firstElementChild,"histogram");
+    setHTMLIcon(lock.firstElementChild,"toolbar-lock");
+
+    function setHistogramVisible(visible) {
+        // SVG elements do not reflect the hidden attribute through a property.
+        histogram.toggleAttribute("hidden", !visible);
+        histogramToggle.setAttribute("aria-pressed",visible);
+    }
+    histogramToggle.addEventListener("click",() => setHistogramVisible(histogram.hasAttribute("hidden")),{ signal });
 
     function drawHistogram() {
         if (histogramPending) return;
@@ -195,7 +238,7 @@ function createImageDisplayControls(parent, options = {}) {
         const a = x(lowValue), b = x(highValue);
         const markup = `<rect class="histogram-range-background" x="${a}" y="0" width="${b-a}" height="66"/>
             <path class="histogram-bars" d="${path}"/>
-            <path d="M0,0H${a}V66H0z M${b},0H200V66H${b}z" fill="Canvas" opacity=".55"/>
+            <path class="histogram-outside-range" d="M0,0H${a}V66H0z M${b},0H200V66H${b}z" opacity=".55"/>
             ${[a,b].map((value,index) => {
                 const edge = Math.max(1,Math.min(199,value));
                 return `<line x1="${edge}" x2="${edge}" y1="0" y2="66" stroke="Highlight" stroke-width="2" vector-effect="non-scaling-stroke"/>
@@ -205,6 +248,10 @@ function createImageDisplayControls(parent, options = {}) {
             histogram.innerHTML = markup;
             histogramMarkup = markup;
         }
+    }
+
+    function getPolicy() {
+        return { mode:policy, method:method.value, limits:lockedLimits?.slice() };
     }
 
     function setPolicy(value) {
@@ -217,11 +264,13 @@ function createImageDisplayControls(parent, options = {}) {
         const style = currentStyle();
         if (!style || !values.every(Number.isFinite) || values[0] >= values[1]) return false;
         if (values.every((value,index) => value === style.limits[index])) return false;
+        const previousPolicy = policy;
         if (policy === "auto") setPolicy("");
         if (policy === "lock") lockedLimits = values.slice();
         style.limits = values;
         style.manual = true;
         style.revision = (style.revision || 0) + 1;
+        if (previousPolicy !== policy) onPolicy(getPolicy());
         return true;
     }
 
@@ -303,6 +352,8 @@ function createImageDisplayControls(parent, options = {}) {
         get("scalar-controls").disabled = !info?.Scalar;
         channel.value = selected;
         channelDropdown.refresh();
+        updateAppearanceLabel();
+        if (!info?.Scalar) closePopups();
         if (!style) return;
         mode.value = style.mode;
         get("color-controls").hidden = mode.value !== "color";
@@ -377,11 +428,15 @@ function createImageDisplayControls(parent, options = {}) {
         });
     }
     get("autoscale").addEventListener("click", () => {
-        if (policy === "lock") setPolicy("");
+        if (policy === "lock") {
+            setPolicy("");
+            onPolicy(getPolicy());
+        }
         onAuto(selected,method.value);
     });
     keepAuto.addEventListener("click",() => {
         setPolicy(policy === "auto" ? "" : "auto");
+        onPolicy(getPolicy());
         if (policy === "auto") onAuto(selected,method.value);
     });
     lock.addEventListener("click",() => {
@@ -391,16 +446,29 @@ function createImageDisplayControls(parent, options = {}) {
             lockedLimits = currentStyle().limits.slice();
             setPolicy("lock");
         }
+        onPolicy(getPolicy());
     });
     get("reset").addEventListener("click",() => {
         setPolicy("");
+        onPolicy(getPolicy());
         onAuto(selected,"Data range");
     });
     method.addEventListener("change",() => {
+        onPolicy(getPolicy());
         if (policy === "auto") onAuto(selected,method.value);
     });
 
     return {
+        getPolicy,
+        setPolicy({ mode = "", method:methodValue, limits } = {}) {
+            if (Array.from(method.options).some(option => option.value === methodValue)) {
+                method.value = methodValue;
+                methodDropdown.refresh();
+            }
+            lockedLimits = mode === "lock" ? (limits ?? currentStyle()?.limits)?.slice() : undefined;
+            setPolicy(mode === "auto" || (mode === "lock" && lockedLimits) ? mode : "");
+        },
+        setHistogramVisible,
         beginPreview() {
             const read = () => ({ styles, selected, policy, lockedLimits, method:method.value });
             const before = structuredClone(read());
@@ -486,6 +554,7 @@ function createImageDisplayControls(parent, options = {}) {
             clearTimeout(updateTimer);
             for (const dropdown of dropdowns) dropdown.dispose();
             lutPicker.dispose();
+            appearancePopup.dispose();
             parent.replaceChildren();
         },
         channel(c) { return channels[c - 1]; },

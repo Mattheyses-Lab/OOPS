@@ -31,7 +31,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
     align-items: flex-start;
     gap: 5px;
     padding: 3px 0 3px 6px;
-    background: var(--strip, Canvas);
+    background: var(--surface, Canvas);
 }
 .image-viewport-toolbar { border-bottom: 1px solid var(--border, GrayText); }
 .image-viewport-toolbar.is-overlay {
@@ -41,9 +41,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
     max-width: 100%;
     padding-right: 6px;
     /* Keep the strip's theme colors while letting the image show through. */
-    background: color-mix(in srgb, var(--strip, Canvas) 82%, transparent);
+    background: color-mix(in srgb, var(--surface, Canvas) 82%, transparent);
     color: var(--text, CanvasText);
-    --button-highlight: color-mix(in srgb, var(--hover, Highlight) 75%, transparent);
     border: 1px solid var(--border, GrayText);
     border-radius: 4px;
 }
@@ -133,7 +132,6 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 .viewport-tool-group { position: relative; display: inline-flex; }
 .viewport-icon-button { display: grid; place-items: center; width: 29px; height: 29px; padding: 0; }
 .viewport-icon-button span { font-size: 12px; }
-.viewport-menu-toggle { display: grid; place-items: center; padding: 0 3px; min-width: 15px; }
 .display-dropdown > button::after {
     content: "";
     flex: none;
@@ -168,14 +166,23 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 }
 .toolbar-collapse { flex: none; }
 .scrollable-toolbar:not(.is-overlay) .toolbar-collapse svg { transform: scaleX(-1); }
-.viewport-menu-toggle [data-icon] { width: 12px; height: 12px; }
-.viewport-tool-group > .viewport-icon-button { border-radius: 4px 0 0 4px; }
+/* Set the menu action beside the full-size tool button. */
 .viewport-tool-group > .viewport-menu-toggle {
-    border-radius: 0 4px 4px 0;
-    border-left-width: 0;
+    display: grid; place-items: center; width: 16px;
+    padding: 0;
 }
-.image-viewport-toolbar :is(.toolbar-tools > button, .toolbar-collapse), .viewport-tool-group > button {
-    border-color: var(--border, GrayText);
+.viewport-tool-group > .viewport-menu-toggle [data-icon] {
+    width: 14px; height: 14px;
+}
+/* Keep resting actions clear and let each button's own hover state supply paint. */
+.scrollable-toolbar :is(.toolbar-tools > button, .viewport-tool-group > button, .toolbar-collapse) {
+    border-color: transparent;
+}
+.scrollable-toolbar :is(.toolbar-tools > button, .viewport-tool-group > button, .toolbar-collapse):is(:not(:hover), :disabled) {
+    background: transparent;
+}
+.scrollable-toolbar.is-overlay :is(.toolbar-tools > button, .viewport-tool-group > button, .toolbar-collapse) {
+    --button-highlight: color-mix(in srgb, var(--hover, Highlight) 75%, transparent);
 }
 .viewport-tool-menu {
     position: fixed; z-index: 5; min-width: 130px; max-height: 85vh; overflow-y: auto;
