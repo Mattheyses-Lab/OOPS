@@ -46,6 +46,50 @@ fieldset.display-fields { border: 1px solid var(--border); padding: 8px; border-
 .lut-list button { display: grid; width: 100%; text-align: left; gap: 3px; padding: 4px; }
 .lut-list button[aria-selected="true"] { border-color: var(--accent, Highlight); background: var(--hover); }
 .lut-swatch { height: 8px; border-radius: 3px; background: var(--border); }
+.html-control-popover {
+    position: fixed;
+    z-index: 10;
+    width: min(270px,calc(100vw - 8px));
+    max-height: calc(100vh - 8px);
+    overflow: auto;
+    padding: 8px;
+    border: 1px solid var(--border, GrayText);
+    border-radius: 5px;
+    background: var(--surface, Canvas);
+    color: var(--text, CanvasText);
+    box-shadow: 0 3px 8px #0004;
+}
+.lut-popover .lut-list { height: min(240px,45vh); }
+.lut-trigger .lut-swatch { flex: 1; min-width: 0; height: 1lh; }
+.lut-category { color: color-mix(in srgb,currentColor 65%,var(--surface, Canvas)); }
+.lut-popover input[type="search"] { padding-inline-start: 24px; }
+.image-context-menu.is-adjust-flyout {
+    width: min(270px,calc(100vw - 8px));
+    max-height: calc(100vh - 8px);
+    padding: 0;
+}
+.image-adjust-header {
+    padding: 8px;
+}
+.image-adjust-panel > .image-display-controls { padding: 8px; }
+.image-adjust-panel fieldset.display-fields { border: 0; padding: 0; }
+.image-adjust-panel fieldset.display-fields > legend { display: none; }
+.image-adjust-footer {
+    position: sticky; bottom: 0;
+    display: flex; justify-content: flex-end; gap: 8px;
+    padding: 8px;
+    background: var(--raised, Canvas);
+}
+.image-adjust-footer button { border-color: var(--border, GrayText); }
+.image-adjust-footer [data-apply] {
+    border-color: var(--accent, Highlight);
+    background: var(--accent, Highlight);
+    color: var(--accent-text, HighlightText);
+}
+.image-adjust-footer [data-apply]:hover {
+    background: color-mix(in srgb,var(--accent, Highlight) 90%,var(--accent-text, HighlightText));
+    color: var(--accent-text, HighlightText);
+}
 .dual-range {
     position: relative; height: 26px; margin-inline: 7px;
     --limits-color: var(--accent, Highlight); --range-start: 0%; --range-end: 100%;
@@ -120,7 +164,7 @@ fieldset.display-fields { border: 1px solid var(--border); padding: 8px; border-
 }
 .export-size-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
 .export-size-fields :is([data-longest],[data-dpi],[data-aspect],[data-physical-style]) { grid-column: 1 / -1; }
-.html-export-dialog label:is([data-aspect],[data-physical-style]) { display: flex; align-items: center; }
+.html-export-dialog label:is([data-aspect],[data-physical-style],[data-visible-area]) { display: flex; align-items: center; }
 .export-size-summary { color: var(--muted, inherit); font-size: 12px; }
 .export-size-fields input[readonly] { opacity: .65; }
 .export-dialog-actions { display: flex; justify-content: end; gap: 8px; }

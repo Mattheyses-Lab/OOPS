@@ -2,8 +2,9 @@ classdef Registry
 %REGISTRY Resolve named UI themes using stable IDs.
 %   themes = matlabx.ui.themes.Registry.catalog() lists the built-in themes.
 %   theme = matlabx.ui.themes.Registry.get("dark") resolves a theme.
-%   GET also accepts a struct of overrides using fields from theme.Colors
-%   and optionally MATLABTheme and FontSize.
+%   GET also accepts overrides using fields from theme.Colors and
+%   optionally MATLABTheme and FontSize. A color override can be an RGB
+%   triplet or "transparent". Theme.Colors provides native RGB fallbacks.
 
 % matlabx - MATLAB utilities for app building, image display, and analysis.
 % Copyright (C) 2026 William Dean
@@ -25,15 +26,12 @@ classdef Registry
         function themes = catalog()
         %CATALOG Return the built-in themes in menu order.
             make = @matlabx.ui.themes.Theme;
+            % Transparent HTML buttons keep the appearance of the surface behind them.
+            dark = matlabx.ui.themes.Registry.baseColors("dark");
+            dark.ButtonBackgroundColor = "transparent";
             themes = [ ...
-                make("dark","Default (dark)","dark",roles( ...
-                    [18 18 18],[18 18 18],[51 51 51],[33 33 33],[18 18 18], ...
-                    [51 51 51],[43 43 43],[125 125 125],[46 107 173], ...
-                    [230 230 230],[184 184 184],[230 230 230])), ...
-                make("light","Default (light)","light",roles( ...
-                    [242 244 247],[252 253 255],[230 234 240],[230 234 240], ...
-                    [252 253 255],[224 230 238],[224 230 238],[174 184 197], ...
-                    [30 83 174],[35 43 55],[78 90 106],[255 255 255])), ...
+                make("dark","Default (dark)","dark",dark), ...
+                make("light","Default (light)","light",matlabx.ui.themes.Registry.baseColors("light")), ...
                 make("midnight","Midnight","dark",roles( ...
                     [18 23 34],[15 20 30],[32 40 55],[25 32 45],[15 20 30], ...
                     [43 53 73],[48 58 78],[67 80 103],[159 170 249], ...
@@ -63,7 +61,7 @@ classdef Registry
             end
             if isempty(fieldnames(overrides)), return; end
 
-            colors = theme.Colors;
+            colors = theme.HTMLColors;
             base = theme.MATLABTheme;
             fontSize = theme.FontSize;
             for role = string(fieldnames(overrides)).'
@@ -78,6 +76,25 @@ classdef Registry
                 end
             end
             theme = matlabx.ui.themes.Theme(theme.ID,theme.Name,base,colors,fontSize);
+        end
+
+        function colors = baseColors(base)
+        %BASECOLORS Return the RGB fallbacks for a native light or dark theme.
+            arguments
+                base (1,1) string {mustBeMember(base,["light","dark"])}
+            end
+            if base == "dark"
+                % Default dark uses the measured HTML startup palette.
+                colors = roles( ...
+                    [18 18 18],[18 18 18],[18 18 18],[37 37 37],[18 18 18], ...
+                    [18 18 18],[49 49 49],[70 70 70],[179 215 255], ...
+                    [255 255 255],[255 255 255],[0 0 0]);
+            else
+                colors = roles( ...
+                    [242 244 247],[252 253 255],[230 234 240],[230 234 240], ...
+                    [252 253 255],[224 230 238],[224 230 238],[174 184 197], ...
+                    [30 83 174],[35 43 55],[78 90 106],[255 255 255]);
+            end
         end
     end
 end

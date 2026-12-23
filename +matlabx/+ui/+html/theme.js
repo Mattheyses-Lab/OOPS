@@ -37,7 +37,9 @@ function applyHTMLTheme(root, data) {
     else delete root.dataset.themeId;
     for (const [role,property] of Object.entries(roles)) {
         const color = data.Colors?.[role];
-        if (Array.isArray(color) && color.length === 3 && color.every(Number.isFinite)) {
+        if (color === "transparent") {
+            root.style.setProperty(property,color);
+        } else if (Array.isArray(color) && color.length === 3 && color.every(Number.isFinite)) {
             root.style.setProperty(property,`rgb(${color.map(value => Math.round(255*value)).join(",")})`);
         } else root.style.removeProperty(property);
     }

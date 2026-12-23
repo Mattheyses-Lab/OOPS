@@ -27,6 +27,8 @@ with this program. If not, see <https:/**
  * placement externally. Without it, the host keeps a pane-local override.
  */
 function createPlotHost(view, options = {}) {
+    const listeners = new AbortController();
+    const { signal } = listeners;
     view.classList.add("plot-view");
     view.innerHTML = '<div class="plot-frame"><div class="plot"></div></div><p class="plot-status" aria-live="polite"></p>';
     const graph = view.querySelector(".plot");
@@ -34,8 +36,10 @@ function createPlotHost(view, options = {}) {
     const status = view.querySelector(".plot-status");
     let source;
     let current;
+    const hiddenContextActions = new Set(options.hiddenContextActions);
     let placementOverride;
     let pending = false;
+    let drawFrame;
     let queued = false;
     let modeRevision = 0;
     let viewRevision = 0;
@@ -83,12 +87,14 @@ function createPlotHost(view, options = {}) {
         return button;
     });
     function getExportSize() {
-        if (!source || typeof graph.on !== "function") throw new Error("No plot is ready to export.");
+        if (signal.aborted || !source || typeof graph.on !== "function") throw new Error("No plot is ready to export.");
         return { width:graph.layout.width, height:graph.layout.height };
     }
 
     async function renderPlotSVG(size = getExportSize()) {
+        signal.throwIfAborted();
         const url = await Plotly.toImage(graph,{ format:"svg", ...size });
+        signal.throwIfAborted();
         const comma = url.indexOf(",");
         const payload = url.slice(comma+1);
         const markup = url.slice(0,comma).endsWith(";base64")
@@ -158,10 +164,10 @@ function createPlotHost(view, options = {}) {
         const snapshot = await prepareExport();
         return snapshot.render(snapshot.size,true);
     },{
-        ...options, prepareExport,
+        ...options, signal, prepareExport,
         lockExportAspectRatio:() => current?.lockExportAspectRatio ?? options.lockExportAspectRatio ?? false
     },"plot");
-    addToolbarCollapse(toolbar);
+    const toolbarStrip = addScrollableToolbar(toolbar,{ signal });
     view.prepend(toolbar);
 
     // Keep the popup outside the pane so it can extend past the plot bounds.
@@ -184,21 +190,28 @@ function createPlotHost(view, options = {}) {
         event.preventDefault();
         const floating = toolbarPlacement() === "overlay";
         const actions = tools.filter(([action]) => supportsTool(action))
-            .map(([action,label]) => [label, () => runTool(action),
+            .map(([action,label]) => [action,label, () => runTool(action),
                 action === "reset" ? undefined : action === dragMode()]);
         actions.unshift(...output.menuActions);
-        actions.push([floating ? "Dock toolbar above plot" : "Place toolbar on plot", () => {
+        actions.push(["toolbarOnPlot",floating ? "Dock toolbar above plot" : "Place toolbar on plot", () => {
             const value = floating ? "docked" : "overlay";
             if (options.onToolbarPlacement) options.onToolbarPlacement(value);
             else placementOverride = value;
             request();
         }]);
-        for (const { label, run } of current.contextActions ?? []) actions.push([label,run]);
-        menu.replaceChildren(...actions.map(([label,run,checked]) => {
+        for (const { id,label,run,separator,visible = true } of current.contextActions ?? []) {
+            if (visible) actions.push(separator ? null : [id,label,run]);
+        }
+        const entries = visibleContextMenuEntries(actions,hiddenContextActions);
+        if (!entries.length) { closeMenu(); return; }
+        menu.replaceChildren(...entries.map(entry => {
+            if (!entry) return contextMenuSeparator();
+            const [id,label,run,checked] = entry;
             const button = document.createElement("button");
             button.type = "button";
             button.setAttribute("role",checked === undefined ? "menuitem" : "menuitemradio");
             if (checked !== undefined) button.setAttribute("aria-checked",checked);
+            if (id) button.dataset.menuId = id;
             button.textContent = label;
             button.addEventListener("click", () => { closeMenu(true); run(); });
             return button;
@@ -211,17 +224,17 @@ function createPlotHost(view, options = {}) {
         menu.style.top = `${Math.max(0,Math.min(y,innerHeight-menu.offsetHeight))}px`;
         menu.firstElementChild.focus();
     }
-    frame.addEventListener("contextmenu",openMenu,true);
+    frame.addEventListener("contextmenu",openMenu,{ capture:true,signal });
     document.addEventListener("pointerdown",event => {
         if (!menu.contains(event.target)) closeMenu();
-    });
+    },{ signal });
     menu.addEventListener("focusout",event => {
         if (!menu.contains(event.relatedTarget)) closeMenu();
     });
     menu.addEventListener("keydown",event => {
         if (event.key === "Escape") { event.preventDefault(); closeMenu(true); }
         if (!["ArrowUp","ArrowDown"].includes(event.key)) return;
-        const items = [...menu.children];
+        const items = [...menu.querySelectorAll("button:not(:disabled)")];
         const index = items.indexOf(document.activeElement);
         const step = event.key === "ArrowUp" ? -1 : 1;
         items[(index + step + items.length) % items.length].focus();
@@ -230,7 +243,6 @@ function createPlotHost(view, options = {}) {
 
     function updateToolbar() {
         const floating = toolbarPlacement() === "overlay";
-        toolbar.classList.toggle("is-overlay", floating);
         toolbar.classList.toggle("is-hover", current.toolbar === "hover");
         toolbar.hidden = current.toolbar === "hide";
         buttons.forEach((button,index) => {
@@ -238,17 +250,19 @@ function createPlotHost(view, options = {}) {
             button.hidden = !supportsTool(action);
             if (action !== "reset") button.setAttribute("aria-pressed",action === dragMode());
         });
+        toolbarStrip.setOverlay(floating);
     }
 
     function request() {
-        if (queued) return;
+        if (signal.aborted || queued) return;
         queued = true;
-        if (!pending) requestAnimationFrame(draw);
+        if (!pending) drawFrame = requestAnimationFrame(draw);
     }
 
     async function draw() {
+        drawFrame = undefined;
         queued = false;
-        if (!source || !frame.clientWidth || !frame.clientHeight) return;
+        if (signal.aborted || !source || !frame.clientWidth || !frame.clientHeight) return;
         if (!window.Plotly) {
             status.textContent = "The plot renderer could not load.";
             return;
@@ -257,7 +271,9 @@ function createPlotHost(view, options = {}) {
         pending = true;
         try {
             const revision = `${modeRevision}:${viewRevision}`;
-            current = source.build({ revision });
+            const spec = source.build({ revision });
+            if (signal.aborted) return;
+            current = spec;
             updateToolbar();
             const style = getComputedStyle(view);
             const foreground = style.getPropertyValue("--plot-foreground").trim() || "#262626";
@@ -276,23 +292,50 @@ function createPlotHost(view, options = {}) {
                 width:frame.clientWidth, height:frame.clientHeight,
                 dragmode:dragMode()
             },{ ...current.config, displaylogo:false, displayModeBar:false });
-            if (!initialized) {
+            if (!signal.aborted && !initialized) {
                 for (const name of ["click","hover","unhover","selected","deselect","relayout"]) {
-                    graph.on(`plotly_${name}`,event => options.onEvent?.(name,event));
+                    graph.on(`plotly_${name}`,event => { if (!signal.aborted) options.onEvent?.(name,event); });
                 }
             }
         } catch (error) {
-            status.textContent = `Could not draw plot: ${error.message}`;
+            if (!signal.aborted) status.textContent = `Could not draw plot: ${error.message}`;
         } finally {
             pending = false;
-            if (queued) requestAnimationFrame(draw);
+            // An in-flight Plotly render can still attach resources to the graph.
+            if (signal.aborted) purge();
+            else if (queued) drawFrame = requestAnimationFrame(draw);
         }
     }
 
-    new ResizeObserver(request).observe(frame);
+    const observer = new ResizeObserver(request);
+    observer.observe(frame);
+
+    function purge() {
+        window.Plotly?.purge(graph);
+    }
+
+    function dispose() {
+        if (signal.aborted) return;
+        listeners.abort();
+        observer.disconnect();
+        cancelAnimationFrame(drawFrame);
+        queued = false;
+        source = current = undefined;
+        menu.remove();
+        toolbar.remove();
+        frame.remove();
+        status.remove();
+        if (!pending) purge();
+    }
     return {
-        request,
+        request, dispose,
+        setContextActionVisible(id, visible) {
+            if (visible) hiddenContextActions.delete(id);
+            else hiddenContextActions.add(id);
+            if (!menu.hidden) closeMenu(true);
+        },
         setSource(id, build) {
+            if (signal.aborted) return;
             if (id !== source?.id) {
                 closeMenu();
                 current = undefined;

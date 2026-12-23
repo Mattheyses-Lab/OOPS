@@ -49,6 +49,18 @@ body {
 
 button, select, input { font: inherit; }
 
+/* Own editfield geometry in every appearance and let theme roles supply the paint. */
+input:is(:not([type]), [type="text"], [type="number"], [type="search"]) {
+    border: 1px solid var(--border, GrayText);
+    border-radius: 4px;
+    padding: 4px 6px;
+    background: var(--input-background, Canvas);
+    color: var(--text, CanvasText);
+}
+input[type="number"] { appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
+
 button {
     padding: 5px 10px;
     border: 1px solid transparent;
@@ -106,9 +118,12 @@ button[aria-expanded="true"]:not(.toolbar-collapse), button[aria-pressed="true"]
     box-shadow: 0 4px 12px #0003;
 }
 .menu-popup button { display: flex; align-items: center; gap: 8px; text-align: left; }
-.menu-popup button[aria-haspopup="menu"]::after { content: "›"; margin-inline-start: auto; }
+.menu-popup > button:is([aria-haspopup="menu"], [aria-haspopup="dialog"])::after {
+    content: "›"; margin-inline-start: auto;
+}
 .menu-popup button:is([role="menuitemcheckbox"], [role="menuitemradio"])::before { content: ""; width: 1em; }
 .menu-popup button[aria-checked="true"]::before { content: "✓"; }
+.menu-popup .menu-separator { width: 100%; margin: 3px 0; border: 0; border-top: 1px solid var(--border, GrayText); }
 
 .workspace { display: flex; min-height: 0; overflow: auto; }
 .rail {

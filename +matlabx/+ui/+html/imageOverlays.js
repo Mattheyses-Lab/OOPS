@@ -18,8 +18,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 
 // Draw and hit-test in image coordinates. SVG keeps the geometry aligned on zoom.
-function createImageOverlays(svg, viewport, picture, panActive, onBoundaryStateChange) {
+function createImageOverlays(svg, viewport, getPicture, panActive, onBoundaryStateChange, signal) {
     const namespace = "http://www.w3.org/2000/svg";
+    const listen = (name,handler) => viewport.addEventListener(name,handler,{ signal });
     const documents = new Map();
     let items = [];
     // The app owns these polygons. Their state is scoped to the current image.
@@ -46,8 +47,8 @@ function createImageOverlays(svg, viewport, picture, panActive, onBoundaryStateC
         hover: { stroke: "#41efff", width: 2, fill: 0.2 } };
 
     function position(event, clamp = false) {
-        const r = picture.getBoundingClientRect(), box = svg.viewBox.baseVal;
-        if (picture.hidden || !r.width || !r.height) return;
+        const r = getPicture().getBoundingClientRect(), box = svg.viewBox.baseVal;
+        if (getPicture().hidden || !r.width || !r.height) return;
         let x = (event.clientX-r.left)*box.width/r.width;
         let y = (event.clientY-r.top)*box.height/r.height;
         if (!clamp && (x < 0 || y < 0 || x > box.width || y > box.height)) return;
@@ -65,7 +66,7 @@ function createImageOverlays(svg, viewport, picture, panActive, onBoundaryStateC
     function shape(item) {
         const [a,b] = item.points;
         if (item.type === "point") {
-            const scale = picture.getBoundingClientRect().width / (svg.viewBox.baseVal.width || 1);
+            const scale = getPicture().getBoundingClientRect().width / (svg.viewBox.baseVal.width || 1);
             const [x,y] = a;
             const r = 6/(scale || 1);
             return element("path",{ d:`M${x-r} ${y}h${2*r}M${x} ${y-r}v${2*r}` });
@@ -147,7 +148,7 @@ function createImageOverlays(svg, viewport, picture, panActive, onBoundaryStateC
     }
 
     function drawHandles(item, draft = false) {
-        const scale = picture.getBoundingClientRect().width / (svg.viewBox.baseVal.width || 1);
+        const scale = getPicture().getBoundingClientRect().width / (svg.viewBox.baseVal.width || 1);
         const radius = style.handleSize / (2 * (scale || 1));
         for (const [index,[x,y]] of handles(item).entries()) {
             const node = style.handleShape === "square"
@@ -488,7 +489,7 @@ function createImageOverlays(svg, viewport, picture, panActive, onBoundaryStateC
         return point;
     }
 
-    viewport.addEventListener("pointerdown",event => {
+    listen("pointerdown",event => {
         if (mode === "pan" || event.button !== 0 || panActive()) return;
         const point = position(event);
         if (!point) return;
@@ -508,7 +509,7 @@ function createImageOverlays(svg, viewport, picture, panActive, onBoundaryStateC
         }
         if (mode === "polygon") {
             const first = polygon[0];
-            const scale = picture.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+            const scale = getPicture().getBoundingClientRect().width / svg.viewBox.baseVal.width;
             if (event.detail > 1 || (polygon.length >= 3 && Math.hypot(point[0]-first[0],point[1]-first[1])*scale < 8)) finishPolygon();
             else { polygon.push(point); hoverPoint = point; render(); }
             return;
@@ -542,7 +543,7 @@ function createImageOverlays(svg, viewport, picture, panActive, onBoundaryStateC
         render();
     });
 
-    viewport.addEventListener("pointermove",event => {
+    listen("pointermove",event => {
         if (!gesture && !polygon.length) {
             const target = mode === "select" && !panActive() ? event.target.closest("[data-overlay], [data-boundary]") : null;
             const next = targetItem(target);
@@ -579,7 +580,7 @@ function createImageOverlays(svg, viewport, picture, panActive, onBoundaryStateC
         if (gesture?.kind !== "click") renderDrawing();
     });
 
-    viewport.addEventListener("pointerup",event => {
+    listen("pointerup",event => {
         if (!gesture) return;
         const action = gesture;
         gesture = undefined;
@@ -598,13 +599,13 @@ function createImageOverlays(svg, viewport, picture, panActive, onBoundaryStateC
         render();
         publishBoundaryState();
     });
-    viewport.addEventListener("pointerleave",() => {
+    listen("pointerleave",() => {
         if (hovered) { hovered = undefined; render(); }
     });
     for (const name of ["pointercancel","lostpointercapture"]) {
-        viewport.addEventListener(name, () => { if (gesture) { gesture = undefined; render(); } });
+        listen(name, () => { if (gesture) { gesture = undefined; render(); } });
     }
-    viewport.addEventListener("keydown",event => {
+    listen("keydown",event => {
         if (event.key === "Enter") {
             if (polygon.length) { event.preventDefault(); finishPolygon(); }
             else if (mode === "select" && selected.size === 1) { event.preventDefault(); activateSelected(); }
@@ -617,6 +618,15 @@ function createImageOverlays(svg, viewport, picture, panActive, onBoundaryStateC
     });
 
     return {
+        dispose() {
+            documents.clear();
+            boundaries.clear();
+            selected.clear();
+            items = [];
+            polygon = [];
+            gesture = active = hovered = undefined;
+            svg.replaceChildren();
+        },
         render, clearSelection, deleteSelection, activateSelected, setBoundaries, setBoundaryState, getBoundaryState:boundaryState,
         selectAll:() => selectOverlays(),
         invertSelection:() => selectOverlays(true),

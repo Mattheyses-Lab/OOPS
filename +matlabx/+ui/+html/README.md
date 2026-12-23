@@ -10,7 +10,32 @@ fig = matlabx.ui.html.demos.imageViewerDemo();
 fig = matlabx.ui.html.demos.imageViewerDemo("data.tif",Theme="midnight");
 ```
 
+The default demo opens MATLAB's `rice.png` with a threshold mask enabled.
+Toggle it with the mask toolbar button or the viewport's **View** submenu
+to compare masked and unmasked copy and export.
+For file-backed images, the demo title uses the bit depth reported by
+`imfinfo` or Bio-Formats. Bio-Formats exposes its per-sample precision as
+`Image5D.CoreMetadata.BitsPerSample`. The decoded MATLAB class remains in
+Properties.
+Use **Settings → Themes** to preview registry palettes in the demo and
+**Startup appearance** to restore the original palette.
+Shared text, search, and number fields use the same border geometry in
+every appearance. Themes supply the field colors.
+HTML theme roles accept RGB triples or `"transparent"`. For example,
+`matlabx.ui.themes.Registry.get("midnight",struct("ButtonBackgroundColor","transparent"))`
+uses transparent HTML buttons. `theme.HTMLColors` preserves transparency.
+`theme.Colors` supplies native RGB fallbacks based on the theme's light or
+dark MATLAB appearance.
+
 ## Load the shared components
+
+Call `dispose()` before removing a dropdown, color picker, viewport, or
+plot host from the DOM. Disposal is terminal and safe to call twice.
+Use the dropdown's `close()` to dismiss its popup while keeping the control
+available, and use `refresh()` after changing its backing select.
+`createHTMLColorPicker(input, popupHost?)` returns `{trigger, dispose}`.
+Its popup defaults to the input's enclosing dialog or the document body.
+Set `trigger.disabled` when the app needs to disable the picker.
 
 Pass trusted app markup and source to `matlabx.ui.html.document`. Markup is a
 complete HTML document with closing `</head>` and `</body>` tags. Supply the
@@ -85,23 +110,56 @@ pointer action moves outside the bar. The demo uses
 
 ## Image viewport
 
+Set `lockViewAspectRatio: true` in the viewport options to keep the visible
+area at the source image's aspect ratio while zoomed. The viewport centers
+that area in the pane. Panning, Copy, and **Visible area only** export use
+the same bounds. Apps can call `setLockViewAspectRatio(enabled)` and read
+`viewport.lockViewAspectRatio`. Users can toggle **Lock viewport aspect
+ratio** in the viewport's **View** submenu.
+
+For browser-side contrast and LUT updates, load a scalar plane once using
+`viewport.showScalarPlane({sourceSize, samples, sampleType, limits, lut?, ...frame})`.
+`sourceSize` is `[width, height]`. From MATLAB, use
+`matlabx.ui.html.encodeScalarPlane(plane)` to create the transport fields
+and add `limits` and frame metadata such as `file`, `name`, `indices`, and
+`calibration`. The helper supports `uint8`, `uint16`, `int16`, `single`,
+and `double`. JavaScript callers can also pass the corresponding typed array
+in row-major order. The viewport retains that array until the next frame.
+
+`viewport.setScalarDisplay({limits?, lut?})` updates either display setting
+using the cached samples. Limits are a finite increasing pair. A LUT is an
+array of RGB rows with values from 0 to 1. Omit it for grayscale on load;
+use `lut: null` to restore grayscale on an update. Values outside the limits
+map to the end colors, and nonfinite samples render black. The viewport
+updates its colorbar and reads pixel values directly from the plane. Keep
+navigation, channel settings, and autoscaling policy in the app.
+
+Display updates preserve the view, masks, and overlays. Copy and export
+capture the current Canvas raster and preserve SVG overlay geometry.
+`showImage` remains the entry point for RGB, composites, and pre-rendered
+PNG frames. The `image` getter returns the active image or Canvas element.
+
 `createImageViewport(parent, onPlaneChange, onPixel, onAction, options)`
 mounts the image, toolbar, title, pixel info, decorations, and editable ROIs.
 The default toolstrip is above the viewport. It can float over the visible image
 via `setToolbarPlacement("overlay")`; use `"docked"` to restore the row.
 The toolbar can collapse in either placement. Fit uses smooth scaling and
 manual zoom at 200% and above displays pixelated previews.
+Viewport and plot toolbars scroll horizontally in narrow panes. The
+scrollbar is hidden and edge shadows indicate tools outside the visible strip.
 
 - Pass `options.imageRendering: "pixelated"` to show crisp pixels at every
   zoom, including Fit. Use `"smooth"` to keep interpolation at every zoom
   or `"auto"` for the default switch. Call `setImageRendering(mode)` to
   change this on a mounted viewport without reloading the image.
 
-- `showImage({png, sourceSize, token, file, name, type, channel, integer,
+- `showImage({png, sourceSize, token, file, name, type, channel, channelColor, integer,
   calibration, colorbar})` decodes a base64 PNG. Only `png` is required to
   show an image. `sourceSize` is `[width,height]` in source pixels. Supply it
   if a live preview is subsampled. Use a stable `file` key for editable ROIs
   and a new `token` when source pixel replies must be invalidated.
+  Pass an optional CSS `channelColor` to tint the entire top info label
+  on either the PNG or scalar-plane path.
   The promise resolves to `"ready"`, `"stale"`, `"empty"`, or `"error"`.
 - `updateNavigation([nC,nZ,nT], enabled, [c,z,t])` sets the plane counts and
   current indices. Navigation calls `onPlaneChange([c,z,t], {composite})` with one-based
@@ -146,7 +204,9 @@ manual zoom at 200% and above displays pixelated previews.
   state and are excluded from hits and area selection. The built-in tools
   cannot move, resize, or delete registered boundaries.
 - `setToolGroupVisible(name, visible)` supports `view`, `pan`, `selection`,
-  `drawing`, and `decorations`. `setToolMode(mode)` activates `select`,
+  `drawing`, and `decorations`. The decoration buttons are independent
+  toggles and `setToolGroupVisible("decorations", visible)` controls their
+  toolbar visibility as a set. `setToolMode(mode)` activates `select`,
   `pan`, `marquee`, `lasso`, `line`, `rect`, `circle`, `polygon`, `point`,
   or `square`. The built-in tools operate on the viewport's editable ROIs.
   `addToolbarButton({label, icon, onClick})`
@@ -185,6 +245,36 @@ manual zoom at 200% and above displays pixelated previews.
   `imagePoint` uses source pixel-edge coordinates, or null outside the
   image. Use an existing section title to append to it. New sections appear
   after the built-in sections, and the default section is **Actions**.
+- Supply `getChannelDisplayMode(context)` to show the app's current
+  `"color"` or `"lut"` setting in the **Channel display** flyout. Selecting
+  either entry still invokes the viewport's corresponding action callback.
+- Pass `hiddenContextActions: ["copy", "view.mask"]` at construction, or call
+  `setContextActionVisible(id, visible)` at runtime. This affects only the
+  context menu. Hiding a submenu ID hides the entire flyout. A flyout with
+  no remaining commands is omitted automatically.
+- Add `{separator: true, section: "Overlays"}` between contributed actions
+  to create a divider. Use `section: "Image"` for top-level contributions.
+  Sections accept their displayed title or built-in ID. An optional `id`
+  lets the visibility API address an app-contributed command.
+
+| Viewport submenu ID | Built-in command IDs |
+| --- | --- |
+| `view` | `view.fit`, `view.actual`, `view.lockAspectRatio`, `view.pan`, `view.toolbarOnImage`, `view.mask`, `view.colorbar`, `view.info`, `view.indicator`, `view.scale` |
+| `select` | `select.select`, `select.marquee`, `select.lasso` |
+| `draw` | `draw.line`, `draw.rect`, `draw.circle`, `draw.polygon`, `draw.point`, `draw.square` |
+| `overlays` | `overlays.selectAll`, `overlays.deselectAll`, `overlays.invertSelection`, `overlays.deleteSelected`, `overlays.deleteAll` |
+| `channelDisplay` | `channelDisplay.composite`, `channelDisplay.color`, `channelDisplay.lut` |
+| Top level | `copy`, `export`, `properties`, `metadata` |
+
+Pass `onAdjustImage(context, dismiss)` to add the **Adjust image** flyout
+(ID `adjustImage`) and the matching sliders button in the viewport toolbar.
+The toolbar button opens the same panel below the button. Return
+`{element, close}`, where `element` is the
+interactive panel and `close()` restores app state when the flyout closes.
+App-owned footer buttons can call `dismiss()`. The demo mounts its Image
+Display editor in this flyout and returns it to the sidebar on close.
+Apply keeps the live settings. Cancel and dismissal restore the settings
+from before the flyout opened.
 - The **Overlays** menu selects or inverts selection for drawn overlays and
   visible registered boundaries. **Deselect all** also clears hidden
   selections. Changes to boundary selection use `onBoundaryStateChange`.
@@ -193,6 +283,12 @@ manual zoom at 200% and above displays pixelated previews.
   supply their own deletion command through `contextActions`.
 
 ## Plot host
+
+The plot host also accepts `hiddenContextActions` and exposes
+`setContextActionVisible(id, visible)`. Built-in IDs are `copy`, `export`,
+`zoom`, `pan`, `select`, `lasso`, `reset`, and `toolbarOnPlot`. A plot
+specification can contribute `{separator: true}` and commands with an
+optional `id` in its `contextActions` array.
 
 `createPlotHost(element,{onEvent,onToolbarPlacement})` mounts Plotly in a
 sized pane and owns its custom toolbar and context menu. The app supplies
@@ -223,9 +319,13 @@ receives `{revision}` and returns Plotly `traces`, `layout`, and optional
 ### Copy and export
 
 Both `createImageViewport` and `createPlotHost` return an asynchronous
-`toSVG()` method for collecting SVG markup directly. The image viewport
-exports the visible image area at source-pixel dimensions. The displayed
-PNG and any enabled mask are embedded, and visible SVG layers and ROIs
+`toSVG()` method for collecting SVG markup directly. Viewport `toSVG()`
+and `copySVG()` capture the visible image area at source-pixel dimensions.
+Viewport export defaults to the full plane. Choose **Visible area only**
+in the export dialog or pass `visibleAreaOnly: true` to `exportGraphic`
+to export the same crop as Copy. The displayed
+PNG is embedded in the SVG. With a mask enabled, the image pixels are
+composited against black before embedding. Visible SVG layers and ROIs
 remain vector geometry. The pen preview, resize handles, and viewport
 chrome are excluded. A reduced preview exports the currently displayed
 pixels at their source extent. The plot host exports the completed plot
@@ -270,6 +370,16 @@ The demo has example histogram, scatter, violin/swarm, and polar histogram
 specification providers. Each app supplies its own plot specifications and data.
 
 ## Display controls, log and themes
+
+- Use `createHTMLLUTPicker(container, {onSelect, requestPreviews})` to mount
+  a searchable LUT picker with a swatch trigger. Call
+  `setEntries([{Name, Category}])` to populate it, `setSelection(entry)` to
+  reflect app state, and `previews([{Name, Category, Colors}])` to supply
+  gradients as the app loads them. `onSelect(entry)` reports a user choice.
+  Call `dispose()` when removing the picker.
+- Pass `lutPopover: true` to `createImageDisplayControls` to use the
+  popover picker in the shared channel editor. The default remains inline
+  for apps that embed or customize the list.
 
 - `createImageDisplayControls(parent, options)` provides the channel editor,
   color/LUT picker, histogram, dual-thumb slider, numeric limits, and Auto,

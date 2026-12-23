@@ -408,3 +408,92 @@ function positionPopup(popup, x, y) {
     popup.style.left = `${Math.max(0,Math.min(x,clientWidth-popup.offsetWidth))}px`;
     popup.style.top = `${Math.max(0,Math.min(y,clientHeight-popup.offsetHeight))}px`;
 }
+
+// Filter menu items by stable ID and keep separators only between visible items.
+function visibleContextMenuEntries(entries, hidden, preceded = false) {
+    const visible = [];
+    let separator = false;
+    for (const entry of entries) {
+        if (!entry) {
+            separator = preceded || visible.length > 0;
+        } else if (!hidden.has(entry[0])) {
+            if (separator) visible.push(null);
+            visible.push(entry);
+            separator = false;
+        }
+    }
+    return visible;
+}
+
+function contextMenuSeparator() {
+    const divider = document.createElement("hr");
+    divider.className = "menu-separator";
+    return divider;
+}
+
+// Anchor an interactive panel to a control or to a point supplied by the caller.
+function createHTMLPopover(panel, { focusTarget = panel, onClose = () => {}, host = document.body } = {}) {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let anchor;
+    let getBounds;
+    panel.hidden = true;
+    host.append(panel);
+
+    function position() {
+        if (!anchor) return;
+        if (!anchor.isConnected || !anchor.getClientRects().length) { close(false); return; }
+        const bounds = getBounds();
+        const gap = 4;
+        const below = innerHeight-bounds.bottom-gap;
+        const above = bounds.top-gap;
+        const top = below >= panel.offsetHeight || below >= above
+            ? bounds.bottom+gap : bounds.top-panel.offsetHeight-gap;
+        positionPopup(panel,bounds.left,top);
+    }
+
+    function close(restoreFocus = true) {
+        if (!anchor) return;
+        const previous = anchor;
+        anchor = getBounds = undefined;
+        panel.hidden = true;
+        previous.removeAttribute("aria-expanded");
+        onClose();
+        if (restoreFocus && previous.isConnected) previous.focus({ preventScroll:true });
+    }
+
+    document.addEventListener("pointerdown",event => {
+        if (anchor && !panel.contains(event.target) && !anchor.contains(event.target)) close(false);
+    },{ signal });
+    panel.addEventListener("keydown",event => {
+        if (anchor && event.key === "Escape" && !event.defaultPrevented) {
+            close();
+            event.preventDefault();
+        }
+    },{ signal });
+    document.addEventListener("scroll",event => {
+        if (anchor && !panel.contains(event.target)) position();
+    },{ capture:true,signal });
+    window.addEventListener("resize",position,{ signal });
+
+    return {
+        open(target, bounds = () => target.getBoundingClientRect()) {
+            if (signal.aborted) return;
+            if (anchor && anchor !== target) close(false);
+            anchor = target;
+            getBounds = bounds;
+            anchor.setAttribute("aria-expanded","true");
+            panel.hidden = false;
+            position();
+            if (anchor) focusTarget.focus({ preventScroll:true });
+        },
+        close,
+        get isOpen() { return Boolean(anchor); },
+        dispose() {
+            if (signal.aborted) return;
+            controller.abort();
+            close(false);
+            panel.remove();
+        }
+    };
+}

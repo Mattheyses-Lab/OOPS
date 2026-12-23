@@ -19,26 +19,33 @@ with this program. If not, see <https:/**
  * can also include a format and a destination filename.
  */
 function createSVGOutput(toolbar, toSVG, options, label) {
+    const { signal } = options;
     async function send(request, filename) {
+        if (signal?.aborted) return;
         if (!options.onOutput) throw new Error("Configure onOutput to use the output commands.");
         if (filename != null) request.filename = filename;
         return options.onOutput(request);
     }
 
     async function exportGraphic(settings) {
+        if (signal?.aborted) return;
         // A plot snapshot measures the artwork after removing Plotly's paper.
         const snapshot = options.prepareExport ? await options.prepareExport() : undefined;
-        const sourceSize = snapshot?.size ?? options.getExportSize();
+        if (signal?.aborted) return;
+        const fullSize = snapshot?.size ?? options.getExportSize();
+        // Measure the visible area only when the dialog or caller can use it.
+        const visibleSize = (!settings || settings.visibleAreaOnly) ? options.getVisibleExportSize?.() : undefined;
         const lock = options.lockExportAspectRatio?.() ?? false;
-        const choice = settings ?? await showGraphicExportDialog(label,sourceSize,lock,options.exportTheme,
-            options.exportDecorations?.());
+        const choice = settings ?? await showGraphicExportDialog(label,fullSize,lock,options.exportTheme,
+            options.exportDecorations?.(),signal,visibleSize);
         if (!choice) return;
         const { format = "svg", filename } = choice;
         const locked = lock || choice.lockAspectRatio;
+        const sourceSize = choice.visibleAreaOnly && visibleSize ? visibleSize : fullSize;
         const size = graphicExportSize(sourceSize,choice,locked);
         const dpi = choice.dpi ?? 96;
         const physicalScale = format === "png" && choice.preservePhysicalStyle ? dpi/96 : undefined;
-        const svg = snapshot ? await snapshot.render(size,locked,physicalScale) : await toSVG(size,physicalScale,choice.decorations);
+        const svg = snapshot ? await snapshot.render(size,locked,physicalScale) : await toSVG(size,physicalScale,choice.decorations,Boolean(choice.visibleAreaOnly));
         if (format === "svg") {
             return send({action:"export",format,svg:applySVGUnits(svg,size,choice.units)},filename);
         }
@@ -49,8 +56,8 @@ function createSVGOutput(toolbar, toSVG, options, label) {
 
     const output = {
         toSVG,
-        copySVG: async () => send({action:"copy",svg:await toSVG()}),
-        exportSVG: async filename => send({action:"export",svg:await toSVG()},filename),
+        copySVG: async () => !signal?.aborted && send({action:"copy",svg:await toSVG()}),
+        exportSVG: async filename => !signal?.aborted && send({action:"export",svg:await toSVG(undefined,undefined,undefined,false)},filename),
         exportGraphic
     };
     const buttons = [];
@@ -70,19 +77,21 @@ function createSVGOutput(toolbar, toSVG, options, label) {
             button.append(artwork);
             // Both UI entry points share the in-flight guard and error handler.
             const invoke = async () => {
-                if (button.disabled) return;
+                if (signal?.aborted || button.disabled) return;
                 button.disabled = true;
                 try {
                     await run();
                 } catch (error) {
-                    if (options.onOutputError) options.onOutputError(error);
-                    else console.error(error);
+                    if (!signal?.aborted) {
+                        if (options.onOutputError) options.onOutputError(error);
+                        else console.error(error);
+                    }
                 } finally {
                     button.disabled = false;
                 }
             };
-            button.addEventListener("click",invoke);
-            menuActions.push([menuLabel,invoke]);
+            button.addEventListener("click",invoke,{ signal });
+            menuActions.push([action,menuLabel,invoke]);
             toolbar.append(button);
             buttons.push(button);
         }
@@ -130,7 +139,7 @@ function applySVGUnits(svg, size, units = "px") {
  * Collect export options in the owning HTML document. Native dialog focus
  * and Escape handling keep the workspace inactive until the user closes it.
  */
-function showGraphicExportDialog(label, source, locked, theme, decorations) {
+function showGraphicExportDialog(label, fullSize, locked, theme, decorations, signal, visibleSize) {
     const dialog = document.createElement("dialog");
     dialog.className = "html-export-dialog";
     dialog.setAttribute("aria-label",`Export ${label}`);
@@ -143,6 +152,7 @@ function showGraphicExportDialog(label, source, locked, theme, decorations) {
                 <label data-dpi hidden>Resolution (DPI) <input name="dpi" type="number" value="96" min="1" max="2400" step="1" required disabled></label>
                 <label data-physical-style hidden><input name="preservePhysicalStyle" type="checkbox" disabled> Preserve physical style sizes</label>
                 <label data-aspect><input name="lockAspectRatio" type="checkbox"> Lock aspect ratio</label>
+                <label data-visible-area hidden><input name="visibleAreaOnly" type="checkbox" disabled> Visible area only</label>
                 <label data-longest>Longest side <input name="longest" type="number" min="0" step="any" required></label>
                 <label>Width <input name="width" type="number" min="0" step="any" required></label>
                 <label>Height <input name="height" type="number" min="0" step="any" required></label>
@@ -174,7 +184,11 @@ function showGraphicExportDialog(label, source, locked, theme, decorations) {
         group.append(legend,...decorationInputs.map(([, ,row]) => row));
         summary.before(group);
     }
-    const { format,units,dpi,preservePhysicalStyle,lockAspectRatio,longest,width,height } = form.elements;
+    const { format,units,dpi,preservePhysicalStyle,lockAspectRatio,visibleAreaOnly,longest,width,height } = form.elements;
+    visibleAreaOnly.disabled = !visibleSize;
+    visibleAreaOnly.closest("label").hidden = !visibleSize;
+    let source = fullSize;
+    let longestEdited = false;
     width.value = source.width;
     height.value = source.height;
     longest.value = Math.max(source.width,source.height);
@@ -185,6 +199,7 @@ function showGraphicExportDialog(label, source, locked, theme, decorations) {
     function choice() {
         return { format:format.value, units:units.value, dpi:dpi.valueAsNumber,
             preservePhysicalStyle:!preservePhysicalStyle.disabled && preservePhysicalStyle.checked,
+            visibleAreaOnly:visibleAreaOnly.checked,
             lockAspectRatio:lockAspectRatio.checked, width:width.valueAsNumber,height:height.valueAsNumber,
             ...(lockAspectRatio.checked ? { longest:longest.valueAsNumber } : {}),
             ...(decorationInputs.length ? {
@@ -229,13 +244,25 @@ function showGraphicExportDialog(label, source, locked, theme, decorations) {
         if (lockAspectRatio.checked) longest.value = Math.max(width.valueAsNumber || 0,height.valueAsNumber || 0);
         refresh();
     });
+    visibleAreaOnly.addEventListener("change",() => {
+        source = visibleAreaOnly.checked ? visibleSize : fullSize;
+        if (!longestEdited) {
+            const resolution = format.value === "png" && dpi.checkValidity() ? dpi.valueAsNumber : 96;
+            longest.value = Number((Math.max(source.width,source.height) /
+                exportPixelsPerUnit(units.value,resolution)).toPrecision(10));
+        }
+        refresh();
+    });
+    longest.addEventListener("input",() => { longestEdited = true; });
     for (const input of [dpi,longest,width,height]) input.addEventListener("input",refresh);
     format.addEventListener("change",refresh);
     refresh();
     if (theme) applyHTMLTheme(dialog,theme);
     document.body.append(dialog);
     return new Promise(resolve => {
+        const cancel = () => finish(false);
         function finish(accepted) {
+            signal?.removeEventListener("abort",cancel);
             const result = accepted ? choice() : undefined;
             dialog.close();
             dialog.remove();
@@ -250,6 +277,7 @@ function showGraphicExportDialog(label, source, locked, theme, decorations) {
             event.preventDefault();
             finish(false);
         });
+        signal?.addEventListener("abort",cancel,{ once:true });
         dialog.showModal();
     });
 }
@@ -313,27 +341,34 @@ async function pngWithResolution(blob, dpi) {
  * Serialize a viewport frame as SVG in source pixel coordinates. The bitmap
  * remains raster, while visible overlay paths and text retain SVG geometry.
  */
-function viewportExportBounds(picture, scroll, frame, size) {
-    if (picture.hidden || !frame.png) throw new Error("Display an image before exporting it.");
+function viewportExportBounds(picture, scroll, frame, size, visibleAreaOnly = true) {
+    if (picture.hidden || (!frame.png && picture.localName !== "canvas")) throw new Error("Display an image before exporting it.");
     const rect = picture.getBoundingClientRect();
     const pane = scroll.getBoundingClientRect();
     if (!rect.width || !rect.height || !scroll.clientWidth || !scroll.clientHeight) {
         throw new Error("Make the image pane visible before exporting it.");
     }
+    const [width,height] = size;
+    if (!visibleAreaOnly) return { x:0,y:0,w:width,h:height,width,height };
+
     const left = Math.max(rect.left,pane.left);
     const top = Math.max(rect.top,pane.top);
-    const right = Math.min(rect.right,pane.left+scroll.clientWidth);
-    const bottom = Math.min(rect.bottom,pane.top+scroll.clientHeight);
-    const [width,height] = size;
-    const [x,y,w,h] = [(left-rect.left)*width/rect.width,(top-rect.top)*height/rect.height,
-        (right-left)*width/rect.width,(bottom-top)*height/rect.height];
+    const locked = scroll.classList.contains("is-aspect-locked");
+    const right = Math.min(rect.right,locked ? pane.right : pane.left+scroll.clientWidth);
+    const bottom = Math.min(rect.bottom,locked ? pane.bottom : pane.top+scroll.clientHeight);
+    // Snap edges that coincide with the plane to avoid needless re-encoding
+    // when browser layout rounds a fitted image by a fraction of a CSS pixel.
+    const x = left === rect.left ? 0 : (left-rect.left)*width/rect.width;
+    const y = top === rect.top ? 0 : (top-rect.top)*height/rect.height;
+    const w = (right === rect.right ? width : (right-rect.left)*width/rect.width)-x;
+    const h = (bottom === rect.bottom ? height : (bottom-rect.top)*height/rect.height)-y;
     if (w <= 0 || h <= 0) throw new Error("No image pixels are visible.");
 
     return { x,y,w,h,width:Math.max(1,Math.round(w)),height:Math.max(1,Math.round(h)) };
 }
 
-function viewportSVG(picture, scroll, frame, size, layers, maskPNG, outputSize, physicalScale, decorations) {
-    const bounds = viewportExportBounds(picture,scroll,frame,size);
+async function viewportSVG(picture, scroll, frame, size, layers, maskPNG, outputSize, physicalScale, decorations, visibleAreaOnly) {
+    const bounds = viewportExportBounds(picture,scroll,frame,size,visibleAreaOnly);
     const { x,y,w,h } = bounds;
     const output = outputSize ?? bounds;
     const styleScale = physicalScale === undefined ? 1 :
@@ -349,24 +384,21 @@ function viewportSVG(picture, scroll, frame, size, layers, maskPNG, outputSize, 
     const xlink = "http://www.w3.org/1999/xlink";
     const svg = node("svg",{ width:output.width,height:output.height,viewBox:`${x} ${y} ${w} ${h}`,overflow:"hidden" });
     svg.setAttributeNS("http://www.w3.org/2000/xmlns/","xmlns:xlink",xlink);
-    function embeddedImage(png) {
-        const href = `data:image/png;base64,${png}`;
-        const image = node("image",{ width,height,href,preserveAspectRatio:"none" });
-        // Older SVG importers look for the image source in the XLink namespace.
-        image.setAttributeNS(xlink,"xlink:href",href);
-        return image;
-    }
-    const pixels = embeddedImage(frame.png);
-    pixels.style.imageRendering = getComputedStyle(picture).imageRendering;
-    if (maskPNG) {
-        const mask = node("mask",{ id:"viewport-output-mask",maskUnits:"userSpaceOnUse",x:0,y:0,width,height,"mask-type":"alpha" });
-        mask.append(embeddedImage(maskPNG));
-        const defs = node("defs",{});
-        defs.append(mask);
-        svg.append(defs);
-        pixels.setAttribute("mask","url(#viewport-output-mask)");
-    }
+    const imageRendering = getComputedStyle(picture).imageRendering;
+    const cropped = x !== 0 || y !== 0 || w !== width || h !== height;
+    const pixels = node("image",{ x,y,width:w,height:h,preserveAspectRatio:"none" });
+    pixels.style.imageRendering = imageRendering;
     svg.append(pixels);
+    // Clip vector overlays explicitly. Some SVG importers ignore the root viewBox crop.
+    let overlayRoot = svg;
+    if (cropped) {
+        const clip = node("clipPath",{ id:"viewport-output-crop" });
+        clip.append(node("rect",{ x,y,width:w,height:h }));
+        const defs = node("defs",{});
+        defs.append(clip);
+        overlayRoot = node("g",{"clip-path":"url(#viewport-output-crop)"});
+        svg.append(defs,overlayRoot);
+    }
 
     // Snapshot visual styles that normally come from the workspace CSS.
     const properties = ["color","fill","fill-opacity","fill-rule","stroke","stroke-width","stroke-opacity",
@@ -396,10 +428,52 @@ function viewportSVG(picture, scroll, frame, size, layers, maskPNG, outputSize, 
         copy.setAttribute("y",0);
         copy.setAttribute("width",width);
         copy.setAttribute("height",height);
-        svg.append(copy);
+        overlayRoot.append(copy);
     }
-    appendViewportDecorations(svg,node,picture,width,physicalScale === undefined ? undefined : styleScale,decorations);
+    appendViewportDecorations(overlayRoot,node,picture,width,physicalScale === undefined ? undefined : styleScale,decorations);
+    // Crop the embedded raster itself. This keeps the imported image from
+    // extending beyond the requested area in editors that ignore the viewBox.
+    const source = frame.png ? `data:image/png;base64,${frame.png}` : picture;
+    const href = cropped || maskPNG ? await viewportRasterPNG(source,maskPNG,width,height,bounds,imageRendering)
+        : typeof source === "string" ? source : source.toDataURL("image/png");
+    if (href === "data:,") throw new Error("The image is too large to export.");
+    pixels.setAttribute("href",href);
+    // Older SVG importers look for the image source in the XLink namespace.
+    pixels.setAttributeNS(xlink,"xlink:href",href);
     return new XMLSerializer().serializeToString(svg);
+}
+
+// Crop the raster and bake mask alpha against the viewport's black backing.
+async function viewportRasterPNG(source, maskPNG, width, height, bounds, imageRendering) {
+    const canvas = document.createElement("canvas");
+    canvas.width = bounds.width;
+    canvas.height = bounds.height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not render the image for export.");
+    context.imageSmoothingEnabled = imageRendering !== "pixelated";
+
+    async function decode(href) {
+        const image = new Image();
+        image.src = href;
+        await image.decode();
+        return image;
+    }
+    function draw(image) {
+        const sx = (image.naturalWidth ?? image.width)/width;
+        const sy = (image.naturalHeight ?? image.height)/height;
+        context.drawImage(image,bounds.x*sx,bounds.y*sy,bounds.w*sx,bounds.h*sy,0,0,canvas.width,canvas.height);
+    }
+    // Snapshot a live scalar canvas synchronously before waiting for mask decode.
+    draw(typeof source === "string" ? await decode(source) : source);
+    if (maskPNG) {
+        const mask = await decode(`data:image/png;base64,${maskPNG}`);
+        context.globalCompositeOperation = "destination-in";
+        draw(mask);
+        context.globalCompositeOperation = "destination-over";
+        context.fillStyle = "#000";
+        context.fillRect(0,0,canvas.width,canvas.height);
+    }
+    return canvas.toDataURL("image/png");
 }
 
 // Translate the visible HTML decorations into SVG primitives in image coordinates.
