@@ -185,27 +185,30 @@ function fig = launch(options)
                         result = oops.app.html.displayEditor(project,data,@readAuxiliaryPlane);
                         if action == "read" && ~isempty(result)
                             displayReads.(domain) = struct('Key',readKey,'Result',result);
-                        elseif isfield(displayReads,domain)
+                        elseif ~ismember(action,["readAdjustment","adjustmentLUT"]) && isfield(displayReads,domain)
                             displayReads = rmfield(displayReads,domain);
                         end
                     end
                     if ~isempty(result)
                         result.Request = data.request;
                         result.Domain = string(data.domain);
-                        if ismember(action,["limits","reset","auto","keepAuto","lock","method","mode","color","lut"])
+                        if ismember(action,["limits","reset","auto","keepAuto","lock","method","mode","color","lut","adjust"])
                             lastRender = [];
                             cropBundle = [];
                             result.LimitsChanged = true;
                             result.ImageID = string(data.image);
                             result.ChannelID = string(data.channel);
-                            result.EditAction = action;
+                            result.ModeChanged = action == "mode" || (action == "adjust" && isfield(data.value,'Mode'));
+                            result.AppearanceChanged = result.ModeChanged || ismember(action,["color","lut"]) || ...
+                                (action == "adjust" && (isfield(data.value,'Color') || isfield(data.value,'LUT')));
                         end
                         send("displayEditor",scalarText(result));
-                        if result.Domain == "Intensity" && action == "color"
+                        if result.Domain == "Intensity" && ...
+                                (action == "color" || (action == "adjust" && isfield(data.value,'Color')))
                             channel = project.Channels.findByID(string(data.channel));
                             if ~isempty(channel), send("channelAppearance",scalarText(collectionItems(channel,false))); end
                         end
-                        if result.Domain == "Azimuth" && ismember(action,["mode","color","lut"])
+                        if result.Domain == "Azimuth" && isfield(result,'AppearanceChanged') && result.AppearanceChanged
                             orientationRevision = orientationRevision+1;
                             send("orientationRevision",orientationRevision);
                         end
@@ -1607,8 +1610,16 @@ function fig = launch(options)
             return;
         end
         index = request.pane;
+        cached = frames(index);
+        request.reuseScalar = ~request.live && ~request.composite && cached.Key == sourceID && cached.Token ~= 0 && ...
+            isfield(request,'scalarToken') && cached.Token == request.scalarToken && ...
+            isfield(cached.Frame,'ScalarLimits') && ~isempty(project.ActiveImage) && ...
+            cached.Frame.LinkKey == project.ActiveImage.ID && ...
+            isequal(cached.Frame.Indices,reshape(double(request.indices),1,3)) && ...
+            (~crop || cached.ObjectRevision == objectRevision);
+        if request.reuseScalar, request.cachedPixels = cached.Pixels; end
         renderKey = "";
-        if ~request.live
+        if ~request.live && ~request.reuseScalar
             renderKey = string(jsonencode({sourceID,request.indices,request.composite, ...
                 revision,objectRevision,measurementRevision,plotScopeRevision,request.plotRevision}));
             if ~isempty(lastRender) && lastRender.Key == renderKey
@@ -1698,6 +1709,7 @@ function fig = launch(options)
                 response.Token = token;
                 cachedFrame = response;
                 cachedFrame.PNG = "";
+                if isfield(cachedFrame,'ScalarPlane'), cachedFrame = rmfield(cachedFrame,'ScalarPlane'); end
                 frames(index) = struct('Token',token,'Pixels',pixels,'Map',map, ...
                     'Key',sourceID,'ObjectRevision',objectRevision,'Frame',cachedFrame, ...
                     'CompositePreview',compositePreview);

@@ -45,11 +45,24 @@ function [frame,pixels,map,compositePreview] = imageFrame(project,sourceID,reque
     frame.Counts = [stack.NumComponents stack.SizeZ stack.SizeT];
     frame.Indices = max(1,min(frame.Counts,reshape(double(request.indices),1,3)));
     c = frame.Indices(1);
-    pixels = stack.getPlane(c,frame.Indices(2),frame.Indices(3));
+    if isfield(request,'reuseScalar') && request.reuseScalar
+        pixels = request.cachedPixels;
+    else
+        pixels = stack.getPlane(c,frame.Indices(2),frame.Indices(3));
+    end
     frame.SourceSize = [size(pixels,2) size(pixels,1)];
 
     frame.Channel = stack.Components(c).Name;
     frame.BitDepth = planeBitDepth(pixels);
+    if sourceID == "Input" && image.Input.IsFileBacked
+        metadata = image.Input.CoreMetadata;
+        if isstruct(metadata) && isfield(metadata,'BitsPerSample')
+            bits = metadata.BitsPerSample;
+            if isnumeric(bits) && isscalar(bits) && isfinite(bits) && bits > 0
+                frame.BitDepth = regexprep(frame.BitDepth,'^\d+-bit',string(bits)+"-bit");
+            end
+        end
+    end
     frame.ExcitationPolarization = "";
     switch sourceID
         case "Corrected"
@@ -82,6 +95,8 @@ function [frame,pixels,map,compositePreview] = imageFrame(project,sourceID,reque
         end
     elseif ismember(sourceID,["Order","CropOrder"])
         frame.DisplayDomain = "Order";
+    elseif ismember(sourceID,["Azimuth","CropAzimuth","Mask","CropMask"])
+        frame.DisplayDomain = erase(sourceID,"Crop");
     end
 
     frame.CompositeAvailable = stack.NumComponents > 1 && ~any([stack.Components.IsRGB]);
@@ -114,7 +129,18 @@ function [frame,pixels,map,compositePreview] = imageFrame(project,sourceID,reque
         frame = oops.app.html.encodeFrame(frame,rgb,[],[],false);
     elseif size(pixels,3) ~= 3
         map = componentMap(info,c,sourceID);
-        frame = oops.app.html.encodeFrame(frame,pixels,map,componentLimits(info,c,pixels),false);
+        limits = componentLimits(info,c,pixels);
+        if ismember(string(class(pixels)),["logical","uint8","uint16","int16","single","double"])
+            frame.ScalarLimits = limits;
+            frame.ScalarLUT = map;
+            if ~isfield(request,'reuseScalar') || ~request.reuseScalar
+                samples = pixels;
+                if islogical(samples), samples = uint8(samples); end
+                frame.ScalarPlane = matlabx.ui.html.encodeScalarPlane(samples);
+            end
+        else
+            frame = oops.app.html.encodeFrame(frame,pixels,map,limits,false);
+        end
     else
         frame = oops.app.html.encodeFrame(frame,pixels,[],[],false);
     end

@@ -23,27 +23,52 @@ function result = displayEditor(project,request,readAuxiliaryPlane)
         end
     end
 
-    switch action
-        case "mode"
-            display.(modeProperty) = string(request.value);
-        case "color"
-            name = string(request.value);
-            if intensity
-                [~,rgb] = matlabx.image.normalizeComponentColor(name);
-                channel.setColor(rgb);
-                project.markDirty();
-            else
-                maps.(domain+"Color") = name;
-            end
-        case "lut"
-            name = string(request.value.name);
-            category = string(request.value.category);
-            if intensity
-                channel.setColormap(name,category);
-                project.markDirty();
-            else
-                maps.setMap(domain,name,category);
-            end
+    changes = struct();
+    if action == "adjustmentLUT"
+        style = request.value;
+        if string(style.Mode) == "colors"
+            [~,rgb] = matlabx.image.normalizeComponentColor(string(style.Color));
+            map = linspace(0,1,256).'*rgb;
+        elseif domain == "Azimuth"
+            previewMaps = oops.config.Colormaps();
+            previewMaps.setMap(domain,string(style.LUT),string(style.Category));
+            map = oops.render.azimuthImageColormap(previewMaps);
+        else
+            map = matlabx.colors.maps.Registry.map(string(style.LUT),string(style.Category));
+        end
+        result = struct('PreviewLUT',map);
+        return;
+    elseif action == "adjust"
+        changes = request.value;
+    elseif action == "mode"
+        changes.Mode = request.value;
+    elseif action == "color"
+        changes.Color = request.value;
+    elseif action == "lut"
+        changes.LUT = request.value.name;
+        changes.Category = request.value.category;
+    end
+    if intensity && isempty(channel) && ~isempty(fieldnames(changes)), result = []; return; end
+    if isfield(changes,'Mode'), display.(modeProperty) = string(changes.Mode); end
+    if isfield(changes,'Color')
+        name = string(changes.Color);
+        if intensity
+            [~,rgb] = matlabx.image.normalizeComponentColor(name);
+            channel.setColor(rgb);
+            project.markDirty();
+        else
+            maps.(domain+"Color") = name;
+        end
+    end
+    if isfield(changes,'LUT')
+        name = string(changes.LUT);
+        category = string(changes.Category);
+        if intensity
+            channel.setColormap(name,category);
+            project.markDirty();
+        else
+            maps.setMap(domain,name,category);
+        end
     end
 
     appearance = struct('Mode',display.(modeProperty),'Color',"gray",'LUT',"gray",'Category',"MATLAB");
@@ -82,6 +107,7 @@ function result = displayEditor(project,request,readAuxiliaryPlane)
     integral = false;
     histogram = [];
     available = ~isempty(values);
+    adjustmentRanges = struct();
     if available
         if primary
             [detector,~] = oops.analysis.detectorRange(image.Input);
@@ -98,20 +124,21 @@ function result = displayEditor(project,request,readAuxiliaryPlane)
         policy = readPolicy();
         [limits,bounds,ranges] = readLimits();
         switch action
+            case "adjust"
+                % Store image-local limits separately from the domain policy.
+                if isfield(changes,'Limits'), storeLimits(changes.Limits); end
+                for property = ["AutoScaleMethod","KeepAuto","LockedRange","Lock"]
+                    if isfield(changes,property)
+                        setPolicy(property,changes.(property));
+                    end
+                end
             case {"reset","auto","limits"}
                 switch action
                     case "reset", value = ranges.Reset;
                     case "auto", value = ranges.Auto;
                     otherwise, value = reshape(double(request.value),1,[]);
                 end
-                value = max(native(1),min(native(2),value));
-                if primary, value = oops.render.normalizeIntensityDisplayRange(image,value); end
-                if numel(value) == 2 && all(isfinite(value)) && value(1) < value(2)
-                    if isempty(assignment)
-                        image.setDisplayRange(domain,value);
-                    else
-                        image.setAuxiliaryDisplayRange(id,value);
-                    end
+                if storeLimits(value)
                     setPolicy("KeepAuto",false);
                     if policy.Lock, setPolicy("LockedRange",value); end
                 end
@@ -123,20 +150,59 @@ function result = displayEditor(project,request,readAuxiliaryPlane)
             case "method"
                 setPolicy("AutoScaleMethod",string(request.value));
         end
-        if action ~= "read"
+        if ~ismember(action,["read","readAdjustment"])
             policy = readPolicy();
             [limits,bounds] = readLimits();
         end
         if bounds(1) >= bounds(2), bounds(2) = bounds(1)+1; end
         if limits(1) >= limits(2), limits = bounds; end
-        if action == "read"
+        if ismember(action,["read","readAdjustment"])
             histogram = struct('Counts',histcounts(double(values),linspace(bounds(1),bounds(2),65)), ...
                 'Domain',bounds);
         end
     end
 
-    result = struct('Appearance',appearance,'Limits',limits,'Range',bounds,'NativeRange',native, ...
+    if available && action == "readAdjustment"
+        if isempty(assignment)
+            statistics = image.getDisplayStatistics(domain);
+            localRange = image.getDisplayRange(domain);
+        else
+            statistics = assignment.getDisplayStatistics(values);
+            localRange = assignment.DisplayRange;
+        end
+        methods = ["Light contrast","Medium contrast","Strong contrast","Zero to max","Data range"];
+        reset = bounded(ranges.Reset);
+        if reset(1) >= reset(2), reset = limits; end
+        automatic = zeros(numel(methods),2);
+        for index = 1:numel(methods)
+            automatic(index,:) = bounded(oops.render.automaticDisplayRange(statistics,methods(index),reset));
+            if automatic(index,1) >= automatic(index,2), automatic(index,:) = reset; end
+        end
+        if isempty(localRange), localRange = reset; end
+        localRange = bounded(localRange);
+        if localRange(1) >= localRange(2), localRange = reset; end
+        adjustmentRanges = struct('Methods',{cellstr(methods)},'Auto',automatic, ...
+            'Reset',reset,'Local',localRange);
+    end
+    result = struct('AdjustmentRanges',adjustmentRanges,'Appearance',appearance,'Limits',limits,'Range',bounds,'NativeRange',native, ...
         'Histogram',histogram,'Available',available,'Integer',integral,'Policy',policy);
+
+    function value = bounded(value)
+        value = reshape(double(value),1,[]);
+        value = max(native(1),min(native(2),value));
+        if primary, value = oops.render.normalizeIntensityDisplayRange(image,value); end
+    end
+
+    function stored = storeLimits(value)
+        value = bounded(value);
+        stored = numel(value) == 2 && all(isfinite(value)) && value(1) < value(2);
+        if ~stored, return; end
+        if isempty(assignment)
+            image.setDisplayRange(domain,value);
+        else
+            image.setAuxiliaryDisplayRange(id,value);
+        end
+    end
 
     function value = readPolicy()
         if ~isempty(assignment)

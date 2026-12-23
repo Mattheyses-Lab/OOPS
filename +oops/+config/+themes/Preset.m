@@ -80,6 +80,10 @@ classdef Preset
                 'BorderColor',style.BorderColor,'AccentColor',style.DialogPrimaryButtonBackgroundColor, ...
                 'TextColor',style.LabelFontColor,'MutedTextColor',style.AccordionCollapsedTitleFontColor, ...
                 'AccentTextColor',style.DialogPrimaryButtonFontColor);
+            base = matlabx.ui.themes.Registry.get(style.ThemeID);
+            if isequal(style.ButtonBackgroundColor,base.Colors.ButtonBackgroundColor)
+                palette.ButtonBackgroundColor = base.HTMLColors.ButtonBackgroundColor;
+            end
             theme = matlabx.ui.themes.Registry.get(style.ThemeID,palette);
         end
     end

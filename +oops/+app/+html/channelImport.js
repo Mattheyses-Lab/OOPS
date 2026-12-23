@@ -117,7 +117,7 @@ function mountChannelImport(root,catalog,component) {
             cell.append(input);
             if (choices) {
                 input.dataset.content = "";
-                dropdowns[field] = createHTMLDropdown(input,input.getAttribute("aria-label"));
+                dropdowns[field] = ownWorkspaceControl(root,createHTMLDropdown(input,input.getAttribute("aria-label")));
             }
             input.addEventListener("change",()=>{
                 record[field] = field === "Import" ? input.checked : input.value;

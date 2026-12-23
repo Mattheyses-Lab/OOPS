@@ -103,7 +103,7 @@ function mountWorkspaceMenuDialog(dialog,kind,title,payload,bus,component) {
         const field = node("label",label);
         field.append(control);
         parent.append(field);
-        if (control.tagName === "SELECT") dropdowns.set(control,createHTMLDropdown(control,label));
+        if (control.tagName === "SELECT") dropdowns.set(control,ownWorkspaceControl(dialog,createHTMLDropdown(control,label)));
         return control;
     };
     function table(section,title,data) {
@@ -229,7 +229,7 @@ function mountWorkspaceMenuDialog(dialog,kind,title,payload,bus,component) {
             body.append(view);
             requestAnimationFrame(()=>{
                 if (!dialog.open) return;
-                const host = createPlotHost(view,output);
+                const host = ownWorkspaceControl(dialog,createPlotHost(view,{...output,hiddenContextActions:["zoom","pan"]}));
                 host.setSource(title,()=>({
                     ...payload,interactions:["zoom","pan"],
                     traces:array(payload.traces).map(trace=>({...trace,x:array(trace.x),y:array(trace.y)}))
@@ -242,7 +242,8 @@ function mountWorkspaceMenuDialog(dialog,kind,title,payload,bus,component) {
                 group.addEventListener("change",()=>send("group",Number(group.value)));
             }
             body.append(view);
-            const viewport = createImageViewport(view,undefined,undefined,undefined,output);
+            const viewport = ownWorkspaceControl(dialog,createImageViewport(view,undefined,undefined,undefined,
+                {...output,hiddenContextActions:["draw","select"]}));
             for (const group of ["selection","drawing"]) viewport.setToolGroupVisible(group,false);
             viewport.setImageRendering("pixelated");
             let sequence = 0;
@@ -413,7 +414,7 @@ function mountWorkspaceMenuDialog(dialog,kind,title,payload,bus,component) {
             const label = headings[column];
             control.setAttribute("aria-label",label);
             row.append(control);
-            if (control.tagName === "SELECT") dropdowns.set(control,createHTMLDropdown(control,label));
+            if (control.tagName === "SELECT") dropdowns.set(control,ownWorkspaceControl(dialog,createHTMLDropdown(control,label)));
         }
         const folders = node("input");
         folders.type = "checkbox";
@@ -471,6 +472,7 @@ function mountWorkspaceMenuDialog(dialog,kind,title,payload,bus,component) {
             }));
             actions.append(button("Remove",()=>{
                 rows.splice(rows.indexOf(entry),1);
+                for (const select of row.querySelectorAll("select")) disposeWorkspaceControl(dialog,dropdowns.get(select));
                 row.remove();
             }));
             row.append(actions);

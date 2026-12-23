@@ -20,7 +20,10 @@ function createWorkspaceDialogs(component) {
             if (collection && dialog.querySelector(".oops-popover:not([hidden]),.tree-context-menu:not([hidden])")) return;
             bus.sendEventToMATLAB(collection ? "cancelCollection" : "cancel");
         });
-        dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+        dialog.addEventListener("close",()=>{
+            disposeWorkspaceDialog(dialog);
+            dialog.remove();
+        },{once:true});
         if (collection) {
             dialog.classList.add("collection-dialog");
             dialog.innerHTML = `<main class="collection-manager">
@@ -59,6 +62,7 @@ function createWorkspaceDialogs(component) {
     });
     component.addEventListener("closeWorkspaceDialog",event=>{
         if (current?.ID !== event.Data) return;
+        disposeWorkspaceDialog(current.dialog);
         current.dialog.close();
         current = undefined;
     });
@@ -82,7 +86,7 @@ function mountMaskPairing(dialog,title,payload,bus) {
         input.append(...payload.Files.map((name,file)=>new Option(name,file+1)));
         input.value = index+1;
         fields.append(caption,input);
-        createHTMLDropdown(input,target);
+        ownWorkspaceControl(dialog,createHTMLDropdown(input,target));
         return input;
     });
     const status = document.createElement("div");

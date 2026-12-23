@@ -58,33 +58,32 @@ function createAnchoredPopover(panel,focusTarget,allowOutside=()=>false,onClose=
     return {open,close,get isOpen() { return Boolean(anchor); }};
 }
 
-function mountWorkspaceColorPicker(input,label,host=document.body) {
-    // The shared picker uses the input only as a value store. A hidden input
-    // has no native picker and cannot be activated by a label.
-    if (!input.id) input.id = "workspace-color-"+(++mountWorkspaceColorPicker.serial);
-    // MATLABX reads input.labels during setup. A type=hidden input returns null.
-    input.type = "text";
-    createHTMLColorPicker(input);
-    input.type = "hidden";
-    const trigger = input.nextElementSibling;
-    label.htmlFor = trigger.id;
-    trigger.setAttribute("aria-label",label.textContent.trim());
+const workspaceDialogControls = new WeakMap();
 
-    // Native modal dialogs make body-owned popups inert.
-    const popup = document.body.lastElementChild;
-    if (host !== document.body) {
-        host.append(popup);
-        host.addEventListener("keydown",event=>{
-            if (event.key !== "Escape" || popup.hidden) return;
-            event.preventDefault();
-            event.stopPropagation();
-            trigger.click();
-            trigger.focus();
-        },true);
-    }
-    return trigger;
+function ownWorkspaceControl(dialog,control) {
+    if (!dialog) return control;
+    if (!workspaceDialogControls.has(dialog)) workspaceDialogControls.set(dialog,new Set());
+    workspaceDialogControls.get(dialog).add(control);
+    return control;
 }
-mountWorkspaceColorPicker.serial = 0;
+
+function disposeWorkspaceControl(dialog,control) {
+    control?.dispose();
+    workspaceDialogControls.get(dialog)?.delete(control);
+}
+
+function disposeWorkspaceDialog(dialog) {
+    for (const control of workspaceDialogControls.get(dialog) ?? []) control.dispose();
+    workspaceDialogControls.delete(dialog);
+}
+
+function mountWorkspaceColorPicker(input,label,host=document.body) {
+    const picker = createHTMLColorPicker(input,host);
+    label.htmlFor = picker.trigger.id;
+    picker.trigger.setAttribute("aria-label",label.textContent.trim());
+    ownWorkspaceControl(host instanceof HTMLDialogElement ? host : null,picker);
+    return picker.trigger;
+}
 
 function createTreeEditor(send,host=document.body) {
     const form = document.createElement("form");
@@ -210,67 +209,4 @@ function createTreeEditor(send,host=document.body) {
         }
     }
     return {open,result};
-}
-
-function createLUTPopup(control) {
-    // Reuse the MATLABX list and its lazy preview loading inside our dropdown.
-    const search = control.querySelector('input[type="search"]');
-    const list = control.querySelector(".lut-list");
-    const panel = document.createElement("div");
-    panel.className = "lut-popover display-fields";
-    panel.setAttribute("role","dialog");
-    panel.setAttribute("aria-label","Choose lookup table");
-    panel.append(search.parentElement,list);
-    const button = document.createElement("button");
-    button.type = "button";
-    button.id = control.id+"-button";
-    button.className = "lut-trigger";
-    button.setAttribute("aria-haspopup","dialog");
-    button.setAttribute("aria-expanded","false");
-    const label = document.createElement("label");
-    label.textContent = "LUT";
-    label.htmlFor = button.id;
-    const wrapper = document.createElement("div");
-    wrapper.className = "display-dropdown";
-    const swatch = document.createElement("span");
-    swatch.className = "lut-swatch";
-    swatch.setAttribute("aria-hidden","true");
-    button.append(swatch);
-    wrapper.append(button);
-    control.append(label,wrapper);
-
-    function formatRows() {
-        for (const row of list.children) {
-            if (row.firstChild?.nodeType !== Node.TEXT_NODE) continue;
-            const [category,name] = JSON.parse(row.dataset.key);
-            row.firstChild.remove();
-            const title = document.createElement("span");
-            title.className = "lut-option-title";
-            const supporting = document.createElement("span");
-            supporting.className = "lut-category";
-            supporting.textContent = " · "+category;
-            title.append(name,supporting);
-            // MATLABX updates the gradient on the first element child.
-            row.append(title);
-        }
-    }
-    search.addEventListener("input",formatRows);
-    const popover = createAnchoredPopover(panel,search);
-    button.onclick = ()=>popover.isOpen ? popover.close() : popover.open(button);
-    list.addEventListener("click",event=>{
-        if (event.target.closest('[role="option"]')) popover.close();
-    });
-    return {
-        update(name,category) {
-            const description = name ? name+" · "+category : "Choose lookup table…";
-            button.title = description;
-            button.setAttribute("aria-label","LUT, "+description);
-            formatRows();
-            if (control.hidden) popover.close(false);
-        },
-        preview(colors) {
-            swatch.style.background = colors?.length ? `linear-gradient(to right,${colors.join(",")})` : "";
-        },
-        close:()=>popover.close(false)
-    };
 }

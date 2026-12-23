@@ -43,21 +43,6 @@
 
 #display-editors, .settings-editors { display: grid; gap: 8px; }
 .display-unavailable { margin: 4px 0; color: var(--muted); font-size: 12px; }
-input[type="number"] { appearance: textfield; }
-input[type="number"]::-webkit-inner-spin-button,
-input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
-#display-panel .limit-fields input,
-.settings-editors input[type="text"],
-.workspace-menu-dialog input[type="text"],
-.color-picker-popover input:is([type="text"], [type="number"]) {
-    appearance: none;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    padding: 4px 6px;
-    background: var(--input-background);
-    color: var(--text);
-}
-
 body.no-project { grid-template-rows: auto 1fr; }
 .no-project > :is(.header,.workspace,.log-console,.footer) { display: none; }
 
@@ -182,16 +167,6 @@ body.no-project { grid-template-rows: auto 1fr; }
     box-shadow: 0 3px 8px #0004;
 }
 
-.tree-editor input:not([type]), .lut-popover input[type="search"] {
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    padding: 4px 6px;
-    background: var(--input-background);
-    color: var(--text);
-}
-
-.lut-popover input[type="search"] { padding-inline-start: 24px; }
-
 .tree-editor-buttons {
     display: flex;
     justify-content: flex-end;
@@ -199,30 +174,6 @@ body.no-project { grid-template-rows: auto 1fr; }
 }
 
 .tree-editor-error { color: var(--error, var(--text)); }
-
-.lut-trigger {
-    display: flex;
-    width: 100%;
-    justify-content: space-between;
-    gap: 6px;
-    text-align: left;
-}
-
-.lut-popover .lut-list { height: min(240px, 45vh); }
-
-[data-display-section="color"] > [id$="-lut-controls"]:not([hidden]) {
-    display: grid;
-    gap: 6px;
-}
-
-.lut-trigger .lut-swatch {
-    flex: 1;
-    min-width: 0;
-    height: 1lh;
-}
-
-.lut-option-title { order: -1; }
-.lut-category { color: color-mix(in srgb, currentColor 65%, var(--surface)); }
 
 .color-picker-button::after {
     content: "";
@@ -560,3 +511,9 @@ body > .footer {
 .footer #status:not(:empty) { grid-column: 1/-1; }
 .footer #status:empty { display: none; }
 .oops-workspace-dialog.menu-palette::backdrop { background: transparent; }
+
+.oops-adjust-panel label[for*="semantic-channel"],
+.oops-adjust-panel select[id$="-semantic-channel"] + .display-dropdown {
+    display: none;
+}
+.oops-adjust-panel [data-apply] { background: var(--accent); color: var(--accent-text); }

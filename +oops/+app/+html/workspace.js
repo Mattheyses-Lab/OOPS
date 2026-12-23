@@ -79,6 +79,18 @@ function setup(component) {
                 }
             }, {
                 ...output,
+                hiddenContextActions:["draw","adjustImage"],
+                getChannelDisplayMode:()=>imageDisplay.modeFor(pane.source),
+                onAdjustImage:(_,dismiss)=>{
+                    const frame = pane.frame;
+                    const isCurrent = ()=>pane.frame === frame && pane.frameKey === planeKey(pane);
+                    return imageDisplay.openAdjustment(frame.DisplayDomain,frame.DisplayChannel,dismiss,
+                        (limits,lut)=>{
+                            if (!isCurrent()) return;
+                            pane.viewport.setScalarDisplay({limits:limits ?? frame.ScalarLimits,
+                                lut:limits ? lut : frame.ScalarLUT});
+                        },isCurrent);
+                },
                 onViewChange: view => linkViews(pane,view),
                 onBoundaryStateChange: ({activeID,selectedIDs}) => {
                     if (!pane.selectionAvailable || !pane.frame || pane.frame.LinkKey !== model?.ImageID) return;
@@ -86,6 +98,7 @@ function setup(component) {
                 }
             });
             for (const group of ["selection","drawing"]) pane.viewport.setToolGroupVisible(group,false);
+            pane.viewport.setToolGroupVisible("adjustImage",false);
             pane.viewport.setMaskVisible(false);
             setupTools(pane);
             pane.viewport.setContextActions(()=>[{
@@ -98,20 +111,11 @@ function setup(component) {
             }]);
             return pane.viewport;
         };
-        pane.mountPlot = ()=>pane.host ??= createPlotHost(pane.plot, { ...output, onEvent: (name,event) => {
+        pane.mountPlot = ()=>pane.host ??= createPlotHost(pane.plot, { ...output, hiddenContextActions:["zoom","pan"], onEvent: (name,event) => {
             if (name !== "click") return;
             const id = event?.points?.[0]?.customdata;
             if (typeof id === "string" && id) send("plotObject",id);
         } });
-        // The shared host uses one interaction list for the toolbar and its menu.
-        // OOPS keeps Zoom and Pan in the toolbar and removes their duplicate menu entries.
-        pane.plot.addEventListener("contextmenu",()=>{
-            const menu = document.activeElement?.closest(".plot-context-menu");
-            if (!menu || menu.hidden) return;
-            for (const item of menu.querySelectorAll('[role="menuitemradio"]')) {
-                if (["Zoom","Pan"].includes(item.textContent.trim())) item.remove();
-            }
-        });
         // Bind after Plotly mounts its event emitter, before it handles the first press.
         function connectPlotReset() {
             const graph = pane.plot.querySelector(".js-plotly-plot");
@@ -295,7 +299,9 @@ function setup(component) {
         // A single slot retains the newest request while MATLAB renders the last one.
         const job = {pane:pane.number,request:++serial,source:pane.source,
             indices:pane.indices.slice(),composite:pane.composite,revision:sourceRevision(pane),
-            objectRevision:model.ObjectRevision,plotRevision:pane.plotRevision,live:Boolean(preview),...preview};
+            objectRevision:model.ObjectRevision,plotRevision:pane.plotRevision,
+            scalarToken:pane.frame?.ScalarLimits && pane.frame.LinkKey === model.ImageID ? pane.frame.Token : 0,
+            live:Boolean(preview),...preview};
         pane.latest = {key,signature,job};
         pane.queued = pane.latest;
         dispatch(pane);
@@ -321,7 +327,9 @@ function setup(component) {
     function previewLimits(domain,channel,limits) {
         // The shared MATLABX control calls this at most once every 40 ms.
         for (const pane of panes) {
-            if (matchingDisplay(pane,domain,channel)) request(pane,{domain,channel,limits:limits.slice()});
+            if (!matchingDisplay(pane,domain,channel)) continue;
+            if (pane.frame.ScalarLimits) pane.viewport.setScalarDisplay({limits});
+            else request(pane,{domain,channel,limits:limits.slice()});
         }
     }
 
@@ -332,7 +340,10 @@ function setup(component) {
             if (pane.latest?.job.live) pane.latest = null;
             // The edit reply refreshes changed limits. An unchanged release
             // still needs to restore full resolution after the live preview.
-            if (restore) request(pane,undefined,true);
+            if (restore) {
+                if (pane.frame.ScalarLimits) pane.viewport.setScalarDisplay({limits:pane.frame.ScalarLimits});
+                else request(pane,undefined,true);
+            }
         }
     }
 
@@ -592,6 +603,14 @@ function setup(component) {
 
     function updateTools(pane) {
         if (!pane.viewport) return;
+        const adjust = Boolean(pane.frame && !pane.composite &&
+            pane.frame.ScalarLimits && pane.frame.DisplayDomain &&
+            (pane.frame.DisplayDomain !== "Intensity" || pane.frame.DisplayChannel));
+        if (pane.adjustAvailable !== adjust) {
+            pane.viewport.setToolGroupVisible("adjustImage",adjust);
+            pane.viewport.setContextActionVisible("adjustImage",adjust);
+            pane.adjustAvailable = adjust;
+        }
         const image = Boolean(pane.frame && pane.frame.LinkKey === model?.ImageID);
         const crop = pane.source.startsWith("Crop");
         if (pane.cropToolsHidden !== crop) {
@@ -875,9 +894,10 @@ function setup(component) {
             pane.viewport.setImageRendering(pane.source.startsWith("Crop") ? "pixelated" : "auto");
             if (!live) {
                 pane.viewport.setCompositeAvailable(Boolean(data.CompositeAvailable));
-                pane.viewport.updateNavigation(data.Counts,Boolean(data.PNG),data.Indices);
+                const available = Boolean(data.PNG || data.ScalarLimits);
+                pane.viewport.updateNavigation(data.Counts,available,data.Indices);
                 const sameSize = pane.frame?.SourceSize.every((size,i) => size === data.SourceSize[i]);
-                if (!sameSize || pane.frame.ViewportKey !== data.ViewportKey || data.LinkKey !== model.ImageID || !data.PNG) {
+                if (!sameSize || pane.frame.ViewportKey !== data.ViewportKey || data.LinkKey !== model.ImageID || !available) {
                     clearRegions(pane);
                 }
             }
@@ -891,14 +911,28 @@ function setup(component) {
             }
             const polarization = String(data.ExcitationPolarization || "");
             channel = [channel,polarization].filter(Boolean).join(" · ");
-            const outcome = await pane.viewport.showImage({png:data.PNG, sourceSize:data.SourceSize,
-                token:data.Token,file:data.ViewportKey,dimensions:data.Counts,indices:data.Indices,channel,
-                type:String(data.BitDepth || ""),calibration:data.Calibration,
-                integer:Boolean(data.Integer),composite:Boolean(data.Composite),colorbar:data.Colorbar});
+            const frame = {sourceSize:data.SourceSize,token:data.Token,file:data.ViewportKey,
+                dimensions:data.Counts,indices:data.Indices,channel,type:String(data.BitDepth || ""),
+                calibration:data.Calibration,integer:Boolean(data.Integer),composite:Boolean(data.Composite),
+                colorbar:data.Colorbar};
+            let outcome;
+            if (data.ScalarLimits) {
+                const lut = data.ScalarLUT?.length ? data.ScalarLUT : null;
+                if (data.ScalarPlane) {
+                    outcome = pane.viewport.showScalarPlane({...data.ScalarPlane,...frame,
+                        samples:String(data.ScalarPlane.samples),sampleType:String(data.ScalarPlane.sampleType),
+                        limits:data.ScalarLimits,lut:lut ?? undefined});
+                } else {
+                    outcome = pane.viewport.setScalarDisplay({limits:data.ScalarLimits,lut}) ? "ready" : "empty";
+                }
+            } else {
+                outcome = await pane.viewport.showImage({...frame,png:data.PNG});
+            }
             if (live || !frameIsCurrent(pane,pending)) return;
             pane.indices = data.Indices;
             pane.composite = Boolean(data.Composite);
             delete data.PNG;
+            delete data.ScalarPlane;
             pane.frame = outcome === "ready" ? data : null;
             pane.frameKey = planeKey(pane);
             pane.completedKey = pane.frameKey;
@@ -929,14 +963,15 @@ function setup(component) {
         imageDisplay.result(data);
         if (!data.LimitsChanged || String(data.ImageID) !== model?.ImageID) return;
         const domain = String(data.Domain);
-        const channel = String(data.EditAction) === "mode" ? model.PrimaryChannelID : String(data.ChannelID);
-        const appearance = ["mode","color","lut"].includes(String(data.EditAction));
+        const channel = String(data.ChannelID);
+        const appearance = data.AppearanceChanged;
         for (const pane of panes) {
             const source = pane.source;
             const domainAppearance = appearance && (
                 domain === "Mask" && ["Mask","CropMask"].includes(source) ||
                 domain === "Azimuth" && ["Azimuth","CropAzimuth","IntensityWeightedAzimuth"].includes(source) ||
-                domain === "Intensity" && String(data.EditAction) === "mode" && source === "Channels");
+                domain === "Intensity" && data.ModeChanged && usesDisplayLimits(pane,domain,
+                    source === "Channels" && !pane.composite ? pane.frame?.DisplayChannel : model.PrimaryChannelID));
             if (appearance && domain === "Azimuth" && source === "PolarHistogram") {
                 pane.scopeRevision++;
                 request(pane);

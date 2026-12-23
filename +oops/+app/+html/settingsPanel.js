@@ -220,13 +220,13 @@ function createWorkspaceSettings(roots,send) {
                 automaticSelect.addEventListener("change",()=>commit(automaticSelect.value,mode));
             }
         }
-        let dropdown;
+        let dropdown, colorTrigger;
         let painting = false;
         let previousOptions;
         if (items) dropdown = createHTMLDropdown(input,labelText);
         if (color) {
             input.value = "#000000";
-            mountWorkspaceColorPicker(input,caption);
+            colorTrigger = mountWorkspaceColorPicker(input,caption);
         }
         const paint = () => {
             const current = values[domain][name];
@@ -250,13 +250,13 @@ function createWorkspaceSettings(roots,send) {
                     input.dispatchEvent(new Event("input"));
                     painting = false;
                 }
-                if (boundaryBaseColor) input.nextElementSibling.disabled = values[domain].ColorMode === "Label";
+                if (boundaryBaseColor) colorTrigger.disabled = values[domain].ColorMode === "Label";
                 if (reset) {
                     const automatic = mode ? String(values[domain][mode]).toLowerCase() !== "custom" : !current?.length;
                     reset.setAttribute("aria-pressed",String(automatic));
                     if (mode) {
                         if (automatic) lastAutomatic = values[domain][mode];
-                        input.nextElementSibling.disabled = automatic;
+                        colorTrigger.disabled = automatic;
                         if (automaticSelect) {
                             automaticContainer.hidden = !automatic;
                             automaticSelect.value = lastAutomatic;
