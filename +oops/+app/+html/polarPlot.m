@@ -5,6 +5,11 @@
 function spec = polarPlot(project,spec)
 %POLARPLOT Draw the MATLABX demo's Cartesian polar canvas with OOPS axial data.
     style = project.Settings.PolarHistogram;
+    axesStyle = project.Settings.PolarHistogramAxes;
+    labelSize = axesStyle.FontSize;
+    if axesStyle.FontUnits == "points", labelSize = labelSize*4/3; end
+    titleSize = labelSize*axesStyle.TitleFontSizeMultiplier;
+    wedgeAlpha = style.WedgeFaceAlpha;
     if style.DataSource == "Image"
         images = project.ActiveImage;
     else
@@ -42,7 +47,8 @@ function spec = polarPlot(project,spec)
             trace = wedge([0,x(j:j+1),0],[0,y(j:j+1),0],tip);
             trace.fill = "toself";
             trace.hoveron = "fills";
-            trace.fillcolor = css(f,style.WedgeFaceAlpha);
+            % Keep alpha on the fill and stroke so they survive SVG export independently.
+            trace.fillcolor = css(f,wedgeAlpha);
             trace.line = struct('width',0);
             spec.traces{end+1} = trace;
         end
@@ -51,17 +57,17 @@ function spec = polarPlot(project,spec)
                 % Connect the same outer wedge edge with sampled axial colors.
                 for j = 1:subdivisions
                     trace = wedge(x(j:j+1),y(j:j+1),tip);
-                    trace.line = struct('color',css(axialColor(map,mean(step(j:j+1))),1),'width',style.WedgeLineWidth);
+                    trace.line = struct('color',css(axialColor(map,mean(step(j:j+1))),wedgeAlpha),'width',style.WedgeLineWidth);
                     spec.traces{end+1} = trace;
                 end
                 for j = [1,numel(step)]
                     trace = wedge([0,x(j)],[0,y(j)],tip);
-                    trace.line = struct('color',css(axialColor(map,step(j)),1),'width',style.WedgeLineWidth);
+                    trace.line = struct('color',css(axialColor(map,step(j)),wedgeAlpha),'width',style.WedgeLineWidth);
                     spec.traces{end+1} = trace;
                 end
             else
                 trace = wedge([0,x(1),x(end),0],[0,y(1),y(end),0],tip);
-                trace.line = struct('color',css(outline,1),'width',style.WedgeLineWidth);
+                trace.line = struct('color',css(outline,wedgeAlpha),'width',style.WedgeLineWidth);
                 spec.traces{end+1} = trace;
             end
         end
@@ -77,6 +83,9 @@ function spec = polarPlot(project,spec)
     for r = spacing:spacing:radius-spacing/2
         layout.shapes{end+1} = circle(r,style.GridlinesColor,style.GridlinesLineWidth,"transparent");
     end
+    labelGap = 5 + style.CircleLineWidth/2;
+    side = ceil(2.5*labelSize + labelGap);
+    bottom = ceil(1.25*labelSize + labelGap);
     layout.annotations = cell(1,12);
     for k = 0:11
         angle = k*pi/6;
@@ -86,16 +95,36 @@ function spec = polarPlot(project,spec)
             layout.shapes{end+1} = struct('type',"line",'layer',"below",'x0',-x,'x1',x,'y0',-y,'y1',y, ...
                 'line',struct('color',css(style.GridlinesColor,1),'width',style.GridlinesLineWidth));
         end
-        layout.annotations{k+1} = struct('x',1.08*x,'y',1.08*y,'text',string(k*30)+"°", ...
-            'showarrow',false,'font',struct('color',css(style.LabelsColor,1)));
+        % Anchor the inward edge at the circle and offset it in CSS pixels.
+        horizontal = "center";
+        vertical = "middle";
+        if mod(k,6) ~= 3
+            if x > 0, horizontal = "left"; else, horizontal = "right"; end
+        end
+        if mod(k,6) ~= 0
+            if y > 0, vertical = "bottom"; else, vertical = "top"; end
+        end
+        layout.annotations{k+1} = struct('x',x,'y',y,'xshift',x/radius*labelGap, ...
+            'yshift',y/radius*labelGap,'xanchor',horizontal,'yanchor',vertical,'borderpad',0, ...
+            'text',string(k*30)+"°",'showarrow',false, ...
+            'font',struct('color',css(style.LabelsColor,1),'size',labelSize));
     end
-    layout.title = struct('text',style.DataSource+" — "+oops.model.ObjectMeasurements.label(style.Variable,project));
+    top = bottom;
+    if axesStyle.TitleVisible
+        % Include the top angle label in the fixed clearance above the circle.
+        titleOffset = bottom + 8;
+        title = style.DataSource+" — "+oops.model.ObjectMeasurements.label(style.Variable,project);
+        layout.annotations{end+1} = struct('x',0,'y',radius,'yshift',titleOffset, ...
+            'xanchor',"center",'yanchor',"bottom",'borderpad',0,'text',title, ...
+            'showarrow',false,'font',struct('size',titleSize));
+        top = ceil(titleOffset + 1.25*titleSize + 2);
+    end
     layout.xaxis = struct('visible',false,'fixedrange',true,'range',[-bound bound],'constrain',"domain");
     layout.yaxis = layout.xaxis;
     layout.yaxis.scaleanchor = "x";
     layout.yaxis.scaleratio = 1;
     layout.showlegend = false;
-    layout.margin = struct('l',12,'r',12,'t',48,'b',12);
+    layout.margin = struct('l',side,'r',side,'t',top,'b',bottom);
     layout.paper_bgcolor = css(style.BackgroundColor,1);
     layout.plot_bgcolor = layout.paper_bgcolor;
     layout.font = struct('color',css(style.LabelsColor,1));

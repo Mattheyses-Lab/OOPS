@@ -11,7 +11,8 @@ arguments
     files (:,1) string
     registry (1,1) oops.model.ChannelRegistry
     style (1,1) oops.config.GUIStyle = oops.config.GUIStyle()
-    options.UseHTML (1,1) logical = false
+    options.ReviewFcn (:,1) function_handle = function_handle.empty
+    options.Progress = []
 end
 
 if numel(images) ~= numel(files)
@@ -21,11 +22,15 @@ end
 
 % Immediate feedback while Bio-Formats opens metadata and the first preview.
 oops.Log.INFO(sprintf('Preparing auxiliary import for %d image(s).',numel(files)));
-progress = uiprogressdlg(parent, ...
-    'Title','Import auxiliary channels', ...
-    'Message','Preparing auxiliary sources...', ...
-    'Value',0);
-progressCleanup = onCleanup(@() closeProgress(progress));
+progress = options.Progress;
+progressCleanup = [];
+if isempty(progress) && isempty(options.ReviewFcn)
+    progress = uiprogressdlg(parent, ...
+        'Title','Import auxiliary channels', ...
+        'Message','Preparing auxiliary sources...', ...
+        'Value',0);
+    progressCleanup = onCleanup(@() closeProgress(progress));
+end
 
 % File-backed sources provide component metadata before their pixels are loaded.
 sources = matlabx.image.Image5D.empty(0,1);
@@ -97,11 +102,11 @@ for k = 1:numel(files)
         'VariableNames',{'SourceChannel','Import','ProjectChannel','Color'});
 end
 
-if options.UseHTML
+if ~isempty(options.ReviewFcn)
     clear progressCleanup
     [~,base,extension] = fileparts(files);
-    plan = oops.app.html.channelImportDialog(parent,"auxiliary",sources,images,base+extension, ...
-        mappings,registry,style,[]);
+    plan = options.ReviewFcn("auxiliary",sources,images,base+extension, ...
+        mappings,registry,[]);
     return;
 end
 

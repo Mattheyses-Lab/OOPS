@@ -1,11 +1,10 @@
 /* Object-Oriented Polarization Software (OOPS)
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-function setup(component) {
-    const catalog = importCatalog;
+function mountChannelImport(root,catalog,component) {
     const auxiliary = catalog.Kind === "auxiliary";
     const list = value => Array.isArray(value) ? value : value ? [value] : [];
-    const byID = id => document.getElementById(id);
+    const byID = id => root.querySelector("#"+id);
     const send = (event,data=null) => component.sendEventToMATLAB(event,data);
     const mappings = list(catalog.Mappings).map(list);
     const pairs = catalog.Files.map((_,index)=>index);
@@ -27,9 +26,9 @@ function setup(component) {
     let previewRevision = 0;
     let targetShown = 0;
 
-    document.querySelector("main").dataset.kind = catalog.Kind;
-    document.querySelector("main").style.setProperty("--import-columns",auxiliary ? 2 : 1);
-    for (const element of document.querySelectorAll(".target")) element.hidden = !auxiliary;
+    root.querySelector("main").dataset.kind = catalog.Kind;
+    root.querySelector("main").style.setProperty("--import-columns",auxiliary ? 2 : 1);
+    for (const element of root.querySelectorAll(".target")) element.hidden = !auxiliary;
     byID("source-label").textContent = auxiliary ? "Auxiliary source files" : "Primary input images";
     byID("source-title").textContent = auxiliary ? "Source preview" : "Primary intensity preview";
     targetList.append(...catalog.Targets.map((name,index)=>new Option(name,index)));

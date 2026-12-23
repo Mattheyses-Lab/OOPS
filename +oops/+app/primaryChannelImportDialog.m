@@ -11,7 +11,8 @@ arguments
     imageNames (:,1) string
     registry (1,1) oops.model.ChannelRegistry
     style (1,1) oops.config.GUIStyle = oops.config.GUIStyle()
-    options.UseHTML (1,1) logical = false
+    options.ReviewFcn (:,1) function_handle = function_handle.empty
+    options.Progress = []
 end
 
 if numel(inputs) ~= numel(imageNames)
@@ -22,11 +23,15 @@ end
 % Report preparation consistently with the auxiliary-channel workflow while
 % mappings and the initial preview are built offscreen.
 oops.Log.INFO(sprintf('Preparing primary import for %d image(s).',numel(inputs)));
-progress = uiprogressdlg(parent, ...
-    'Title','Import primary channels', ...
-    'Message','Preparing primary inputs...', ...
-    'Value',0);
-progressCleanup = onCleanup(@() closeProgress(progress));
+progress = options.Progress;
+progressCleanup = [];
+if isempty(progress) && isempty(options.ReviewFcn)
+    progress = uiprogressdlg(parent, ...
+        'Title','Import primary channels', ...
+        'Message','Preparing primary inputs...', ...
+        'Value',0);
+    progressCleanup = onCleanup(@() closeProgress(progress));
+end
 
 % ImageAxes canonical colors and existing semantic identities constrain
 % the editable table values without coupling the model to UI controls.
@@ -64,10 +69,10 @@ for inputIndex = 1:numel(inputs)
         'VariableNames',{'SourceChannel','ProjectChannel','Name','Color'});
 end
 
-if options.UseHTML
+if ~isempty(options.ReviewFcn)
     clear progressCleanup
-    plan = oops.app.html.channelImportDialog(parent,"primary",inputs,[],imageNames,mappings, ...
-        registry,style,@averagePreview);
+    plan = options.ReviewFcn("primary",inputs,[],imageNames,mappings, ...
+        registry,@averagePreview);
     return;
 end
 

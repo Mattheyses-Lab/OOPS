@@ -4662,12 +4662,14 @@ classdef GUI < handle
                 try
                     if k == 1
                         style = obj.Settings.ObjectMidlineScan.toStruct();
-                        sources = string(style.Source);
-                        if sources == "Order and Intensity", sources = ["Order","Intensity"]; end
+                        [sources,definitions] = oops.analysis.midlineSources(region.Parent,style);
+                        if isempty(sources)
+                            error('oops:plot:MissingScanData','No auxiliary channels are assigned to this image.');
+                        end
                         [distance,profiles] = oops.analysis.objectMidlineScan(region,sources,style);
                         style.BackgroundColor = [1 1 1];
                         style.ForegroundColor = [0 0 0];
-                        renderer = oops.plot.ObjectMidlineScanRenderer(distance,profiles,sources,style);
+                        renderer = oops.plot.ObjectMidlineScanRenderer(distance,profiles,sources,style,definitions);
                         domain = "ObjectMidlineScanAxes";
                     else
                         fit = oops.analysis.objectIntensityFit(region);
@@ -5500,16 +5502,7 @@ classdef GUI < handle
         function values = objectValues(~,members,property)
         %OBJECTVALUES Read one stored scalar property from an object array.
 
-            [auxiliary,channelID] = oops.model.ObjectMeasurements.isAuxiliary(property);
-
-            if isempty(members)
-                values = zeros(0,1);
-            elseif auxiliary
-                values = arrayfun(@(member) ...
-                    member.auxiliarySignalMean(channelID),members(:));
-            else
-                values = arrayfun(@(member) member.(property),members(:));
-            end
+            values = oops.app.objectValues(members,property);
         end
 
         function template = objectDataTipCell(~,members,detail,measurementLabels,measurementValues)
@@ -7928,25 +7921,7 @@ classdef GUI < handle
                     images = obj.projectImages();
             end
 
-            byImage = cell(numel(images),1);
-            groupNames = cell(numel(images),1);
-            for k = 1:numel(images)
-                image = images(k);
-                members = image.Objects(:);
-                if scope == "Checked objects"
-                    members = members(ismember(oops.model.internal.ids(members), ...
-                        image.SelectedObjectIDs));
-                end
-                byImage{k} = members;
-                groupNames{k} = repmat(image.Parent.Name,numel(members),1);
-            end
-            members = vertcat(oops.model.Object.empty(0,1),byImage{:});
-            groups = vertcat(strings(0,1),groupNames{:});
-            ids = oops.model.internal.ids(members);
-            values = NaN(numel(members),numel(features));
-            for k = 1:numel(features)
-                values(:,k) = obj.objectValues(members,features(k));
-            end
+            [values,ids,groups] = oops.app.clusteringData(images,scope == "Checked objects",features);
         end
 
         function applyClusterLabels(obj,images,result,index)
@@ -8197,31 +8172,7 @@ classdef GUI < handle
         %OBJECTSMATCHINGFILTERS Group matching object IDs by parent image.
 
             images = obj.projectImages();
-            ids = cell(numel(images),1);
-            count = 0;
-
-            for k = 1:numel(images)
-                objects = images(k).Objects;
-                keep = true(numel(objects),1);
-
-                for j = 1:numel(filters)
-                    values = obj.objectValues(objects,filters(j).Property);
-
-                    switch filters(j).Operator
-                        case ">",  match = values > filters(j).Value;
-                        case ">=", match = values >= filters(j).Value;
-                        case "==", match = values == filters(j).Value;
-                        case "~=", match = values ~= filters(j).Value;
-                        case "<=", match = values <= filters(j).Value;
-                        case "<",  match = values < filters(j).Value;
-                    end
-
-                    keep = keep & match;
-                end
-
-                ids{k} = oops.model.internal.ids(objects(keep));
-                count = count + numel(ids{k});
-            end
+            [ids,count] = oops.app.filterObjectIDs(images,filters);
         end
 
         function images = objectScopeImages(obj,scope)

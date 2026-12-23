@@ -1,12 +1,14 @@
 /* Object-Oriented Polarization Software (OOPS)
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-function createTreeActions(send,getModel,editRow) {
+function createTreeActions(send,getModel,editRow,host=document.body) {
     const menu = document.createElement("div");
-    menu.className = "plot-context-menu tree-context-menu";
+    menu.className = "menu-popup tree-context-menu";
     menu.setAttribute("role","menu");
     menu.hidden = true;
-    document.body.append(menu);
+    host.append(menu);
+    const listener = new AbortController();
+    if (host instanceof HTMLDialogElement) host.addEventListener("close",()=>listener.abort(),{once:true});
     let drag, indicator, menuOwner;
 
     function closeMenu(restoreFocus=false) {
@@ -28,11 +30,11 @@ function createTreeActions(send,getModel,editRow) {
 
     document.addEventListener("pointerdown",event=>{
         if (!menu.contains(event.target)) closeMenu();
-    });
+    },{signal:listener.signal});
     document.addEventListener("scroll",event=>{
         if (!menu.contains(event.target)) closeMenu();
-    },true);
-    window.addEventListener("resize",()=>closeMenu());
+    },{capture:true,signal:listener.signal});
+    window.addEventListener("resize",()=>closeMenu(),{signal:listener.signal});
 
     function bind(tree,kind,selectable=kind !== "channel") {
         const moveable = ["group","label","channel"].includes(kind);
@@ -71,6 +73,20 @@ function createTreeActions(send,getModel,editRow) {
                 rule.setAttribute("role","separator");
                 menu.append(rule);
             };
+            if (row && kind === "image" && host === document.body) {
+                add("Info…",true,()=>send("inspectImage",row.dataset.id));
+                separator();
+            }
+            if (host === document.body && ["group","label"].includes(kind)) {
+                add("Palette…",true,()=>send("palette",{kind:kind === "group" ? "Group" : "Label",anchor:{x,y}}));
+            }
+            if (host === document.body && row && kind === "label") {
+                add("Select objects with this label",true,()=>send("labelObjects",{id:row.dataset.id,action:"select"}));
+                add("Apply to selected objects",Boolean(getModel().ProjectCheckedCount),
+                    ()=>send("labelObjects",{id:row.dataset.id,action:"apply"}));
+                add("Delete objects with this label…",true,()=>send("labelObjects",{id:row.dataset.id,action:"delete"}));
+                separator();
+            }
             if (moveable) {
                 add("New "+kind,true,()=>send("treeCreate",{kind}));
                 if (row) add("Edit "+kind+"…",true,()=>editRow(row));

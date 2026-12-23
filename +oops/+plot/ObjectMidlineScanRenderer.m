@@ -4,28 +4,30 @@ classdef ObjectMidlineScanRenderer < oops.plot.ObjectProfileRenderer
         Distance
         Profiles
         Sources
+        Auxiliary
     end
 
     methods
-        function obj = ObjectMidlineScanRenderer(distance,profiles,sources,style)
+        function obj = ObjectMidlineScanRenderer(distance,profiles,sources,style,definitions)
             obj@oops.plot.ObjectProfileRenderer(style);
             obj.Distance = distance;
             obj.Profiles = profiles;
             obj.Sources = sources;
+            if nargin < 5, definitions = oops.model.ChannelDefinition.empty(0,1); end
+            obj.Auxiliary = definitions;
         end
 
         function capabilities = axesCapabilities(obj)
             capabilities = matlabx.ui.axes.PlotAxes.cartesianAxesCapabilities();
-            if numel(obj.Sources) == 2
+            if any(obj.Sources == "Order") && any(obj.Sources ~= "Order")
                 capabilities(capabilities == "YTickInterval") = [];
             end
         end
 
         function colors = yAxisDefaultColors(obj)
             colors = [];
-            if numel(obj.Sources) == 2
-                colors = [obj.Style.(obj.Sources(1)+"Color"); ...
-                    obj.Style.(obj.Sources(2)+"Color")];
+            if any(obj.Sources == "Order") && any(obj.Sources ~= "Order")
+                colors = [obj.Style.OrderColor;obj.Style.IntensityColor];
             end
         end
     end
@@ -34,12 +36,24 @@ classdef ObjectMidlineScanRenderer < oops.plot.ObjectProfileRenderer
         function refreshGraphics(obj)
             refreshGraphics@oops.plot.ObjectProfileRenderer(obj);
             ax = obj.Host.Axes;
-            dual = numel(obj.Sources) == 2;
-            sides = ["left","right"];
+            dual = any(obj.Sources == "Order") && any(obj.Sources ~= "Order");
+            auxiliaryIndex = 0;
             for k = 1:numel(obj.Sources)
-                if dual, yyaxis(ax,sides(k)); end
                 source = obj.Sources(k);
-                obj.drawLine(obj.Distance(:).',obj.Profiles{k}(:).',source);
+                label = source;
+                if startsWith(source,"Auxiliary:")
+                    auxiliaryIndex = auxiliaryIndex+1;
+                    definition = obj.Auxiliary(auxiliaryIndex);
+                    color = definition.Color;
+                    label = definition.Name;
+                    source = "Intensity";
+                else
+                    color = obj.Style.(source+"Color");
+                end
+                if dual
+                    if source == "Order", yyaxis(ax,'left'); else, yyaxis(ax,'right'); end
+                end
+                obj.drawLine(obj.Distance(:).',obj.Profiles{k}(:).',source,color,label);
                 ax.YLabel.String = source;
                 ax.YLimMode = 'auto';
             end

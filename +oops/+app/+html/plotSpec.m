@@ -1,4 +1,4 @@
-function spec = plotSpec(project,sourceID,corrected)
+function spec = plotSpec(project,sourceID,corrected,readAuxiliaryPlane)
 %PLOTSPEC Adapt OOPS measurements and profiles to the MATLABX web plot host.
     object = project.ActiveObject;
     spec = struct('traces',{{}},'layout',struct('margin', ...
@@ -47,26 +47,44 @@ function spec = plotSpec(project,sourceID,corrected)
                 return;
             end
             settings = project.Settings.ObjectMidlineScan;
-            channels = settings.Source;
-            if channels == "Order and Intensity", channels = ["Order","Intensity"]; end
-            [distance,profiles] = oops.analysis.objectMidlineScan(object,channels,settings);
+            [channels,definitions] = oops.analysis.midlineSources(object.Parent,settings);
+            if isempty(channels)
+                spec = emptyPlot(spec,"No auxiliary channels are assigned to this image");
+                return;
+            end
+            if nargin < 4, readAuxiliaryPlane = @(assignment) assignment.getPlane(); end
+            [distance,profiles] = oops.analysis.objectMidlineScan(object,channels,settings,readAuxiliaryPlane);
             spec.layout.xaxis = struct('title',"Distance (px)");
+            dual = any(channels == "Order") && any(channels ~= "Order");
+            intensityAxis = struct('title',"Intensity");
+            if any(channels == "Order")
+                spec.layout.yaxis = struct('title',"Order");
+            else
+                spec.layout.yaxis = intensityAxis;
+            end
+            if dual
+                intensityAxis.overlaying = "y";
+                intensityAxis.side = "right";
+                spec.layout.yaxis2 = intensityAxis;
+            end
+            auxiliaryIndex = 0;
             for k = 1:numel(channels)
                 channel = channels(k);
-                color = settings.(channel+"Color");
-                t = lineTrace(distance,profiles{k},channel,color, ...
-                    settings.(channel+"Width"),settings.(channel+"Style"));
-                axis = struct('title',channel);
-                if k == 1
-                    spec.layout.yaxis = axis;
+                label = channel;
+                if startsWith(channel,"Auxiliary:")
+                    auxiliaryIndex = auxiliaryIndex+1;
+                    label = definitions(auxiliaryIndex).Name;
+                    color = definitions(auxiliaryIndex).Color;
+                    channel = "Intensity";
                 else
-                    t.yaxis = "y2";
-                    axis.overlaying = "y";
-                    axis.side = "right";
-                    spec.layout.yaxis2 = axis;
+                    color = settings.(channel+"Color");
                 end
+                t = lineTrace(distance,profiles{k},label,color, ...
+                    settings.(channel+"Width"),settings.(channel+"Style"));
+                if dual && channel == "Intensity", t.yaxis = "y2"; end
                 spec.traces{end+1} = t;
             end
+            spec.layout.showlegend = ~isempty(definitions);
             spec.layout = applyAxes(spec.layout,project.Settings.ObjectMidlineScanAxes);
 
         case {"Scatterplot","Swarmplot"}

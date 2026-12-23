@@ -1,15 +1,15 @@
 /* Object-Oriented Polarization Software (OOPS)
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-function setup(component) {
-    const root = document.querySelector(".collection-manager");
+function mountCollectionManager(dialog,component) {
+    const root = dialog.querySelector(".collection-manager");
     const kind = root.dataset.kind;
     const tree = root.querySelector(".check-tree");
     const send = (name,data=null) => component.sendEventToMATLAB(name,data);
     let model = {};
     let snapshot = "";
-    const editor = createTreeEditor(send);
-    const actions = createTreeActions(send,()=>model,row=>row.querySelector(".tree-edit")?.click());
+    const editor = createTreeEditor(send,dialog);
+    const actions = createTreeActions(send,()=>model,row=>row.querySelector(".tree-edit")?.click(),dialog);
     actions.bind(tree,kind,true);
     const creation = createTreeCreationHandler(()=>tree);
 
@@ -24,13 +24,16 @@ function setup(component) {
         }
         creation.reveal();
     }
-    component.addEventListener("DataChanged",update);
+    component.addEventListener("draft",event=>{ component.Data = event.Data; update(); });
     component.addEventListener("treeEdited",event=>editor.result(event.Data));
     component.addEventListener("treeCreated",event=>creation.created(event.Data));
-    component.addEventListener("status",event=>{ root.querySelector("[role=status]").textContent = String(event.Data); });
-    component.addEventListener("theme",event=>applyHTMLTheme(document.documentElement,event.Data));
+    const apply = root.querySelector("[data-apply]");
+    component.addEventListener("status",event=>{
+        root.querySelector("[role=status]").textContent = String(event.Data);
+        apply.disabled = false;
+    });
     root.querySelector("[data-new]").onclick = ()=>send("treeCreate",{kind});
     root.querySelector("[data-cancel]").onclick = ()=>send("cancelCollection");
-    root.querySelector("[data-apply]").onclick = ()=>send("applyCollection");
+    apply.onclick = ()=>{ apply.disabled = true; send("applyCollection"); };
     update();
 }

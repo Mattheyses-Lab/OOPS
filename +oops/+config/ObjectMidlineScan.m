@@ -1,7 +1,8 @@
 classdef ObjectMidlineScan < handle
 %OBJECTMIDLINESCAN Sampling and line appearance for object midline scans.
     properties (Access=private)
-        Source_ (1,1) string {mustBeMember(Source_,["Order","Intensity","Order and Intensity"])} = "Order"
+        IncludeAuxiliary_ (1,1) logical = false
+        Source_ (1,1) string {mustBeMember(Source_,["Order","Intensity","Order and Intensity","Auxiliary","Auxiliary + order"])} = "Order"
         AlongStep_ (1,1) double {mustBeFinite,mustBePositive} = 0.1
         CrossStep_ (1,1) double {mustBeFinite,mustBePositive} = 0.1
         Width_ (1,1) double {mustBeFinite,mustBePositive} = 5
@@ -17,6 +18,7 @@ classdef ObjectMidlineScan < handle
     end
     properties (Dependent)
         Source
+        IncludeAuxiliary
         AlongStep
         CrossStep
         Width
@@ -35,6 +37,8 @@ classdef ObjectMidlineScan < handle
         ObjectMidlineScanChanged
     end
     methods
+        function v = get.IncludeAuxiliary(obj), v = obj.IncludeAuxiliary_; end
+        function set.IncludeAuxiliary(obj,v), obj.setValue("IncludeAuxiliary",v); end
         function v = get.Source(obj), v = obj.Source_; end
         function set.Source(obj,v), obj.setValue("Source",v); end
         function v = get.AlongStep(obj), v = obj.AlongStep_; end

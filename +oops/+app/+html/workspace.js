@@ -2,8 +2,13 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 function setup(component) {
+    createWorkspaceDialogs(component);
     const byID = id => document.getElementById(id);
     const send = (name, data = null) => component.sendEventToMATLAB(name, data);
+    const output = {
+        onOutput: request=>send("graphicOutput",request),
+        onOutputError: error=>{ byID("status").textContent = error.message; }
+    };
     const list = value => Array.isArray(value) ? value : value ? [value] : [];
     // A scalar MATLAB measurement must still be a one-element Plotly vector.
     const plotVector = value => Array.isArray(value) ? value : value === undefined ? [] : [value];
@@ -15,7 +20,7 @@ function setup(component) {
     const plotDomains = {Scatterplot:"ScatterPlot",Swarmplot:"SwarmPlot",PolarHistogram:"PolarHistogram",
         IntensityFit:"ObjectIntensityProfile",MidlineScan:"ObjectMidlineScan"};
     const orientationFields = new Map();
-    let model, imageLayers, cropLayers, hoveredPane;
+    let model, imageLayers, cropLayers, hoveredPane, requestedBoundaryGeometry;
     const objectRows = new Map();
     let showingObjectViews = false;
     let showingChannels = false;
@@ -52,40 +57,61 @@ function setup(component) {
         const pane = { number, node, source: "", indices: [1,1,1], composite: false, latest: null, inFlight: null, queued: null, frame: null,
             layers: { orientation: false, boundaries: false, midline: false },
             boundaryKey:"", boundaryStyleKey:"", cropBoundaryKey:"", maskKey:"", layerKey:"", orientationKey:"", completedKey:"",
-            limitsRevision:0, plotRevision:0, selectionAvailable:false };
+            limitsRevision:0, plotRevision:0, scopeRevision:0, selectionAvailable:false };
         pane.select = node.querySelector("select");
         pane.dropdown = createHTMLDropdown(pane.select,"Pane content");
         pane.image = node.querySelector(".image-host");
         pane.plot = node.querySelector(".plot-view");
         pane.message = node.querySelector(".pane-message");
-        pane.viewport = createImageViewport(pane.image, (indices,{composite}) => {
-            pane.indices = indices;
-            pane.composite = composite;
-            request(pane);
-        }, pixel => send("pixel", { pane: number, ...pixel }), action => {
-            if (action === "activate") return;
-            activate(number);
-            if (action === "maskChanged") syncMaskControl(pane);
-            if (action === "properties" || action === "metadata") send("inspect", { pane: number, action });
-            if (action === "color" || action === "lut") {
-                shell.sidebars.left.activate("display-panel");
-                imageDisplay.mode(pane.source,action);
-            }
-        }, {
-            onViewChange: view => linkViews(pane,view),
-            onBoundaryStateChange: ({activeID,selectedIDs}) => {
-                if (!pane.selectionAvailable || !pane.frame || pane.frame.LinkKey !== model?.ImageID) return;
-                send("boundaryState",{image:model.ImageID,active:activeID || "",selected:selectedIDs});
-            }
-        });
-        for (const group of ["selection","drawing"]) pane.viewport.setToolGroupVisible(group,false);
-        pane.viewport.setMaskVisible(false);
-        setupTools(pane);
-        pane.host = createPlotHost(pane.plot, { onEvent: (name,event) => {
+        pane.mountImage = ()=>{
+            if (pane.viewport) return pane.viewport;
+            pane.viewport = createImageViewport(pane.image, (indices,{composite}) => {
+                pane.indices = indices;
+                pane.composite = composite;
+                request(pane);
+            }, pixel => send("pixel", { pane: number, ...pixel }), action => {
+                if (action === "activate") return;
+                activate(number);
+                if (action === "properties" || action === "metadata") send("inspect", { pane: number, action });
+                if (action === "color" || action === "lut") {
+                    shell.sidebars.left.activate("display-panel");
+                    imageDisplay.mode(pane.source,action);
+                }
+            }, {
+                ...output,
+                onViewChange: view => linkViews(pane,view),
+                onBoundaryStateChange: ({activeID,selectedIDs}) => {
+                    if (!pane.selectionAvailable || !pane.frame || pane.frame.LinkKey !== model?.ImageID) return;
+                    send("boundaryState",{image:model.ImageID,active:activeID || "",selected:selectedIDs});
+                }
+            });
+            for (const group of ["selection","drawing"]) pane.viewport.setToolGroupVisible(group,false);
+            pane.viewport.setMaskVisible(false);
+            setupTools(pane);
+            pane.viewport.setContextActions(()=>[{
+                label:"Delete selected objects…",section:"Overlays",
+                visible:pane.selectionAvailable,
+                enabled:pane.viewport.roi.getBoundaryState().selectedIDs.length > 0,
+                run:({file})=>send("deleteViewportObjects",{
+                    image:file,ids:pane.viewport.roi.getBoundaryState().selectedIDs
+                })
+            }]);
+            return pane.viewport;
+        };
+        pane.mountPlot = ()=>pane.host ??= createPlotHost(pane.plot, { ...output, onEvent: (name,event) => {
             if (name !== "click") return;
             const id = event?.points?.[0]?.customdata;
             if (typeof id === "string" && id) send("plotObject",id);
         } });
+        // The shared host uses one interaction list for the toolbar and its menu.
+        // OOPS keeps Zoom and Pan in the toolbar and removes their duplicate menu entries.
+        pane.plot.addEventListener("contextmenu",()=>{
+            const menu = document.activeElement?.closest(".plot-context-menu");
+            if (!menu || menu.hidden) return;
+            for (const item of menu.querySelectorAll('[role="menuitemradio"]')) {
+                if (["Zoom","Pan"].includes(item.textContent.trim())) item.remove();
+            }
+        });
         // Bind after Plotly mounts its event emitter, before it handles the first press.
         function connectPlotReset() {
             const graph = pane.plot.querySelector(".js-plotly-plot");
@@ -103,7 +129,7 @@ function setup(component) {
             pane.source = pane.select.value;
             pane.indices = [1,1,1];
             pane.composite = false;
-            pane.viewport.setCompositeAvailable(false);
+            pane.viewport?.setCompositeAvailable(false);
             pane.frame = null;
             if (!pane.source) clearPane(pane);
             activate(number);
@@ -116,7 +142,8 @@ function setup(component) {
     }
 
     document.addEventListener("keydown",event => {
-        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat ||
+        if (document.querySelector("dialog[open]") ||
+            event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat ||
             !/^[a-z0-9]$/i.test(event.key) ||
             event.target.closest("input,select,textarea,.panel,.menu-bar,[contenteditable=true],[role=combobox]")) return;
         const pane = hoveredPane || panes.find(entry=>entry.image.contains(document.activeElement));
@@ -129,9 +156,10 @@ function setup(component) {
     });
 
     for (const button of document.querySelectorAll("[data-rail-icon]")) {
-        const icon = svgIcon(workspaceCatalog.RailIcons[button.dataset.railIcon.replaceAll("-","_")]);
-        icon.classList.add("rail-icon");
-        button.append(icon);
+        const slot = document.createElement("span");
+        slot.className = "rail-icon";
+        setHTMLIcon(slot,button.dataset.railIcon);
+        button.append(slot);
     }
 
     const layouts = htmlShellLayouts().filter(entry => Math.max(...entry.tiles.flat()) <= panes.length);
@@ -158,14 +186,8 @@ function setup(component) {
 
     function activate(number) {
         active = number;
-        const pane = panes[number-1];
         for (const entry of panes) entry.node.dataset.active = String(entry.number === number);
-        byID("active-pane").textContent = `Pane ${number}`;
-        const plot = plotSources.has(pane.source);
-        byID("image-settings").hidden = plot;
-        byID("plot-settings").hidden = !plot;
-        byID("configure-plot").disabled = !["IntensityFit","MidlineScan"].includes(pane.source);
-        syncMaskControl(pane);
+
     }
 
     function applyPreset(name) {
@@ -180,7 +202,7 @@ function setup(component) {
             pane.dropdown.refresh();
             pane.indices = [1,1,1];
             pane.composite = false;
-            pane.viewport.setCompositeAvailable(false);
+            pane.viewport?.setCompositeAvailable(false);
             pane.frame = null;
         }
         if (shell.layout === preset.Layout) {
@@ -195,7 +217,7 @@ function setup(component) {
     function clearPane(pane) {
         pane.source = "";
         pane.composite = false;
-        pane.viewport.setCompositeAvailable(false);
+        pane.viewport?.setCompositeAvailable(false);
         pane.select.value = "";
         pane.latest = null;
         pane.queued = null;
@@ -203,9 +225,9 @@ function setup(component) {
         pane.frame = null;
         pane.image.hidden = false;
         pane.plot.hidden = true;
-        pane.host.setSource("",undefined);
+        pane.host?.setSource("",undefined);
         clearRegions(pane);
-        pane.viewport.showImage({message:"Choose pane content"});
+        pane.viewport?.showImage({message:"Choose pane content"});
         updateTools(pane);
     }
 
@@ -259,7 +281,7 @@ function setup(component) {
         return JSON.stringify([sourceRevision(pane),objectPane(pane) ? model?.ObjectRevision : 0,
             pane.source,pane.indices,pane.composite,pane.limitsRevision,
             plotSources.has(pane.source) ? pane.plotRevision : 0,
-            measurementSources.has(pane.source) ? model?.PlotScopeRevision : 0]);
+            measurementSources.has(pane.source) ? pane.scopeRevision : 0]);
     }
 
     function request(pane,preview,force=false) {
@@ -352,12 +374,6 @@ function setup(component) {
         }
     }
 
-    function svgIcon(markup) {
-        const svg = new DOMParser().parseFromString(markup,"image/svg+xml").documentElement;
-        svg.setAttribute("aria-hidden","true");
-        return svg;
-    }
-
     function makeSVG() { return document.createElementNS(svgNS,"svg"); }
     function path(svg,d,stroke,width) {
         const row = document.createElementNS(svgNS,"path");
@@ -376,17 +392,10 @@ function setup(component) {
         pane.maskKey = "";
         pane.layerKey = "";
         pane.orientationKey = "";
+        if (!pane.viewport) return;
         pane.viewport.roi.setBoundaries([]);
         pane.viewport.setMask(null);
         for (const name of ["boundaries","orientation","midline"]) pane.viewport.setLayer(name,null);
-        syncMaskControl(pane);
-    }
-
-    function syncMaskControl(pane) {
-        if (pane.number !== active) return;
-        const checkbox = byID("mask-visible");
-        checkbox.disabled = !pane.maskKey;
-        checkbox.checked = pane.viewport.maskVisible;
     }
 
     function syncMask(pane,mask) {
@@ -395,13 +404,10 @@ function setup(component) {
         const key = png ? `${pane.frame.ViewportKey}:${mask.Key}` : "";
         if (key === pane.maskKey) return;
         pane.maskKey = key;
-        pane.viewport.setMask(png || null).then(() => {
-            if (pane.maskKey === key) syncMaskControl(pane);
-        }).catch(error => {
+        pane.viewport.setMask(png || null).catch(error => {
             if (pane.maskKey !== key) return;
             pane.maskKey = "";
-            syncMaskControl(pane);
-            byID("status").textContent = error.message;
+                byID("status").textContent = error.message;
         });
     }
 
@@ -442,9 +448,8 @@ function setup(component) {
         if (pane.boundaryStyleKey === styleKey) return;
         // ROI style also supplies drawing defaults and retains the viewport's active accent.
         const custom = boundaryColor(appearance.Color);
-        const stroke = appearance.ColorMode === "Label" ? `var(--oops-boundary-label, ${custom})` : custom;
         pane.viewport.roi.setStyle({
-            stroke,width:appearance.LineWidth,fill:0,
+            stroke:custom,width:appearance.LineWidth,fill:0,
             handleSize:6,handleShape:"square",handleColor:"#ffffff",handleBorder:"#000000",
             activateOnSelection:false,useHoverStyle:true,
             selected:{stroke:appearance.SelectedColorMode === "Custom" ?
@@ -465,9 +470,17 @@ function setup(component) {
         const [ox,oy] = pane.frame.Origin;
         const key = crop ? `${pane.frame.ViewportKey}:${layers.Key}:${pane.source}` : "";
         const appearance = model.PlotSettings.ObjectSelection;
+        if (pane.layers.boundaries && appearance.BoxType === "Boundary" && !image.HasRings) {
+            const signature = image.ImageID+":"+image.Revision;
+            if (requestedBoundaryGeometry !== signature) {
+                requestedBoundaryGeometry = signature;
+                send("boundaryGeometry",{image:image.ImageID,revision:image.Revision});
+            }
+        }
+        const boundaryGeometryReady = appearance.BoxType !== "Boundary" || image.HasRings;
         const styleKey = JSON.stringify(appearance);
         const cropBoundaryKey = crop ? key + ":" + image.BoundaryRevision + ":" + styleKey : "";
-        if (crop && cropBoundaryKey !== pane.cropBoundaryKey) {
+        if (crop && pane.layers.boundaries && boundaryGeometryReady && cropBoundaryKey !== pane.cropBoundaryKey) {
             // Object crops show a passive outline for the one active object.
             const boundary = makeSVG();
             boundary.setAttribute("aria-label","Object boundary");
@@ -496,17 +509,13 @@ function setup(component) {
         } else if (!crop) {
             const roi = pane.viewport.roi;
             updateBoundaryStyle(pane,appearance,styleKey);
-            const boundaryKey = pane.frame.ViewportKey + ":" + image.BoundaryRevision + ":" + appearance.BoxType;
-            if (boundaryKey !== pane.boundaryKey) {
-                const objects = list(image.Objects);
-                roi.setBoundaries(objects.map(object=>({id:object.ID,rings:boundaryRings(object,appearance.BoxType)}))
-                    .filter(object=>object.rings?.length));
-                // Supply a per-object value for the shared base stroke. MATLABX still
-                // owns hit testing and the selected and hovered stroke overrides.
-                const colors = new Map(objects.map(object=>[object.ID,object.LabelColor]));
-                for (const outline of pane.image.querySelectorAll("path[data-boundary]")) {
-                    outline.style.setProperty("--oops-boundary-label",colors.get(outline.dataset.boundary) || "");
-                }
+            const boundaryKey = pane.frame.ViewportKey + ":" + image.BoundaryRevision + ":" +
+                appearance.BoxType + ":" + appearance.ColorMode;
+            if (pane.layers.boundaries && boundaryGeometryReady && boundaryKey !== pane.boundaryKey) {
+                roi.setBoundaries(list(image.Objects).map(object=>({
+                    id:object.ID,rings:boundaryRings(object,appearance.BoxType),
+                    stroke:appearance.ColorMode === "Label" ? object.LabelColor || undefined : undefined
+                })).filter(object=>object.rings?.length));
                 roi.setBoundariesVisible(pane.layers.boundaries);
                 pane.boundaryKey = boundaryKey;
             }
@@ -555,19 +564,22 @@ function setup(component) {
         };
         pane.tools = {};
         for (const [key,[label,geometry]] of Object.entries(definitions)) {
-            const svg = key === "boundaries" ?
-                svgIcon(workspaceCatalog.RailIcons.boundaries) :
-                key === "orientation" ? svgIcon(workspaceCatalog.RailIcons.orientation) : makeSVG();
+            const slot = document.createElement("span");
+            slot.className = "oops-viewport-icon";
             if (key === "midline") {
+                const svg = makeSVG();
                 svg.setAttribute("viewBox","0 0 24 24");
+                svg.setAttribute("aria-hidden","true");
                 path(svg,geometry,"currentColor",1.5);
-            }
-            svg.setAttribute("aria-hidden","true");
-            const button = pane.viewport.addToolbarButton({label,icon:svg,onClick:() => {
+                slot.append(svg);
+            } else setHTMLIcon(slot,key === "boundaries" ? "boundaries" : "orientation");
+            const button = pane.viewport.addToolbarButton({label,icon:slot,onClick:() => {
                 pane.layers[key] = !pane.layers[key];
                 if (key === "boundaries" && !pane.source.startsWith("Crop")) {
+                    if (pane.layers.boundaries) renderLayers(pane);
                     pane.viewport.roi.setBoundariesVisible(pane.layers.boundaries);
                 } else {
+                    if (key === "boundaries" && pane.layers.boundaries) renderLayers(pane);
                     pane.viewport.setLayerVisible(key,pane.layers[key]);
                 }
                 if (key === "orientation" && pane.layers.orientation) syncOrientation(pane);
@@ -579,6 +591,7 @@ function setup(component) {
     }
 
     function updateTools(pane) {
+        if (!pane.viewport) return;
         const image = Boolean(pane.frame && pane.frame.LinkKey === model?.ImageID);
         const crop = pane.source.startsWith("Crop");
         if (pane.cropToolsHidden !== crop) {
@@ -609,6 +622,31 @@ function setup(component) {
         }
     }
 
+    const infoPanel = byID("info-panel");
+    function refreshSummaries() {
+        if (model?.HasProject && !infoPanel.hidden) {
+            const sections = [...infoPanel.querySelectorAll("details[open] [data-summary]")];
+            if (sections.length) send("summaries",sections.map(section=>section.dataset.summary));
+        }
+    }
+    new MutationObserver(refreshSummaries).observe(infoPanel,{attributes:true,attributeFilter:["hidden"]});
+    infoPanel.addEventListener("toggle",refreshSummaries,true);
+    component.addEventListener("summaries",event=>{
+        for (const block of infoPanel.querySelectorAll("[data-summary]")) {
+            if (!Object.hasOwn(event.Data,block.dataset.summary)) continue;
+            renderImageInspector(block,event.Data[block.dataset.summary]);
+            if (!block.childElementCount) block.textContent = "No active item";
+        }
+    });
+    function updateFooter() {
+        byID("location").textContent = model.Location;
+        const path = String(model.SourcePath || "");
+        byID("project-path").textContent = path;
+        byID("project-path").title = path;
+        byID("project-counts").textContent = model.HasProject ?
+            `${model.ImageCount} images · ${model.ProjectObjectCount} objects · ${model.ProjectCheckedCount} selected · OOPS ${model.Version}` : "";
+    }
+
     function updateModel() {
         const next = component.Data;
         if (!next?.Presets) return;
@@ -618,8 +656,8 @@ function setup(component) {
         const imageChanged = model?.ImageID !== next.ImageID;
         const renderChanged = model?.Revision !== next.Revision ||
             model?.ObjectRevision !== next.ObjectRevision;
-        const measurementChanged = next.MeasurementRevision !== previous?.MeasurementRevision ||
-            next.PlotScopeRevision !== previous?.PlotScopeRevision;
+        const measurementChanged = next.MeasurementRevision !== previous?.MeasurementRevision;
+        const differs = key=>JSON.stringify(next[key]) !== JSON.stringify(previous?.[key]);
         if (imageChanged || previous?.GeometryRevision !== next.GeometryRevision ||
             previous?.OrientationRevision !== next.OrientationRevision) orientationFields.clear();
         treeActions.closeMenu();
@@ -633,9 +671,10 @@ function setup(component) {
         }
         document.body.classList.toggle("no-project",!next.HasProject);
         if (next.HasProject) imageDisplay.update(next);
-        byID("project-name").textContent = model.Name;
+        byID("project-name").textContent = model.Name + (model.Dirty ? "*" : "");
         updateMenu();
-        byID("location").textContent = model.Location;
+        updateFooter();
+        refreshSummaries();
         for (const [listID,kind,items,current,checked] of [
             ["groups","group","Groups","GroupID","CheckedGroups"],
             ["images","image","Images","ImageID","CheckedImages"],
@@ -643,7 +682,7 @@ function setup(component) {
             ["channels","channel","Channels"],
             ["objects","object","Objects","ObjectID","CheckedObjects"]
         ]) {
-            if (first || imageChanged || model[current] !== previous[current] ||
+            if (first || model[current] !== previous[current] ||
                 JSON.stringify(model[items]) !== JSON.stringify(previous[items]) ||
                 JSON.stringify(model[checked]) !== JSON.stringify(previous[checked])) {
                 renderCollectionTree(byID(listID),kind,model[items],model[current],model[checked],
@@ -671,8 +710,8 @@ function setup(component) {
                 pane.queued = null;
                 pane.completedKey = "";
                 clearRegions(pane);
-                pane.viewport.showImage({});
-                pane.host.setSource("",undefined);
+                pane.viewport?.showImage({});
+                pane.host?.setSource("",undefined);
             }
             return;
         }
@@ -688,10 +727,23 @@ function setup(component) {
                 pane.frame = null;
             }
             renderLayers(pane);
-            if (measurement ? measurementChanged : renderChanged) request(pane);
+            const settings = model.PlotSettings?.[plotDomains[pane.source]];
+            const scopeChanged = pane.source === "PolarHistogram"
+                ? differs(settings?.DataSource === "Group" ? "GroupID" : "ImageID")
+                : measurement && (settings?.GroupsIncluded === "Current" && differs("GroupID") ||
+                    settings?.GroupsIncluded === "Selected" && differs("CheckedGroups") ||
+                    settings?.LabelsIncluded === "Current" && differs("LabelID") ||
+                    settings?.LabelsIncluded === "Selected" && differs("CheckedLabels"));
+            if (scopeChanged) pane.scopeRevision++;
+            if (measurement ? measurementChanged || scopeChanged : renderChanged) request(pane);
         }
     }
 
+    component.addEventListener("dirtyState",event=>{
+        if (!model?.HasProject) return;
+        model.Dirty = Boolean(event.Data);
+        byID("project-name").textContent = model.Name + (model.Dirty ? "*" : "");
+    });
     component.addEventListener("DataChanged",updateModel);
     component.addEventListener("objectState",event => {
         const data = event.Data;
@@ -704,7 +756,8 @@ function setup(component) {
             }
         }
         model = {...model,...data};
-        byID("location").textContent = model.Location;
+        updateFooter();
+        refreshSummaries();
         const checked = new Set(list(model.CheckedObjects));
         const changed = new Set([...checked,...list(previous.CheckedObjects),model.ObjectID,previous.ObjectID]);
         for (const id of changed) {
@@ -739,9 +792,25 @@ function setup(component) {
         imageLayers = imageLayers?.ImageID === data.ImageID ? {...imageLayers,...data} : data;
         for (const pane of panes) if (visible.includes(pane.number)) renderLayers(pane);
     });
+    component.addEventListener("boundaryColors",event=>{
+        const data = event.Data;
+        if (imageLayers?.ImageID !== data.ImageID || imageLayers.Revision !== data.Revision) return;
+        const colors = new Map(list(data.Changes).map(change=>[String(change.ID),String(change.Color)]));
+        for (const object of list(imageLayers.Objects)) {
+            if (colors.has(object.ID)) object.LabelColor = colors.get(object.ID);
+        }
+        imageLayers.BoundaryRevision = data.BoundaryRevision;
+        for (const pane of panes) if (visible.includes(pane.number)) renderLayers(pane);
+    });
     component.addEventListener("cropLayers",event => {
         cropLayers = event.Data;
         for (const pane of panes) if (visible.includes(pane.number) && pane.source.startsWith("Crop")) renderLayers(pane);
+    });
+    component.addEventListener("orientationRevision",event=>{
+        if (!model) return;
+        model.OrientationRevision = event.Data;
+        orientationFields.clear();
+        for (const pane of panes) if (visible.includes(pane.number)) syncOrientation(pane);
     });
     component.addEventListener("orientationField",event => {
         const key = String(event.Data.Key);
@@ -775,6 +844,7 @@ function setup(component) {
             if (live && !data.PNG) return;
             pane.message.textContent = data.Message || "";
             const plot = plotSources.has(pane.source);
+            pane.image.classList.toggle("object-viewport",pane.source.startsWith("Crop"));
             pane.image.hidden = plot;
             pane.plot.hidden = !plot;
             if (plot) {
@@ -783,20 +853,25 @@ function setup(component) {
                 updateTools(pane);
                 if (data.Plot && !Array.isArray(data.Plot)) {
                     const spec = data.Plot;
-                    pane.host.setSource(pane.source,({revision}) => ({
+                    pane.mountPlot().setSource(pane.source,({revision}) => ({
                         ...spec,
                         interactions:pane.source === "PolarHistogram" ? [] : ["zoom","pan"],
                         // The host resets from the current OOPS spec, including later axes edits.
                         config:{...spec.config,doubleClick:false},
+                        lockExportAspectRatio:pane.source === "PolarHistogram",
+                        contextActions:["IntensityFit","MidlineScan"].includes(pane.source) ?
+                            [{label:"Plot settings…",run:()=>send("configurePlot",pane.source)}] :
+                            pane.source === "Swarmplot" ? [{label:"Show summary stats…",run:()=>send("swarmSummary",pane.number)}] : [],
                         traces:list(spec.traces).map(trace=>({...trace,x:plotVector(trace.x),y:plotVector(trace.y)})),
                         // Plotly mutates axis ranges during gestures. Keep the source spec intact.
                         layout:{...structuredClone(spec.layout),uirevision:`${revision}:${data.PlotKey}`}
                     }));
-                } else pane.host.setSource("",undefined);
+                } else pane.host?.setSource("",undefined);
                 pane.completedKey = pending.key;
                 return;
             }
-            pane.host.setSource("",undefined);
+            pane.host?.setSource("",undefined);
+            pane.mountImage();
             pane.viewport.setImageRendering(pane.source.startsWith("Crop") ? "pixelated" : "auto");
             if (!live) {
                 pane.viewport.setCompositeAvailable(Boolean(data.CompositeAvailable));
@@ -806,12 +881,24 @@ function setup(component) {
                     clearRegions(pane);
                 }
             }
+            // The dropdown and footer already identify the source and active item.
+            let channel = "";
+            if (pane.source === "Channels") {
+                channel = String(data.Channel || "");
+            } else if (data.DisplayDomain === "Intensity") {
+                channel = list(model.Channels).find(item=>String(item.ID) === data.DisplayChannel)?.Name ||
+                    (pane.source === "Input" ? String(data.Channel || "") : "");
+            }
+            const polarization = String(data.ExcitationPolarization || "");
+            channel = [channel,polarization].filter(Boolean).join(" · ");
             const outcome = await pane.viewport.showImage({png:data.PNG, sourceSize:data.SourceSize,
-                token:data.Token,name:data.Title,file:data.ViewportKey,indices:data.Indices,channel:String(data.Channel || ""),
+                token:data.Token,file:data.ViewportKey,dimensions:data.Counts,indices:data.Indices,channel,
+                type:String(data.BitDepth || ""),calibration:data.Calibration,
                 integer:Boolean(data.Integer),composite:Boolean(data.Composite),colorbar:data.Colorbar});
             if (live || !frameIsCurrent(pane,pending)) return;
             pane.indices = data.Indices;
             pane.composite = Boolean(data.Composite);
+            delete data.PNG;
             pane.frame = outcome === "ready" ? data : null;
             pane.frameKey = planeKey(pane);
             pane.completedKey = pane.frameKey;
@@ -822,60 +909,57 @@ function setup(component) {
             dispatch(pane);
         }
     });
-    component.addEventListener("pixel",event => panes[event.Data.Pane-1]?.viewport.showPixel(event.Data));
+    component.addEventListener("pixel",event => panes[event.Data.Pane-1]?.viewport?.showPixel(event.Data));
     component.addEventListener("lutPreviews",event => imageDisplay.previews(event.Data));
+    component.addEventListener("channelAppearance",event=>{
+        if (!model?.HasProject) return;
+        const changed = event.Data;
+        model.Channels = list(model.Channels).map(channel=>channel.ID === changed.ID ? changed : channel);
+        renderCollectionTree(byID("channels"),"channel",model.Channels,undefined,undefined,send,()=>model,treeEditor);
+        if (list(model.AuxiliaryChannelIDs).includes(changed.ID)) {
+            for (const pane of panes) {
+                if (pane.source !== "MidlineScan") continue;
+                pane.plotRevision++;
+                request(pane);
+            }
+        }
+    });
     component.addEventListener("displayEditor",event => {
         const data = event.Data;
         imageDisplay.result(data);
         if (!data.LimitsChanged || String(data.ImageID) !== model?.ImageID) return;
-        // Invalidate pending frames for affected sources, including hidden panes.
+        const domain = String(data.Domain);
+        const channel = String(data.EditAction) === "mode" ? model.PrimaryChannelID : String(data.ChannelID);
+        const appearance = ["mode","color","lut"].includes(String(data.EditAction));
         for (const pane of panes) {
-            if (!usesDisplayLimits(pane,String(data.Domain),String(data.ChannelID))) continue;
+            const source = pane.source;
+            const domainAppearance = appearance && (
+                domain === "Mask" && ["Mask","CropMask"].includes(source) ||
+                domain === "Azimuth" && ["Azimuth","CropAzimuth","IntensityWeightedAzimuth"].includes(source) ||
+                domain === "Intensity" && String(data.EditAction) === "mode" && source === "Channels");
+            if (appearance && domain === "Azimuth" && source === "PolarHistogram") {
+                pane.scopeRevision++;
+                request(pane);
+                continue;
+            }
+            if (!domainAppearance && !usesDisplayLimits(pane,domain,channel)) continue;
             pane.limitsRevision++;
             request(pane);
         }
     });
+    component.addEventListener("inspector",event => showImageInspectorDialog(event.Data.Title,list(event.Data.Nodes)));
     component.addEventListener("status",event => { byID("status").textContent = event.Data; });
     component.addEventListener("logHistory",event => consoleView.setHistory(list(event.Data)));
     component.addEventListener("logEntry",event => consoleView.append(event.Data));
     component.addEventListener("theme",event => applyHTMLTheme(document.documentElement,event.Data));
 
-    byID("mask-visible").addEventListener("change", event => {
-        panes[active-1].viewport.setMaskVisible(event.target.checked);
-    });
-    byID("configure-plot").addEventListener("click",() => send("configurePlot",panes[active-1].source));
-    async function exportPlot(copy) {
-        const pane = panes[active-1];
-        try {
-            if (copy && navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
-                try {
-                    const png = await pane.host.toImage({format:"png"});
-                    const image = await (await fetch(png)).blob();
-                    await navigator.clipboard.write([new ClipboardItem({"image/png":image})]);
-                    byID("status").textContent = "Plot copied.";
-                    return;
-                } catch { /* MATLAB provides a clipboard fallback for embedded browsers. */ }
-            }
-            const svg = await pane.host.toImage({format:"svg"});
-            const comma = svg.indexOf(",");
-            const payload = svg.slice(comma+1);
-            const xml = svg.slice(0,comma).includes(";base64") ?
-                new TextDecoder().decode(Uint8Array.from(atob(payload),c => c.charCodeAt(0))) :
-                decodeURIComponent(payload);
-            send(copy ? "copySVG" : "saveSVG",xml);
-        } catch (error) {
-            byID("status").textContent = String(error.message || error);
-        }
-    }
-    byID("copy-plot").addEventListener("click",() => exportPlot(true));
-    byID("export-plot").addEventListener("click",() => exportPlot(false));
     function runCommand(id) {
         if (id.startsWith("preset:")) applyPreset(id.slice(7));
         else if (id === "link") {
             linked = !linked;
             shell.menuBar.setItem(id,{checked:linked});
             const pane = panes[active-1];
-            if (linked) linkViews(pane,pane.viewport.getView());
+            if (linked && pane.viewport) linkViews(pane,pane.viewport.getView());
         } else send("command",id);
     }
 
@@ -902,9 +986,12 @@ function setup(component) {
         }
         shell.menuBar.setItem("importAuxiliary",{enabled:Boolean(model.ImageID)});
         shell.menuBar.setItem("importMasks",{enabled:Boolean(model.ImageID)});
+        for (const id of ["selectProperty","labelProperty","deleteProperty","cluster"]) {
+            shell.menuBar.setItem(id,{enabled:Boolean(model.ProjectObjectCount)});
+        }
+        shell.menuBar.setItem("images",{enabled:Boolean(model.HasImages)});
         shell.menuBar.setItem("labelSelected",{enabled:Boolean(model.ProjectCheckedCount)});
         for (const id of ["fit","scan","montage"]) shell.menuBar.setItem(id,{enabled:Boolean(model.ObjectID)});
-        shell.menuBar.setItem("overview",{enabled:Boolean(model.ProjectObjectCount)});
         for (const theme of list(model.Themes)) {
             shell.menuBar.setItem("theme:"+theme.ID,{checked:theme.ID === model.ThemeID});
         }
@@ -953,7 +1040,7 @@ function workspaceMenus() {
             command("labelProperty","Label by property…",false),
             command("deleteProperty","Delete by property…",false),
             command("cluster","Label using k-means…",false),
-            command("overview","Tiled overview…",false),command("montage","Intensity montage…",false)
+            command("montage","Intensity montage…",false)
         ]),
         branch("plot","Plot",[branch("objectPlots","Object",[
             command("fit","Intensity fit…",false),command("scan","Midline scan…",false)

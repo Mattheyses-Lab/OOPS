@@ -1,5 +1,6 @@
-function result = displayEditor(project,request)
+function result = displayEditor(project,request,readAuxiliaryPlane)
 %DISPLAYEDITOR Read and edit the model-backed appearance of an image domain.
+    if nargin < 3, readAuxiliaryPlane = @(assignment) assignment.getPlane(); end
     domain = string(request.domain);
     if ~ismember(domain,["Intensity","Order","Azimuth","Mask"])
         error('oops:html:UnknownDisplayDomain','Unknown image display domain.');
@@ -67,7 +68,7 @@ function result = displayEditor(project,request)
                 values = oops.analysis.Analyzer.ensureAverageIntensity(image);
             else
                 assignment = image.getAuxiliaryChannel(id);
-                if ~isempty(assignment), values = assignment.getPlane(); end
+                if ~isempty(assignment), values = readAuxiliaryPlane(assignment); end
             end
         elseif domain == "Order"
             values = image.Order;

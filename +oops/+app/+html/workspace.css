@@ -37,7 +37,6 @@
     white-space: nowrap;
 }
 .check-tree button:hover:not(:disabled) { background: transparent; }
-#plot-settings { display: grid; gap: 6px; }
 .content-pane[data-active="true"] > .pane-bar { box-shadow: inset 0 -2px var(--accent); }
 .pane-message { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .log-console .log-body { grid-template-columns: minmax(0,1fr); }
@@ -49,7 +48,9 @@ input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
 #display-panel .limit-fields input,
 .settings-editors input[type="text"],
+.workspace-menu-dialog input[type="text"],
 .color-picker-popover input:is([type="text"], [type="number"]) {
+    appearance: none;
     border: 1px solid var(--border);
     border-radius: 4px;
     padding: 4px 6px;
@@ -90,16 +91,22 @@ body.no-project { grid-template-rows: auto 1fr; }
     padding-inline: 4px;
 }
 
-.rail-icon {
+.rail-button .rail-icon[data-icon] {
     display: block;
     width: 24px;
     height: 24px;
-    margin: auto;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+}
+
+.viewport-icon-button > :is([data-icon], .oops-viewport-icon) {
+    display: block;
+    width: 23px;
+    height: 23px;
+}
+
+.oops-viewport-icon svg {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
 .check-tree li { position: relative; }
@@ -126,6 +133,12 @@ body.no-project { grid-template-rows: auto 1fr; }
 .check-tree .drop-before::after { top: 0; }
 .check-tree .drop-after::after { bottom: 0; }
 
+.tree-context-menu {
+    z-index: 4;
+    max-height: min(430px,85vh);
+    overflow: auto;
+}
+
 .tree-context-menu hr {
     width: 100%;
     border: 0;
@@ -147,7 +160,7 @@ body.no-project { grid-template-rows: auto 1fr; }
 }
 
 /* Align the protected label's edit button with rows that have a grip. */
-#labels li[data-id="unlabeled"] .tree-edit {
+.check-tree li[data-protected="true"] .tree-edit {
     margin-inline-end: 28px;
 }
 
@@ -263,3 +276,287 @@ body.no-project { grid-template-rows: auto 1fr; }
     margin: auto;
     pointer-events: none;
 }
+
+/* Small object viewers keep output in their context menu to save toolbar space. */
+.object-viewport .image-viewport-toolbar button:is([aria-label="Copy image as SVG"], [aria-label="Export image"]) {
+    display: none;
+}
+
+.oops-workspace-dialog {
+    --dialog-radius: 8px;
+    --dialog-border-width: 1px;
+    border: var(--dialog-border-width) solid var(--border);
+    border-radius: var(--dialog-radius);
+    background: var(--surface);
+    color: var(--text);
+    padding: 0;
+    overflow: visible;
+}
+
+.oops-workspace-dialog > h2,
+.oops-workspace-dialog > main > :is(h2, header) {
+    border-start-start-radius: calc(var(--dialog-radius) - var(--dialog-border-width));
+    border-start-end-radius: calc(var(--dialog-radius) - var(--dialog-border-width));
+}
+
+.oops-workspace-dialog::backdrop { background: rgb(0 0 0 / 50%); }
+.oops-workspace-dialog button:not(.check-tree button) { border-color: var(--border); }
+.oops-workspace-dialog :is([data-apply],#apply-import) { background: var(--accent); color: var(--accent-text,white); }
+.collection-dialog { width: min(440px,calc(100vw - 32px)); }
+.collection-dialog .collection-manager { height: min(510px,calc(100vh - 32px)); }
+
+.channel-import-dialog {
+    --import-preview-side: min(500px, max(100px, calc(100vh - 402px)), calc(100vw - 48px));
+    width: min(calc(var(--import-preview-side) + 10px),calc(100vw - 32px));
+}
+.channel-import-dialog[data-columns="2"] {
+    --import-preview-side: min(500px, max(100px, calc(100vh - 402px)), calc((100vw - 49px) / 2));
+    width: min(calc(2 * var(--import-preview-side) + 15px),calc(100vw - 32px));
+}
+.channel-import-dialog > h2 {
+    margin: 0;
+    padding: 8px 10px;
+    font-size: 14px;
+    background: var(--raised);
+}
+.channel-import-dialog .import-layout { height: calc(var(--import-preview-side) + 327px); }
+
+.mask-pairing { display: grid; gap: 10px; padding: 12px; }
+.mask-pairing h2 { margin: 0; font-size: 15px; }
+.mask-pairing .display-fields { max-height: calc(100vh - 195px); overflow: auto; }
+.mask-pairing footer { display: flex; justify-content: flex-end; gap: 6px; }
+
+.workspace-menu-dialog {
+    width: min(630px, calc(100vw - 32px));
+}
+.workspace-menu-dialog:is(.menu-runtime,.menu-image-export,.menu-image-view,.menu-plot-view) {
+    width: min(960px, calc(100vw - 32px));
+}
+.workspace-menu-dialog main {
+    display: grid;
+    grid-template-rows: auto minmax(0,1fr) auto auto;
+    max-height: calc(100dvh - 36px);
+}
+.workspace-menu-dialog h2 {
+    margin: 0;
+    padding: 10px 12px;
+    font-size: 14px;
+    background: var(--raised);
+}
+.workspace-menu-dialog main > section {
+    overflow: auto;
+    min-height: 0;
+    padding: 12px;
+}
+.workspace-menu-dialog h3 { margin: 0 0 8px; font-size: 13px; }
+.workspace-menu-dialog p { margin: 0 0 8px; }
+.workspace-menu-dialog [role="status"]:not(:empty) { padding: 0 12px 8px; }
+.workspace-menu-dialog footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+    padding: 8px 12px;
+}
+.workspace-menu-dialog footer button { min-width: 70px; min-height: 26px; }
+.workspace-menu-dialog :is(.menu-recipe-rows,.menu-form) {
+    display: grid;
+    gap: 8px;
+}
+.workspace-menu-dialog .menu-form { grid-template-columns: repeat(auto-fit,minmax(170px,1fr)); }
+.workspace-menu-dialog label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.workspace-menu-dialog label:has(> input[type="checkbox"]) {
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: flex-end;
+}
+.workspace-menu-dialog input:not([type="checkbox"]) {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+.workspace-menu-dialog .menu-recipe-row {
+    display: grid;
+    grid-template-columns: minmax(120px,2fr) minmax(70px,1fr) minmax(75px,1fr) 76px;
+    align-items: center;
+    gap: 6px;
+}
+.workspace-menu-dialog.menu-image-export .menu-recipe-row {
+    grid-template-columns: minmax(0,2fr) repeat(3,minmax(0,1fr)) minmax(62px,max-content) minmax(0,150px);
+}
+.menu-image-export .menu-recipe-rows { overflow-x: hidden; }
+.menu-image-export .menu-recipe-row .display-dropdown > button {
+    padding-inline: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+}
+.workspace-menu-dialog.menu-image-export .menu-row-actions > button {
+    padding-inline: 5px;
+    min-width: 0;
+}
+.workspace-menu-dialog main > .menu-recipe-body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+}
+.menu-recipe-body > :is(p,label) { flex: none; }
+.menu-recipe-grid {
+    --recipe-row-height: 32px;
+    --recipe-row-gap: 8px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+.workspace-menu-dialog .menu-recipe-heading {
+    flex: none;
+    overflow-y: hidden;
+    padding-block: 6px;
+    border-bottom: 1px solid var(--border);
+    font-weight: 650;
+}
+.workspace-menu-dialog .menu-recipe-rows {
+    align-content: start;
+    box-sizing: border-box;
+    grid-auto-rows: var(--recipe-row-height);
+    gap: var(--recipe-row-gap);
+    max-height: calc(6 * var(--recipe-row-height) + 5 * var(--recipe-row-gap) + 6px);
+    min-height: 0;
+    overflow-y: auto;
+    padding-top: 6px;
+}
+.menu-recipe-grid > :is(.menu-recipe-heading,.menu-recipe-rows) { scrollbar-gutter: stable; }
+.menu-recipe-grid + label,
+.workspace-menu-dialog fieldset { margin-top: 10px; }
+.workspace-menu-dialog:is(.menu-image-export,.menu-filters,.menu-clustering) footer button:first-child {
+    margin-right: auto;
+}
+.workspace-menu-dialog dl {
+    margin: 0 0 14px;
+    display: grid;
+    grid-template-columns: minmax(0,max-content) max-content;
+    gap: 4px 16px;
+}
+.workspace-menu-dialog dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.menu-table-scroll { overflow: auto; margin-bottom: 14px; }
+.menu-table-scroll table { border-collapse: collapse; min-width: 100%; }
+.menu-table-scroll :is(th,td) {
+    border-bottom: 1px solid var(--border);
+    padding: 5px 8px;
+    white-space: nowrap;
+    text-align: left;
+}
+.menu-table-scroll th { background: var(--raised); }
+.workspace-menu-dialog .menu-graphic { height: min(460px,55vh); position: relative; }
+
+.workspace-menu-dialog.menu-progress { width: min(440px,calc(100vw - 32px)); }
+.workspace-menu-dialog.menu-progress progress { width: 100%; accent-color: var(--accent); }
+.workspace-menu-dialog.menu-progress p { white-space: pre-line; overflow-wrap: anywhere; }
+.workspace-menu-dialog .menu-row-actions { display: flex; gap: 5px; }
+.workspace-menu-dialog .menu-choice p { white-space: pre-line; }
+
+.workspace-menu-dialog .runtime-totals {
+    grid-template-columns: repeat(auto-fit,minmax(145px,1fr));
+    gap: 8px;
+}
+.runtime-totals > div {
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+}
+.workspace-menu-dialog .runtime-totals dd {
+    margin-top: 4px;
+    text-align: left;
+    font-size: 1.3em;
+    font-weight: 650;
+}
+.workspace-menu-dialog .runtime-breakdown { grid-template-columns: minmax(0,max-content) minmax(0,1fr); }
+.workspace-menu-dialog .runtime-breakdown dd { text-align: left; }
+.runtime-breakdown dd span { margin-inline-start: 8px; color: var(--muted); }
+
+.workspace-menu-dialog main > .menu-tab-body {
+    display: flex;
+    flex-direction: column;
+    height: min(380px,calc(100dvh - 160px));
+    min-height: 0;
+    padding: 0 12px;
+    overflow: hidden;
+}
+
+.menu-tab-list {
+    display: flex;
+    flex: none;
+    gap: 4px;
+    position: relative;
+    z-index: 1;
+    margin-bottom: -1px;
+    padding-top: 6px;
+    overflow-x: auto;
+}
+.workspace-menu-dialog .menu-tab-list button {
+    flex: none;
+    border-color: transparent;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+}
+.workspace-menu-dialog .menu-tab-list button[aria-selected="false"]:not(:hover) {
+    background: var(--strip);
+}
+.workspace-menu-dialog .menu-tab-list button[aria-selected="true"] {
+    background: var(--surface);
+    border-color: var(--border);
+    border-bottom-color: var(--surface);
+}
+
+.menu-tab-panel {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+}
+.workspace-menu-dialog .menu-tab-panel.menu-form {
+    grid-template-columns: minmax(0,1fr);
+    align-content: start;
+}
+.menu-tab-panel[hidden] { display: none; }
+
+
+.cluster-checklist {
+    max-height: 150px;
+    overflow-y: auto;
+    display: grid;
+    gap: 4px;
+}
+.cluster-checklist-actions {
+    display: flex;
+    gap: 5px;
+    margin-top: 8px;
+}
+
+.footer #project-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.footer #project-counts { white-space: nowrap; }
+#info-panel details > .image-inspector { padding: 8px; }
+.workspace-menu-dialog.menu-palette { width: min(360px,calc(100vw - 24px)); }
+.workspace-menu-dialog.menu-swarm-summary { width: min(920px,calc(100vw - 32px)); }
+.menu-palette-list { display: grid; gap: 4px; max-height: 230px; overflow: auto; margin: 6px 0; }
+.menu-palette-list button { display: grid; gap: 4px; text-align: left; }
+.menu-palette-list button span { display: block; height: 8px; border-radius: 2px; }
+
+.menu-image-export .menu-recipe-row > input[type="checkbox"] { justify-self: center; }
+body > .footer {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);
+}
+.footer #location { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.footer #project-path { text-align: center; }
+.footer #project-counts { text-align: right; overflow: hidden; text-overflow: ellipsis; }
+.footer #status:not(:empty) { grid-column: 1/-1; }
+.footer #status:empty { display: none; }
+.oops-workspace-dialog.menu-palette::backdrop { background: transparent; }

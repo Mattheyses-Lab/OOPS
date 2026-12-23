@@ -2,8 +2,9 @@
 % Copyright (C) 2026 William Dean
 % SPDX-License-Identifier: GPL-3.0-or-later
 
-function spec = measurementPlot(project,spec,swarm)
+function [spec,groupNames,yData] = measurementPlot(project,spec,swarm,summaryOnly)
 %MEASUREMENTPLOT Render project measurements with stable object IDs in each trace.
+    if nargin < 4, summaryOnly = false; end
     domain = "ScatterPlot";
     if swarm, domain = "SwarmPlot"; end
     settings = project.Settings.(domain);
@@ -30,6 +31,8 @@ function spec = measurementPlot(project,spec,swarm)
         yData{k} = y(keep);
         partitions(k).Objects = members(keep);
     end
+    groupNames = string({partitions.Name});
+    if summaryOnly, return; end
     allY = vertcat(yData{:});
     if isempty(allY)
         spec.layout.annotations = struct('text',"No measured objects in this scope", ...

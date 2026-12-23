@@ -11,6 +11,7 @@ function applied = manageProjectCollection(project,parent,kind,options)
         kind (1,1) string {mustBeMember(kind,["Groups","Labels","Channels"])}
         options.BeginApply (1,1) function_handle = @() []
         options.AfterApply (1,1) function_handle = @() []
+        options.Confirm = []
         options.Dialog (1,1) function_handle = @oops.app.collectionManagerDialog
     end
 
@@ -275,9 +276,13 @@ function applied = manageProjectCollection(project,parent,kind,options)
                     auxiliary = auxiliary+a;
                 end
                 if primary > 0
-                    uialert(parent,sprintf(['The selected channels are primary ' ...
-                        'channels for %d image(s) and cannot be deleted.'],primary), ...
-                        'Channels are in use','Icon','warning');
+                    message = sprintf(['The selected channels are primary ' ...
+                        'channels for %d image(s) and cannot be deleted.'],primary);
+                    if isempty(options.Confirm)
+                        uialert(parent,message,'Channels are in use','Icon','warning');
+                    else
+                        options.Confirm(message,false);
+                    end
                     confirmed = false;
                     return;
                 end
@@ -290,6 +295,10 @@ function applied = manageProjectCollection(project,parent,kind,options)
                 end
         end
 
+        if ~isempty(options.Confirm)
+            confirmed = options.Confirm(message,true);
+            return;
+        end
         answer = uiconfirm(parent,message,'Apply collection changes?', ...
             'Options',{'Apply','Cancel'},'DefaultOption','Cancel', ...
             'CancelOption','Cancel','Icon','warning');

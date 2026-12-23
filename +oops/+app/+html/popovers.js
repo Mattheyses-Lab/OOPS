@@ -1,11 +1,13 @@
 /* Object-Oriented Polarization Software (OOPS)
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-function createAnchoredPopover(panel,focusTarget,allowOutside=()=>false,onClose=()=>{}) {
+function createAnchoredPopover(panel,focusTarget,allowOutside=()=>false,onClose=()=>{},host=document.body) {
     let anchor, placement;
     panel.classList.add("oops-popover");
     panel.hidden = true;
-    document.body.append(panel);
+    host.append(panel);
+    const listener = new AbortController();
+    if (host instanceof HTMLDialogElement) host.addEventListener("close",()=>listener.abort(),{once:true});
 
     function position() {
         if (!anchor) return;
@@ -44,19 +46,47 @@ function createAnchoredPopover(panel,focusTarget,allowOutside=()=>false,onClose=
 
     document.addEventListener("pointerdown",event=>{
         if (anchor && !panel.contains(event.target) && !anchor.contains(event.target) && !allowOutside(event.target)) close(false);
-    });
+    },{signal:listener.signal});
     document.addEventListener("keydown",event=>{
         if (anchor && event.key === "Escape" && !event.defaultPrevented && !allowOutside(event.target,event)) {
             close();
             event.preventDefault();
         }
-    });
-    document.addEventListener("scroll",position,true);
-    window.addEventListener("resize",position);
+    },{signal:listener.signal});
+    document.addEventListener("scroll",position,{capture:true,signal:listener.signal});
+    window.addEventListener("resize",position,{signal:listener.signal});
     return {open,close,get isOpen() { return Boolean(anchor); }};
 }
 
-function createTreeEditor(send) {
+function mountWorkspaceColorPicker(input,label,host=document.body) {
+    // The shared picker uses the input only as a value store. A hidden input
+    // has no native picker and cannot be activated by a label.
+    if (!input.id) input.id = "workspace-color-"+(++mountWorkspaceColorPicker.serial);
+    // MATLABX reads input.labels during setup. A type=hidden input returns null.
+    input.type = "text";
+    createHTMLColorPicker(input);
+    input.type = "hidden";
+    const trigger = input.nextElementSibling;
+    label.htmlFor = trigger.id;
+    trigger.setAttribute("aria-label",label.textContent.trim());
+
+    // Native modal dialogs make body-owned popups inert.
+    const popup = document.body.lastElementChild;
+    if (host !== document.body) {
+        host.append(popup);
+        host.addEventListener("keydown",event=>{
+            if (event.key !== "Escape" || popup.hidden) return;
+            event.preventDefault();
+            event.stopPropagation();
+            trigger.click();
+            trigger.focus();
+        },true);
+    }
+    return trigger;
+}
+mountWorkspaceColorPicker.serial = 0;
+
+function createTreeEditor(send,host=document.body) {
     const form = document.createElement("form");
     form.className = "tree-editor display-fields";
     form.setAttribute("role","dialog");
@@ -64,7 +94,7 @@ function createTreeEditor(send) {
         <label for="tree-edit-name">Name</label><input id="tree-edit-name" required>
         <div class="display-fields" data-label-id><label for="tree-edit-id">ID</label><input id="tree-edit-id"></div>
         <div class="display-fields" data-hotkey><label for="tree-edit-hotkey">Hotkey</label><input id="tree-edit-hotkey" maxlength="1" pattern="[A-Za-z0-9]"></div>
-        <label for="tree-edit-color">Color</label><input id="tree-edit-color" type="color">
+        <label for="tree-edit-color">Color</label><input id="tree-edit-color" type="hidden" value="#000000">
         <div class="display-fields" data-calibrations hidden>
             <label for="tree-edit-calibrations">Calibrations</label>
             <div class="display-dropdown"><button type="button" id="tree-edit-calibrations" aria-haspopup="dialog" aria-expanded="false"></button></div>
@@ -79,21 +109,25 @@ function createTreeEditor(send) {
     const apply = form.querySelector('[type="submit"]');
     const calibrationButton = form.querySelector("#tree-edit-calibrations");
     const calibrationSection = form.querySelector("[data-calibrations]");
+    if (host !== document.body) {
+        for (const label of form.querySelectorAll("label[for]")) label.htmlFor = "modal-"+label.htmlFor;
+        for (const field of form.querySelectorAll("[id]")) field.id = "modal-"+field.id;
+    }
     const checklist = document.createElement("div");
     checklist.className = "calibration-checklist display-fields";
     checklist.setAttribute("role","dialog");
     checklist.setAttribute("aria-label","Group calibrations");
     checklist.tabIndex = -1;
-    const calibrationPopup = createAnchoredPopover(checklist,checklist);
+    const calibrationPopup = createAnchoredPopover(checklist,checklist,undefined,undefined,host);
     const popover = createAnchoredPopover(form,name,(target,event)=>Boolean(
         checklist.contains(target) || target.closest?.(".color-picker-popover") ||
         (event?.key === "Escape" && (calibrationPopup.isOpen ||
             document.querySelector(".color-picker-popover:not([hidden])")))),
-        ()=>calibrationPopup.close(false));
+        ()=>calibrationPopup.close(false),host);
     calibrationButton.onclick = ()=>calibrationPopup.isOpen ?
         calibrationPopup.close() : calibrationPopup.open(calibrationButton);
     checklist.addEventListener("change",updateCalibrationCaption);
-    createHTMLColorPicker(color);
+    mountWorkspaceColorPicker(color,form.querySelector('label[for$="tree-edit-color"]'),host);
     let editing, serial = 0;
 
     function resetError() {

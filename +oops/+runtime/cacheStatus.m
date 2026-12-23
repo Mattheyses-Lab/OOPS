@@ -31,6 +31,8 @@ OrderMiB = zeros(n,1);
 AzimuthMiB = zeros(n,1);
 AuxiliarySourcesLoaded = zeros(n,1);
 AuxiliaryMiB = zeros(n,1);
+loadedAuxiliary = matlabx.image.Image5D.empty(0,1);
+auxiliaryProjectMiB = 0;
 
 % Inspect each image without loading any source or reconstructing any output.
 for k = 1:n
@@ -58,22 +60,36 @@ for k = 1:n
     OrderMiB(k) = arrayMiB(image.Order);
     AzimuthMiB(k) = arrayMiB(image.Azimuth);
 
+    % Multiple channels can reference one resident image source.
+    loadedForImage = matlabx.image.Image5D.empty(0,1);
     for assignment = reshape(image.AuxiliaryChannels,1,[])
-
-        if assignment.Input.IsLoaded
-            AuxiliarySourcesLoaded(k) = AuxiliarySourcesLoaded(k)+1;
-            AuxiliaryMiB(k) = AuxiliaryMiB(k)+ ...
-                oops.runtime.CacheManager.imageBytes(assignment.Input)/(1024^2);
+        input = assignment.Input;
+        if ~input.IsLoaded || any(loadedForImage == input), continue; end
+        loadedForImage(end+1,1) = input; %#ok<AGROW>
+        bytesMiB = oops.runtime.CacheManager.imageBytes(input)/(1024^2);
+        AuxiliaryMiB(k) = AuxiliaryMiB(k)+bytesMiB;
+        if ~any(loadedAuxiliary == input)
+            loadedAuxiliary(end+1,1) = input; %#ok<AGROW>
+            auxiliaryProjectMiB = auxiliaryProjectMiB+bytesMiB;
         end
-
     end
+    AuxiliarySourcesLoaded(k) = numel(loadedForImage);
 end
 
 TotalMiB = RawMiB+CorrectedMiB+AverageMiB+EnhancedMiB+MaskMiB+ ...
     OrderMiB+AzimuthMiB+AuxiliaryMiB;
 
+cache = project.CacheManager.summary();
+% Pinned stacks are stored outside the corrected-stack LRU.
+summary = struct('RawMiB',sum(RawMiB), ...
+    'CorrectedMiB',cache.CorrectedStackMiB+cache.PinnedCorrectedStackMiB, ...
+    'CalibrationMiB',cache.CalibrationMiB,'AuxiliaryMiB',auxiliaryProjectMiB, ...
+    'AnalysisMiB',sum(AverageMiB+EnhancedMiB+MaskMiB+OrderMiB+AzimuthMiB), ...
+    'ImageCount',n,'RawImageCount',nnz(RawLoaded),'CorrectedImageCount',nnz(CorrectedCached), ...
+    'AuxiliarySourceCount',numel(loadedAuxiliary));
+
 status = struct( ...
-    'Cache',project.CacheManager.summary(), ...
+    'Summary',summary,'Cache',cache, ...
     'Images',table(groups,Image,RawLoaded,RawMiB,CorrectedCached,CorrectedMiB, ...
         AverageMiB,EnhancedMiB,MaskMiB,OrderMiB,AzimuthMiB, ...
         AuxiliarySourcesLoaded,AuxiliaryMiB,TotalMiB, ...

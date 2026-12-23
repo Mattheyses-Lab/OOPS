@@ -1,4 +1,4 @@
-function plan = channelImportDialog(parent,kind,inputs,targets,names,mappings,registry,style,averagePreview)
+function plan = channelImportDialog(kind,inputs,targets,names,mappings,registry,averagePreview,showDialog,emit,closeDialog)
 %CHANNELIMPORTDIALOG Review input mappings with square, toolbar-free previews.
     plan = [];
     auxiliary = kind == "auxiliary";
@@ -14,38 +14,18 @@ function plan = channelImportDialog(parent,kind,inputs,targets,names,mappings,re
     tables = cellfun(@table2struct,mappings,'UniformOutput',false);
     catalog = struct('Kind',kind,'Files',{cellstr(names)},'Targets',{cellstr(targetNames)}, ...
         'Mappings',{tables},'Definitions',definitions,'Colors',{cellstr(matlabx.image.componentColorNames())});
-    folder = fileparts(mfilename('fullpath'));
-    script = "const importCatalog = " + string(jsonencode(catalog)) + ";" + newline + ...
-        string(fileread(fullfile(folder,'channelImport.js')));
-    document = matlabx.ui.html.document(string(fileread(fullfile(folder,'channelImport.html'))), ...
-        Styles=string(fileread(fullfile(folder,'channelImport.css'))),Scripts=script, ...
-        Theme=oops.config.themes.Preset.sharedTheme(style));
-
-    screen = get(groot,'ScreenSize');
-    fixedHeight = 327; % List, preview heading, mappings, actions, gaps, and padding.
-    side = max(120,floor(min([500,(screen(3)-95)/columns,screen(4)-120-fixedHeight])));
-    width = columns*side+10+(columns-1)*5;
-    dialog = uifigure(Name=title,Position=[0 0 width side+fixedHeight],Visible="off", ...
-        Theme=style.MATLABTheme,WindowStyle="modal",CloseRequestFcn=@(source,~) uiresume(source));
-    cleanup = onCleanup(@() delete(dialog)); %#ok<NASGU>
-    grid = uigridlayout(dialog,[1 1],Padding=0);
-    view = uihtml(grid,HTMLSource=document,HTMLEventReceivedFcn=@receive);
     sourcePixels = [];
     sourceKey = [];
     targetIndex = 0;
     targetPNG = "";
-    oops.app.centerDialog(dialog);
-    dialog.Visible = "on";
     oops.Log.INFO(title+" dialog ready.");
-    uiwait(dialog);
-    clear cleanup
+    showDialog("channel-import",title,catalog,@receive);
 
-    function receive(~,event)
-        data = event.HTMLEventData;
+    function receive(event,data)
         try
-            switch string(event.HTMLEventName)
+            switch event
                 case "cancel"
-                    uiresume(dialog);
+                    closeDialog();
                 case "preview"
                     final = struct('Request',data.request);
                     if auxiliary && data.targetKnown ~= data.target
@@ -68,7 +48,7 @@ function plan = channelImportDialog(parent,kind,inputs,targets,names,mappings,re
                         sourceKey = key;
                     end
                     final.SourcePNG = previewPNG(sourcePixels,string(data.color));
-                    sendEventToHTMLSource(view,"preview",final);
+                    emit("preview",final);
                 case "apply"
                     draft = jsondecode(data);
                     nextMappings = mappings;
@@ -90,11 +70,11 @@ function plan = channelImportDialog(parent,kind,inputs,targets,names,mappings,re
                     if isempty(plan) && auxiliary
                         error('oops:app:NoAuxiliaryChannels','Check at least one auxiliary channel to import.');
                     end
-                    uiresume(dialog);
+                    closeDialog();
             end
         catch exception
             oops.Log.EXCEPTION(exception);
-            sendEventToHTMLSource(view,"status",exception.message);
+            emit("status",exception.message);
         end
     end
 end

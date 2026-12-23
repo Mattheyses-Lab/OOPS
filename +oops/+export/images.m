@@ -73,7 +73,12 @@ for k = 1:numel(manifest)
         clear cleanupData
         deleteImage(data);
     else
-        imwrite(im2uint8(data),destination,'png');
+        if isempty(item.MaskFcn)
+            imwrite(im2uint8(data),destination,'png');
+        else
+            alpha = uint8(item.MaskFcn()).*uint8(255);
+            imwrite(im2uint8(data),destination,'png','Alpha',alpha);
+        end
     end
     exported = exported+1;
 end

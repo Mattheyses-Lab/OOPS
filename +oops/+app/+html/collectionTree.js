@@ -6,9 +6,9 @@ function normalizeTreeItems(value) {
 }
 
 function collectionIcon(name) {
-    const icon = new DOMParser().parseFromString(workspaceCatalog.RailIcons[name],"image/svg+xml").documentElement;
-    icon.setAttribute("aria-hidden","true");
-    return icon;
+    const slot = document.createElement("span");
+    setHTMLIcon(slot,name);
+    return slot;
 }
 
 function renderCollectionTree(tree,kind,items,current,checked,send,getModel,treeEditor,objectRows,selectable=kind !== "channel") {
@@ -19,6 +19,21 @@ function renderCollectionTree(tree,kind,items,current,checked,send,getModel,tree
     const editable = ["group","label","channel"].includes(kind);
     const checkedIDs = new Set(normalizeTreeItems(checked));
     const focusID = rows.some(row => row.ID === previous) ? previous : current || rows[0]?.ID;
+    const contentKey = JSON.stringify(rows);
+    if (tree.collectionContentKey === contentKey) {
+        for (const row of tree.children) {
+            const id = row.dataset.id;
+            if (selectable) {
+                const marked = checkedIDs.has(id);
+                row.setAttribute("aria-selected",String(id === current));
+                row.setAttribute("aria-checked",String(marked));
+                row.querySelector('input[type="checkbox"]').checked = marked;
+            }
+            row.tabIndex = id === focusID ? 0 : -1;
+        }
+        return;
+    }
+    tree.collectionContentKey = contentKey;
     const fragment = document.createDocumentFragment();
     objectRows?.clear();
     for (const item of rows) {
@@ -37,10 +52,10 @@ function renderCollectionTree(tree,kind,items,current,checked,send,getModel,tree
         check.tabIndex = -1;
         check.checked = checkedIDs.has(item.ID);
         check.setAttribute("aria-label",`Check ${item.Name}`);
-        const data = {kind,id:item.ID,image:getModel().ImageID};
-        const toggle = () => send("toggle",data);
+        const context = ()=>({kind,id:item.ID,image:getModel().ImageID});
+        const toggle = () => send("toggle",context());
         const activate = () => {
-            if (selectable && row.getAttribute("aria-selected") !== "true") send("activate",data);
+            if (selectable && row.getAttribute("aria-selected") !== "true") send("activate",context());
             else row.focus({preventScroll:true});
         };
         const edit = () => treeEditor.open(kind,item,row.querySelector(".tree-edit"),normalizeTreeItems(getModel().Calibrations));
@@ -94,7 +109,7 @@ function renderCollectionTree(tree,kind,items,current,checked,send,getModel,tree
         if (editable && row.dataset.protected !== "true") {
             const grip = document.createElement("span");
             grip.className = "tree-grip";
-            grip.append(collectionIcon("drag_grip"));
+            grip.append(collectionIcon("drag-grip"));
             grip.title = "Drag to reorder";
             grip.draggable = true;
             grip.setAttribute("aria-hidden","true");

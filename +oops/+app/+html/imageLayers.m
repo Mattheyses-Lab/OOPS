@@ -1,5 +1,6 @@
-function objects = imageLayers(image)
+function objects = imageLayers(image,includeRings)
 %IMAGELAYERS Describe overlays in full-image pixel-edge coordinates.
+    if nargin < 2, includeRings = true; end
     objects = repmat(struct('ID',"",'Name',"",'Box',[],'LabelColor',"",'Rings',{{}}),size(image.Objects));
     for k = 1:numel(image.Objects)
         object = image.Objects(k);
@@ -8,12 +9,12 @@ function objects = imageLayers(image)
         if ~isempty(label)
             color = string(sprintf('#%02X%02X%02X',round(255*label.Color)));
         end
+        rings = {};
+        if includeRings, rings = boundaryRings(object.getBoundaryVertices()); end
         objects(k) = struct('ID',object.ID,'Name',object.Name, ...
             'Box',object.BoundingBox - [0.5 0.5 0 0],'LabelColor',color, ...
-            'Rings',{boundaryRings(object.getBoundaryVertices())});
+            'Rings',{rings});
     end
-
-
 end
 
 function rings = boundaryRings(vertices)

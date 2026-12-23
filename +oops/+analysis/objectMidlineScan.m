@@ -1,6 +1,7 @@
-function [distance,profiles] = objectMidlineScan(object,sources,settings)
+function [distance,profiles] = objectMidlineScan(object,sources,settings,readAuxiliaryPlane)
 %OBJECTMIDLINESCAN Sample object-only order and intensity along its midline.
 
+if nargin < 4, readAuxiliaryPlane = @(assignment) assignment.getPlane(); end
 points = object.Midline;
 if ~oops.analysis.hasUsableMidline(points)
     error('oops:plot:NoMidline','The active object has no usable midline.');
@@ -20,6 +21,9 @@ for k = 1:numel(sources)
             if isfield(image.Results,'AverageIntensity')
                 values = image.Results.AverageIntensity;
             end
+        otherwise
+            assignment = image.getAuxiliaryChannel(extractAfter(sources(k),"Auxiliary:"));
+            values = readAuxiliaryPlane(assignment);
     end
     if isempty(values)
         error('oops:plot:MissingScanData','%s data is unavailable for this object.',sources(k));

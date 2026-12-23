@@ -57,16 +57,12 @@
   <div class="sidebar-resizer" data-resize-side="left" role="separator" aria-label="Resize project browser" aria-orientation="vertical" tabindex="0"></div>
   <div class="views" id="views"></div>
   <div class="sidebar-resizer" data-resize-side="right" role="separator" aria-label="Resize settings" aria-orientation="vertical" tabindex="0"></div>
-  <aside id="settings" class="panel right-panel">
-    <h2 id="active-pane">Pane 1</h2>
-    <div id="image-settings" class="display-fields">
-      <label class="overlay-check"><input type="checkbox" id="mask-visible" disabled> Show mask</label>
-    </div>
-    <div id="plot-settings" class="plot-controls" hidden>
-      <button id="configure-plot">Plot settings…</button>
-      <button id="copy-plot">Copy plot</button>
-      <button id="export-plot">Export SVG…</button>
-    </div>
+  <aside id="info-panel" class="panel right-panel" aria-labelledby="info-panel-title" hidden>
+    <h2 id="info-panel-title">Summary</h2>
+    <details open><summary>Project</summary><div class="image-inspector" data-summary="Project"></div></details>
+    <details><summary>Group</summary><div class="image-inspector" data-summary="Group"></div></details>
+    <details><summary>Image</summary><div class="image-inspector" data-summary="Image"></div></details>
+    <details><summary>Object</summary><div class="image-inspector" data-summary="Object"></div></details>
   </aside>
   <aside id="scatter-panel" class="panel right-panel" aria-labelledby="scatter-panel-title" hidden>
     <h2 id="scatter-panel-title">Scatterplot</h2>
@@ -97,8 +93,8 @@
     <div class="settings-editors" data-settings-domain="ObjectSelection"></div>
   </aside>
   <nav class="rail" data-rail="right" aria-label="Settings">
-    <button class="rail-button" title="Pane settings" aria-label="Pane settings" aria-controls="settings" aria-expanded="true"><span aria-hidden="true">⚙</span></button>
-    <button class="rail-button" title="Scatterplot settings" aria-label="Scatterplot settings" aria-controls="scatter-panel" aria-expanded="false" data-rail-icon="scatter"></button>
+    <button class="rail-button" title="Summary" aria-label="Summary" aria-controls="info-panel" aria-expanded="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m-1 0h2m-1-10v1"/></svg></button>
+    <button class="rail-button" title="Scatterplot settings" aria-label="Scatterplot settings" aria-controls="scatter-panel" aria-expanded="true" data-rail-icon="scatter"></button>
     <button class="rail-button" title="Swarmplot settings" aria-label="Swarmplot settings" aria-controls="swarm-panel" aria-expanded="false" data-rail-icon="swarm"></button>
     <button class="rail-button" title="Polar histogram settings" aria-label="Polar histogram settings" aria-controls="polar-panel" aria-expanded="false" data-rail-icon="polar"></button>
     <button class="rail-button" title="Intensity fit settings" aria-label="Intensity fit settings" aria-controls="fit-panel" aria-expanded="false" data-rail-icon="sinusoid"></button>
@@ -111,7 +107,7 @@
   <summary>Log</summary>
   <div class="log-body"><div class="log-entries" role="log" aria-label="OOPS log" tabindex="0"></div></div>
 </details>
-<footer class="footer"><span id="location"></span><span id="status" role="status"></span></footer>
+<footer class="footer"><span id="location"></span><span id="project-path"></span><span id="project-counts"></span><span id="status" role="status"></span></footer>
 <template id="pane-template">
   <section class="content-pane">
     <div class="pane-bar"><select data-content aria-label="Pane content"></select><span class="pane-message" role="status"></span></div>

@@ -17,7 +17,7 @@ function createWorkspaceSettings(roots,send) {
         BinCount: [12,24,48,96],
         WedgeFaceColorMode: ["flat","interp","custom"],
         WedgeEdgeColorMode: ["flat","interp","custom"],
-        Source: ["Order","Intensity","Order and Intensity"],
+        Source: ["Order","Intensity","Order and Intensity","Auxiliary","Auxiliary + order"],
         Interpolation: ["linear","nearest","cubic"],
         TickDirection: ["in","out","both","none"],
         FontUnits: ["points","pixels"],
@@ -38,6 +38,7 @@ function createWorkspaceSettings(roots,send) {
 
     function label(name) {
         if (name === "BoxType") return "Shape";
+        if (name === "WedgeFaceAlpha") return "Wedge opacity";
         if (Object.hasOwn(orientationLabels,name)) return orientationLabels[name];
         const words = name.replace(/([A-Z])([A-Z][a-z])/g,"$1 $2").replace(/([a-z])([A-Z])/g,"$1 $2");
         return words.split(" ").map((word,i)=>i === 0 || word.length === 1 ? word : word.toLowerCase()).join(" ");
@@ -173,7 +174,7 @@ function createWorkspaceSettings(roots,send) {
         caption.textContent = labelText;
         const checkbox = typeof value === "boolean";
         if (!items) {
-            input.type = color ? "color" : checkbox ? "checkbox" : "text";
+            input.type = color ? "hidden" : checkbox ? "checkbox" : "text";
             if (typeof value === "number") input.inputMode = "decimal";
         }
         const reset = optional || mode ? autoButton(labelText,()=>{
@@ -223,7 +224,10 @@ function createWorkspaceSettings(roots,send) {
         let painting = false;
         let previousOptions;
         if (items) dropdown = createHTMLDropdown(input,labelText);
-        if (color) createHTMLColorPicker(input);
+        if (color) {
+            input.value = "#000000";
+            mountWorkspaceColorPicker(input,caption);
+        }
         const paint = () => {
             const current = values[domain][name];
             if (items) {

@@ -24,7 +24,10 @@ function node = entry(label,value)
     text = "";
     if isempty(children) && ~isempty(value)
         if ischar(value) || isstring(value)
-            text = join(string(value(:)),newline);
+            lines = string(value);
+            text = join(lines(:),newline);
+        elseif isjava(value)
+            text = string(class(value));
         elseif (isnumeric(value) || islogical(value)) && numel(value) > 32
             text = join(string(size(value))," × ") + " " + class(value);
         else

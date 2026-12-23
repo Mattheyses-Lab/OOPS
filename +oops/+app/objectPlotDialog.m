@@ -38,7 +38,8 @@ if isFit
     field(5,"ShowAnnotations","Show mean peak marker");
     lineFields(5,"Annotations");
 else
-    field(1,"Source","Source",["Order","Intensity","Order and Intensity"]);
+    field(1,"Source","Source",["Order","Intensity","Order and Intensity","Auxiliary","Auxiliary + order"]);
+    field(1,"IncludeAuxiliary","Include auxiliary channels");
     field(1,"AlongStep","Along-midline spacing (px)");
     field(1,"CrossStep","Across-midline spacing (px)");
     field(1,"Width","Scan width (px)");

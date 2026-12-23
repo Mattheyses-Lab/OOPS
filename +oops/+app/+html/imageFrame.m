@@ -9,6 +9,8 @@ function [frame,pixels,map,compositePreview] = imageFrame(project,sourceID,reque
         frame.Message = "No active image";
         return;
     end
+    scale = image.PixelSize;
+    frame.Calibration = struct('Value',scale.X,'Unit',scale.UnitX);
     frame.LinkKey = image.ID;
     frame.ViewportKey = image.ID;
     if startsWith(sourceID,"Crop")
@@ -47,6 +49,26 @@ function [frame,pixels,map,compositePreview] = imageFrame(project,sourceID,reque
     frame.SourceSize = [size(pixels,2) size(pixels,1)];
 
     frame.Channel = stack.Components(c).Name;
+    frame.BitDepth = planeBitDepth(pixels);
+    frame.ExcitationPolarization = "";
+    switch sourceID
+        case "Corrected"
+            % The full corrected viewer puts the four analysis planes on C.
+            angleIndex = c;
+        case {"Input","Calibration","CropCorrected"}
+            locations = image.FrameLocations;
+            if sourceID ~= "Input" && ...
+                    ~isequal(frame.Counts,[image.Input.NumComponents image.Input.SizeZ image.Input.SizeT])
+                % The rendered stack falls back to four planes along T.
+                locations = [ones(4,2),(1:4)'];
+            end
+            angleIndex = find(all(locations == frame.Indices,2),1);
+        otherwise
+            angleIndex = [];
+    end
+    if ~isempty(angleIndex)
+        frame.ExcitationPolarization = string(image.PolarizationAngles(angleIndex)) + "°";
+    end
     frame.Integer = isinteger(pixels) || islogical(pixels);
     frame.DisplayDomain = "";
     frame.DisplayChannel = "";
@@ -88,6 +110,7 @@ function [frame,pixels,map,compositePreview] = imageFrame(project,sourceID,reque
                 'Planes',{samples},'Maps',{maps},'Limits',{limits});
         end
         rgb = oops.app.html.channelComposite(planes,maps,limits);
+        frame.BitDepth = "8-bit RGB";
         frame = oops.app.html.encodeFrame(frame,rgb,[],[],false);
     elseif size(pixels,3) ~= 3
         map = componentMap(info,c,sourceID);
@@ -95,6 +118,21 @@ function [frame,pixels,map,compositePreview] = imageFrame(project,sourceID,reque
     else
         frame = oops.app.html.encodeFrame(frame,pixels,[],[],false);
     end
+end
+
+function text = planeBitDepth(pixels)
+%PLANEBITDEPTH Describe scalar data or the RGB preview supplied to the viewer.
+    switch class(pixels)
+        case 'logical', text = "1-bit";
+        case {'uint8','int8'}, text = "8-bit";
+        case {'uint16','int16'}, text = "16-bit";
+        case {'uint32','int32'}, text = "32-bit";
+        case {'uint64','int64'}, text = "64-bit";
+        case 'single', text = "32-bit float";
+        case 'double', text = "64-bit float";
+        otherwise, text = "";
+    end
+    if size(pixels,3) == 3, text = "8-bit RGB"; end
 end
 
 function limits = componentLimits(info,index,pixels)

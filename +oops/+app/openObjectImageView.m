@@ -1,7 +1,9 @@
-function openObjectImageView(project,kind,owner)
+function openObjectImageView(project,kind,owner,options,present)
 %OPENOBJECTIMAGEVIEW Prepare a scalar overview or four-angle montage.
 
 if nargin < 3, owner = []; end
+if nargin < 4, options = []; end
+if nargin < 5, present = @showViewer; end
 settings = project.Settings;
 methods = ["Data range","Light contrast","Medium contrast","Strong contrast","Zero to max"];
 appearance = {'Appearance','Coloring','choice','Current LUT',["Current LUT","Tint"]};
@@ -9,9 +11,11 @@ tint = {'Tint','Tint color','color',[1 1 1]};
 if kind == "Montage"
     object = project.ActiveObject;
     if isempty(object), error('oops:app:NoActiveObject','Activate an object first.'); end
-    options = oops.app.withDialogFocus(owner,@matlabx.app.ParamsDialog.prompt,'Intensity montage', ...
+    if isempty(options)
+        options = oops.app.withDialogFocus(owner,@matlabx.app.ParamsDialog.prompt,'Intensity montage', ...
         {'Stack','Stack','choice','Corrected',["Corrected","Raw","Pixel-normalized"]}, ...
         {'Scaling','Scaling method','choice','Data range',methods},appearance,tint,Owner=owner);
+    end
     if isempty(options), return; end
     if string(options.Stack) == "Raw"
         input = object.Parent.Input;
@@ -30,11 +34,13 @@ if kind == "Montage"
     limits = displayRange(samples,string(options.Scaling));
     map = colorMap(settings,"Intensity",options);
     [canvas,dividers] = oops.render.tileObjectImages(tiles,[],4,false,limits);
-    showViewer("Intensity montage — "+object.Name,canvas,dividers,[],[],map,limits,settings.GUIStyle,owner);
+    present("Intensity montage — "+object.Name,canvas,dividers,[],[],map,limits,settings.GUIStyle,owner);
     return;
 end
 
-options = oops.app.withDialogFocus(owner,@oops.app.tiledOverviewDialog,methods,settings.GUIStyle);
+if isempty(options)
+    options = oops.app.withDialogFocus(owner,@oops.app.tiledOverviewDialog,methods,settings.GUIStyle);
+end
 if isempty(options), return; end
 domain = string(options.Domain);
 if domain == "Average intensity", domain = "Intensity"; end
@@ -65,7 +71,7 @@ else
 end
 map = colorMap(settings,domain,options);
 [pixels,dividers] = renderGroup(1);
-showViewer("Tiled overview",pixels,dividers,groupNames,@renderGroup,map,limits,settings.GUIStyle,owner);
+present("Tiled overview",pixels,dividers,groupNames,@renderGroup,map,limits,settings.GUIStyle,owner);
 
     function [pixels,dividers] = renderGroup(index)
         selected = groupIndex == index;

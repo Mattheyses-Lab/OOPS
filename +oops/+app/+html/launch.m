@@ -26,6 +26,7 @@ function fig = launch(options)
     displayRevision = 0;
     objectRevision = 0;
     geometryRevision = 0;
+    boundaryRevision = 0;
     plotScopeRevision = 0;
     measurementRevision = 0;
     orientationRevision = 0;
@@ -43,10 +44,16 @@ function fig = launch(options)
     imageMask = emptyMask();
     cropMask = emptyMask();
     frames = repmat(emptyPlane(),1,6);
+    lastRender = [];
+    displayReads = struct();
+    sourceCatalog = sources();
+    presetCatalog = presets();
     logger = oops.Log.get();
     ready = false;
-    inspector = [];
-    inspectorView = [];
+    projectListeners = event.listener.empty();
+    membership = [];
+    dialogHandler = [];
+    dialogID = 0;
     settings = currentSettings();
     theme = oops.config.themes.Preset.sharedTheme(settings.GUIStyle);
     assetFolder = fileparts(mfilename('fullpath'));
@@ -62,22 +69,20 @@ function fig = launch(options)
     colors = matlabx.image.componentColorNames();
     catalog = struct('Presets',{cellstr([definitions.Name])},'Themes',themeItems, ...
         'LUTs',luts,'Colors',{cellstr(colors)});
-    iconFolder = fullfile(assetFolder,'..','..','..','assets','icons','html');
-    for name = ["navigation","labels","layers","edit","drag-grip","sliders","mask","boundaries","scatter","swarm","polar","sinusoid","dual-line-plot","orientation"]
-        catalog.RailIcons.(replace(name,"-","_")) = string(fileread(fullfile(iconFolder,name+".svg")));
-    end
     commonScript = "const workspaceCatalog = " + string(jsonencode(catalog)) + ";" + newline + ...
         string(fileread(fullfile(assetFolder,'popovers.js'))) + newline + ...
         string(fileread(fullfile(assetFolder,'treeActions.js'))) + newline + ...
         string(fileread(fullfile(assetFolder,'collectionTree.js'))) + newline;
-    styles = string(fileread(fullfile(assetFolder,'workspace.css')));
-    managerScript = commonScript + string(fileread(fullfile(assetFolder,'collectionManager.js')));
-    script = commonScript + string(fileread(fullfile(assetFolder,'displayPanel.js'))) + newline + ...
-        string(fileread(fullfile(assetFolder,'settingsPanel.js'))) + newline + ...
-        string(fileread(fullfile(assetFolder,'segmentationPanel.js'))) + newline + ...
-        string(fileread(fullfile(assetFolder,'workspace.js')));
-    source = matlabx.ui.html.document(string(fileread(fullfile(assetFolder,'workspace.html'))), ...
-        Styles=styles,Scripts=script,IncludePlotly=true,Theme=theme);
+    styles = string(fileread(fullfile(assetFolder,'workspace.css'))) + newline + ...
+        string(fileread(fullfile(assetFolder,'channelImport.css')));
+    script = commonScript;
+    for asset = ["displayPanel","settingsPanel","segmentationPanel","collectionManager","channelImport","menuDialogs","workspaceDialogs","workspace"]
+        script = script + newline + string(fileread(fullfile(assetFolder,asset+".js")));
+    end
+    markup = string(fileread(fullfile(assetFolder,'workspace.html')));
+    importTemplate = string(fileread(fullfile(assetFolder,'channelImport.html')));
+    markup = replace(markup,"</body>",importTemplate+newline+"</body>");
+    source = matlabx.ui.html.document(markup,Styles=styles,Scripts=script,IncludePlotly=true,Theme=theme);
 
     fig = uifigure(Name="OOPS Workspace",Position=[100 100 1450 850],Visible="off");
     try
@@ -87,6 +92,7 @@ function fig = launch(options)
         subscription = addlistener(logger,'EntryAdded',@appendLog);
         fig.DeleteFcn = @release;
         fig.CloseRequestFcn = @closeWindow;
+        watchProjectState();
         reconcile();
         publish(true);
         oops.app.centerDialog(fig);
@@ -101,8 +107,15 @@ function fig = launch(options)
     %ONEVENT Dispatch browser actions to the existing OOPS model and workflows.
         data = event.HTMLEventData;
         name = string(event.HTMLEventName);
-        if isempty(project) && ~ismember(name,["ready","command","render"]), return; end
+        if isempty(project) && ~ismember(name,["ready","command","render","workspaceDialog"]), return; end
         try
+            if name == "workspaceDialog"
+                if ~isempty(dialogHandler) && data.ID == dialogID
+                    dialogHandler(string(data.Event),data.Payload);
+                end
+                return;
+            end
+            if ~isempty(dialogHandler) && name == "command", return; end
             switch name
                 case "ready"
                     ready = true;
@@ -138,7 +151,7 @@ function fig = launch(options)
                 case "treeMove"
                     moveTreeRow(data);
                 case "treeCommand"
-                    treeCommand(data,ancestor(origin,'figure'));
+                    treeCommand(data);
                 case "segmentationEdit"
                     editSegmentation(data);
                 case "render"
@@ -147,23 +160,54 @@ function fig = launch(options)
                     replyPixel(data);
                 case "inspect"
                     inspectImage(data.action);
+                case "inspectImage"
+                    image = oops.model.internal.resolve(imagesIn("Project"),string(data));
+                    if ~isempty(image)
+                        info = image.infoStruct();
+                        info.Metadata = image.Input.AllMetadata;
+                        showInspector(image.Name+" — Info",info,struct(),"properties");
+                    end
+                case "summaries"
+                    sendSummaries(string(data));
+                case "labelObjects"
+                    labelObjects(data);
+                case "palette"
+                    editPalette(data);
+                case "swarmSummary"
+                    showSwarmSummary(data);
                 case "displayEditor"
-                    result = oops.app.html.displayEditor(project,data);
+                    domain = string(data.domain);
+                    action = string(data.action);
+                    readKey = string(jsonencode({data.image,data.channel,revision,displayRevision}));
+                    if action == "read" && isfield(displayReads,domain) && displayReads.(domain).Key == readKey
+                        result = displayReads.(domain).Result;
+                    else
+                        result = oops.app.html.displayEditor(project,data,@readAuxiliaryPlane);
+                        if action == "read" && ~isempty(result)
+                            displayReads.(domain) = struct('Key',readKey,'Result',result);
+                        elseif isfield(displayReads,domain)
+                            displayReads = rmfield(displayReads,domain);
+                        end
+                    end
                     if ~isempty(result)
                         result.Request = data.request;
                         result.Domain = string(data.domain);
-                        action = string(data.action);
-                        if ismember(action,["limits","reset","auto","keepAuto","lock","method"])
-                            % Crop sources cache their display metadata along with pixels.
+                        if ismember(action,["limits","reset","auto","keepAuto","lock","method","mode","color","lut"])
+                            lastRender = [];
                             cropBundle = [];
                             result.LimitsChanged = true;
                             result.ImageID = string(data.image);
                             result.ChannelID = string(data.channel);
+                            result.EditAction = action;
                         end
                         send("displayEditor",scalarText(result));
-                        if ismember(action,["mode","color","lut"])
+                        if result.Domain == "Intensity" && action == "color"
+                            channel = project.Channels.findByID(string(data.channel));
+                            if ~isempty(channel), send("channelAppearance",scalarText(collectionItems(channel,false))); end
+                        end
+                        if result.Domain == "Azimuth" && ismember(action,["mode","color","lut"])
                             orientationRevision = orientationRevision+1;
-                            publish(true,false,false);
+                            send("orientationRevision",orientationRevision);
                         end
                     end
                 case "plotObject"
@@ -176,6 +220,8 @@ function fig = launch(options)
                     requestOrientationField(data);
                 case "boundaryState"
                     setBoundaryState(data);
+                case "boundaryGeometry"
+                    requestBoundaryGeometry(data);
                 case "lutPreviews"
                     previews = cell(1,numel(data));
                     for k = 1:numel(data)
@@ -189,11 +235,19 @@ function fig = launch(options)
                     send("lutPreviews",previews);
                 case "configurePlot"
                     configurePlot(string(data));
-                case "copySVG"
-                    clipboard('copy',char(data));
-                    send("status","SVG source copied.");
-                case "saveSVG"
-                    saveSVG(data);
+                case "graphicOutput"
+                    filename = oops.app.withDialogFocus(fig,@matlabx.ui.html.outputGraphic,data,Owner=fig);
+                    if string(data.action) == "copy"
+                        send("status","Graphic copied.");
+                    elseif filename ~= ""
+                        send("status","Exported " + filename);
+                    end
+                case "deleteViewportObjects"
+                    [objects,~] = treeScope("object",string(data.image));
+                    if ~isempty(objects)
+                        selected = objects(ismember(oops.model.internal.ids(objects),string(data.ids)));
+                        if ~isempty(selected), deleteTreeRows("object",selected,string(data.image)); end
+                    end
             end
         catch exception
             oops.Log.EXCEPTION(exception);
@@ -221,16 +275,17 @@ function fig = launch(options)
         if renderChanged
             revision = revision+1;
             frames = repmat(emptyPlane(),1,6);
+            lastRender = [];
         end
         hasProject = ~isempty(project);
         settings = currentSettings();
         data = struct('Name',"No project",'HasProject',hasProject,'CanSave',false, ...
-            'Revision',revision,'Presets',presets(), ...
+            'Revision',revision,'Presets',presetCatalog, ...
             'Themes',themeItems,'ThemeID',oops.config.themes.Preset.match(settings.GUIStyle.toStruct(),themes), ...
-            'ProjectObjectCount',0,'ProjectCheckedCount',0,'GroupObjectCount',0,'GroupCheckedCount',0, ...
+            'SourcePath',"",'Dirty',false,'Version',oops.Info.Version,'ImageCount',0,'HasImages',false,'ProjectObjectCount',0,'ProjectCheckedCount',0,'GroupObjectCount',0,'GroupCheckedCount',0, ...
             'DisplayChannels',[],'AuxiliaryChannelIDs',strings(1,0), ...
             'DisplayRevision',displayRevision,'PrimaryChannelID',"", ...
-            'Sources',sources(),'Groups',[],'GroupID',"", ...
+            'Sources',sourceCatalog,'Groups',[],'GroupID',"", ...
             'Images',[],'ImageID',"",'Objects',[],'ObjectID',"", ...
             'Labels',[],'LabelID',"",'CheckedLabels',[],'Channels',[],'OrientationAvailable',false, ...
             'PlotScopeRevision',plotScopeRevision,'MeasurementRevision',measurementRevision,'OrientationRevision',orientationRevision, ...
@@ -246,13 +301,19 @@ function fig = launch(options)
         group = project.ActiveGroup;
         image = project.ActiveImage;
         object = project.ActiveObject;
-        allImages = imagesIn("Project");
-        groupImages = imagesIn("Group");
+        counts = membershipCounts();
         data.Name = project.Name;
-        fig.Name = "OOPS — " + project.Name;
-        data.CanSave = all(arrayfun(@(im) im.Input.IsFileBacked,allImages));
-        [data.ProjectObjectCount,data.ProjectCheckedCount] = countObjects(allImages);
-        [data.GroupObjectCount,data.GroupCheckedCount] = countObjects(groupImages);
+        updateDirtyTitle();
+        data.SourcePath = project.SourcePath;
+        data.Dirty = project.HasUnsavedChanges;
+        data.ImageCount = counts.ImageCount;
+        data.HasImages = counts.ImageCount > 0;
+        data.CanSave = counts.CanSave;
+        data.ProjectObjectCount = sum(counts.Objects);
+        data.ProjectCheckedCount = sum(counts.Checked);
+        activeGroup = counts.GroupIDs == project.ActiveGroupID;
+        data.GroupObjectCount = sum(counts.Objects(activeGroup));
+        data.GroupCheckedCount = sum(counts.Checked(activeGroup));
         data.Groups = collectionItems(project.Groups,false);
         for k = 1:numel(project.Groups)
             data.Groups(k).CalibrationIDs = project.Groups(k).CalibrationIDs;
@@ -295,23 +356,25 @@ function fig = launch(options)
             data.OrientationAvailable = ~isempty(image.Azimuth) && ~isempty(image.Order);
             sameImage = ~isempty(imageLayers) && imageLayers.ImageID == image.ID;
             if geometryChanged || ~sameImage
-                objects = oops.app.html.imageLayers(image);
+                objects = oops.app.html.imageLayers(image,false);
                 imageMask = cacheMask(imageMask,image.ID,image.Mask);
                 geometryRevision = geometryRevision+1;
-                layerPatch = struct('ImageID',image.ID,'Revision',geometryRevision);
+                layerPatch = struct('ImageID',image.ID,'Revision',geometryRevision,'HasRings',false);
                 if ~sameImage
                     imageLayers = struct('ImageID',image.ID);
                 end
                 if ~sameImage || ~isequal(imageLayers.Objects,objects)
                     imageLayers.Objects = objects;
-                    imageLayers.BoundaryRevision = geometryRevision;
+                    boundaryRevision = boundaryRevision+1;
+                    imageLayers.BoundaryRevision = boundaryRevision;
                     layerPatch.Objects = objects;
-                    layerPatch.BoundaryRevision = geometryRevision;
+                    layerPatch.BoundaryRevision = boundaryRevision;
                 end
                 if ~sameImage || imageLayers.Mask.Key ~= imageMask.Payload.Key
                     imageLayers.Mask = imageMask.Payload;
                     layerPatch.Mask = imageLayers.Mask;
                 end
+                imageLayers.HasRings = false;
                 imageLayers.Revision = geometryRevision;
                 cropLayers = [];
             end
@@ -378,7 +441,47 @@ function fig = launch(options)
         newImageID = "";
         if ~isempty(image), newImageID = image.ID; end
         changed = oldImageID ~= newImageID;
-        publish(changed,changed,false);
+        publish(changed,changed,false,false);
+    end
+
+    function requestBoundaryGeometry(data)
+        if isempty(imageLayers) || imageLayers.HasRings || ...
+                imageLayers.ImageID ~= string(data.image) || geometryRevision ~= data.revision
+            return;
+        end
+        imageLayers.Objects = oops.app.html.imageLayers(project.ActiveImage);
+        imageLayers.HasRings = true;
+        boundaryRevision = boundaryRevision+1;
+        imageLayers.BoundaryRevision = boundaryRevision;
+        send("imageLayers",scalarText(struct('ImageID',imageLayers.ImageID, ...
+            'Revision',geometryRevision,'HasRings',true, ...
+            'BoundaryRevision',boundaryRevision,'Objects',imageLayers.Objects)));
+    end
+
+    function publishLabels()
+        if ~isempty(imageLayers) && ~isempty(project.ActiveImage) && ...
+                imageLayers.ImageID == project.ActiveImage.ID
+            objects = project.ActiveImage.Objects;
+            records = imageLayers.Objects;
+            changes = {};
+            for k = 1:numel(objects)
+                label = objects(k).Label;
+                color = "";
+                if ~isempty(label), color = string(sprintf('#%02X%02X%02X',round(255*label.Color))); end
+                if records(k).LabelColor == color, continue; end
+                records(k).LabelColor = color;
+                changes{end+1} = struct('ID',objects(k).ID,'Color',color); %#ok<AGROW>
+            end
+            if ~isempty(changes)
+                imageLayers.Objects = records;
+                boundaryRevision = boundaryRevision+1;
+                imageLayers.BoundaryRevision = boundaryRevision;
+                send("boundaryColors",scalarText(struct('ImageID',imageLayers.ImageID, ...
+                    'Revision',geometryRevision,'BoundaryRevision',boundaryRevision,'Changes',{changes})));
+            end
+        end
+        lastRender = [];
+        publish(false,false,false,true);
     end
 
     function publishObjectState(moved,selectionChanged)
@@ -397,8 +500,9 @@ function fig = launch(options)
             'CheckedObjects',{cellstr(image.SelectedObjectIDs)},'Location',location, ...
             'ObjectRevision',objectRevision,'GeometryRevision',geometryRevision);
         if selectionChanged
-            [~,data.ProjectCheckedCount] = countObjects(imagesIn("Project"));
-            [~,data.GroupCheckedCount] = countObjects(imagesIn("Group"));
+            counts = membershipCounts();
+            data.ProjectCheckedCount = sum(counts.Checked);
+            data.GroupCheckedCount = sum(counts.Checked(counts.GroupIDs == project.ActiveGroupID));
         end
         send("objectState",scalarText(data));
     end
@@ -437,8 +541,8 @@ function fig = launch(options)
                 openProject();
             case {"groups","labels","channels"}
                 kind = upper(extractBefore(id,2))+extractAfter(id,1);
-                if oops.app.withDialogFocus(fig,@oops.app.manageProjectCollection, ...
-                        project,fig,kind,Dialog=@showCollectionDraft)
+                if oops.app.manageProjectCollection(project,fig,kind, ...
+                        Dialog=@showCollectionDraft,Confirm=@confirmCollectionDraft)
                     reconcile();
                     publish(true);
                 end
@@ -459,26 +563,25 @@ function fig = launch(options)
                 importMasks();
             case "labelSelected"
                 labelSelected();
+            case {"selectProperty","labelProperty","deleteProperty"}
+                applyPropertyFilters(parts(1));
+            case "cluster"
+                clusterObjects();
             case "summary"
-                oops.export.Exporter.exportSummaryTables(project,Owner=fig);
+                [progress,cleaner] = browserProgress("Exporting summary tables"); %#ok<NASGU>
+                oops.export.Exporter.exportSummaryTables(project,Owner=fig,Progress=progress);
             case "images"
                 exportImages();
             case "run"
                 runAnalysis(parts(2));
             case "objects"
                 changeObjectSelection(parts(2),parts(3));
-            case {"fit","scan"}
-                settings = project.Settings.ObjectIntensityProfile;
-                kind = "Fit";
-                if id == "scan"
-                    kind = "Scan";
-                    settings = project.Settings.ObjectMidlineScan;
-                end
-                oops.app.openObjectPlot(project.ActiveObject,kind,settings,fig,project.Settings.GUIStyle);
-            case "overview"
-                oops.app.openObjectImageView(project,"Overview",fig);
+            case "fit"
+                configurePlot("IntensityFit",true);
+            case "scan"
+                configurePlot("MidlineScan",true);
             case "montage"
-                oops.app.openObjectImageView(project,"Montage",fig);
+                objectImageView("Montage");
             case {"theme","styles"}
                 editTheme(parts);
             case "saveDefaults"
@@ -492,7 +595,12 @@ function fig = launch(options)
                 applyTheme(destination.GUIStyle);
                 publish(true);
             case "runtime"
-                showInspector("OOPS Runtime Status",oops.runtime.cacheStatus(project),struct(),"properties");
+                status = oops.runtime.cacheStatus(project);
+                status.Summary.AuxiliaryPlaneMiB = sum(arrayfun(@(entry) ...
+                    oops.runtime.CacheManager.valueBytes(entry.Pixels),auxiliaryPlanes))/(1024^2);
+                runBrowserDialog("runtime","Runtime status",struct( ...
+                    'Summary',status.Summary,'Cache',status.Cache,'Images',tablePayload(status.Images), ...
+                    'Calibrations',tablePayload(status.Calibrations)),@(~,~) uiresume(fig));
         end
     end
 
@@ -511,35 +619,77 @@ function fig = launch(options)
         end
     end
 
+    function runBrowserDialog(kind,title,payload,handler)
+    %RUNBROWSERDIALOG Wait for one scoped modal in the existing browser.
+        dialogID = dialogID+1;
+        id = dialogID;
+        dialogHandler = handler;
+        cleanup = onCleanup(@closeDialog);
+        send("openWorkspaceDialog",scalarText(struct('ID',id,'Kind',kind,'Title',title,'Payload',payload)));
+        uiwait(fig);
+        clear cleanup
+
+        function closeDialog()
+            dialogHandler = [];
+            send("closeWorkspaceDialog",id);
+        end
+    end
+
+    function [sink,cleanup] = browserProgress(title)
+    %BROWSERPROGRESS Open the progress modal on the first actual update.
+        sink = @(message,fraction) updateBrowserProgress(title,message,fraction);
+        cleanup = onCleanup(@() send("menuProgress",[]));
+    end
+
+    function updateBrowserProgress(title,message,fraction)
+        send("menuProgress",scalarText(struct('Title',title,'Message',message,'Fraction',fraction)));
+        drawnow limitrate nocallbacks
+    end
+
+    function emitDialog(name,payload)
+    %EMITDIALOG Send a reply only to the modal whose callback issued it.
+        send("workspaceDialogReply",scalarText(struct('ID',dialogID,'Event',name,'Payload',payload)));
+    end
+
+    function plan = reviewChannels(kind,inputs,targets,names,mappings,registry,averagePreview)
+        send("menuProgress",[]);
+        plan = oops.app.html.channelImportDialog(kind,inputs,targets,names,mappings,registry, ...
+            averagePreview,@runBrowserDialog,@emitDialog,@() uiresume(fig));
+    end
+
+    function accepted = confirmCollectionDraft(message,canApply)
+    %CONFIRMCOLLECTIONDRAFT Ask for confirmation outside the closed draft modal.
+        accepted = false;
+        if canApply
+            accepted = choose("Apply collection changes",message,["Cancel","Apply"]) == "Apply";
+        else
+            choose("Channels are in use",message,"Close");
+        end
+    end
+
     function applied = showCollectionDraft(~,title,original,actions,varargin)
-    %SHOWCOLLECTIONDRAFT Reuse the inline tree editor with a window-local draft.
+    %SHOWCOLLECTIONDRAFT Keep edits local to the browser modal until Apply.
         kind = extractAfter(title,"Edit ");
         kind = extractBefore(kind,strlength(kind));
         applied = false;
+        submit = false;
         draft = original;
         keys = "row-" + string((1:height(draft)).');
         checked = strings(0,1);
         active = "";
-        window = uifigure(Name=title,Visible="off",Position=[100 100 440 510],WindowStyle="modal");
-        cleanup = onCleanup(@() delete(window)); %#ok<NASGU>
-        window.CloseRequestFcn = @(source,~) uiresume(source);
-        matlabx.ui.themes.applyWindow(window,theme);
-        grid = uigridlayout(window,[1 1],Padding=0);
-        markup = "<!doctype html><html lang='en'><head><meta charset='utf-8'></head><body>" + ...
-            "<main class='collection-manager' data-kind='"+kind+"'><header>"+title+"</header>" + ...
-            "<ul class='check-tree' role='tree' aria-label='"+kind+"s'></ul>" + ...
-            "<div role='status'></div><footer><button type='button' data-new>New "+kind+"</button>" + ...
-            "<div><button type='button' data-cancel>Cancel</button> " + ...
-            "<button type='button' data-apply>Apply</button></div></footer></main></body></html>";
-        document = matlabx.ui.html.document(markup,Styles=styles,Scripts=managerScript,Theme=theme);
-        view = uihtml(grid,HTMLSource=document,HTMLEventReceivedFcn=@draftEvent);
-        publishDraft();
-        oops.app.centerDialog(window);
-        window.Visible = "on";
-        uiwait(window);
-        clear cleanup
+        while true
+            submit = false;
+            runBrowserDialog("collection",title,struct('Kind',kind,'Draft',draftSnapshot()),@draftEvent);
+            if ~submit, return; end
+            try
+                applied = actions.Apply(original,draft,fig);
+                if applied, return; end
+            catch exception
+                choose("Unable to apply changes",exception.message,"Close");
+            end
+        end
 
-        function publishDraft()
+        function snapshot = draftSnapshot()
             rows = repmat(struct('ID',"",'EditID',"",'Name',"",'Color',"", ...
                 'Hotkey',"",'Protected',false,'CalibrationIDs',[]),height(draft),1);
             for k = 1:height(draft)
@@ -551,24 +701,22 @@ function fig = launch(options)
                 rows(k).Protected = draft.Protected(k);
                 if kind == "group", rows(k).CalibrationIDs = draft.CalibrationIDs{k}; end
             end
-            view.Data = struct('HasProject',true,'Items',rows,'Active',active,'Checked',checked, ...
+            snapshot = struct('HasProject',true,'Items',rows,'Active',active,'Checked',checked, ...
                 'Calibrations',items(project.Calibrations));
         end
 
-        function draftEvent(~,event)
-            name = string(event.HTMLEventName);
-            data = event.HTMLEventData;
+        function draftEvent(name,data)
             try
                 index = [];
                 if isstruct(data) && isfield(data,'id'), index = find(keys == string(data.id),1); end
                 revealed = "";
                 switch name
                     case "cancelCollection"
-                        uiresume(window);
+                        uiresume(fig);
                         return;
                     case "applyCollection"
-                        applied = actions.Apply(original,draft,window);
-                        if applied, uiresume(window); end
+                        submit = true;
+                        uiresume(fig);
                         return;
                     case "treeCreate"
                         draft = [draft; actions.New(draft)];
@@ -590,7 +738,7 @@ function fig = launch(options)
                         elseif kind == "group"
                             draft.CalibrationIDs{index} = reshape(string(data.value.CalibrationIDs),[],1);
                         end
-                        sendEventToHTMLSource(view,"treeEdited",struct('Request',data.request,'Error',''));
+                        emitDialog("treeEdited",struct('Request',data.request,'Error',''));
                     case "treeMove"
                         if isempty(index) || draft.Protected(index), return; end
                         before = string(data.before);
@@ -622,16 +770,16 @@ function fig = launch(options)
                     otherwise
                         return;
                 end
-                publishDraft();
+                emitDialog("draft",draftSnapshot());
                 if revealed ~= ""
-                    sendEventToHTMLSource(view,"treeCreated",struct('Kind',char(kind),'ID',char(revealed)));
+                    emitDialog("treeCreated",struct('Kind',char(kind),'ID',char(revealed)));
                 end
             catch exception
                 oops.Log.EXCEPTION(exception);
                 if name == "treeEdit"
-                    sendEventToHTMLSource(view,"treeEdited",struct('Request',data.request,'Error',exception.message));
+                    emitDialog("treeEdited",struct('Request',data.request,'Error',exception.message));
                 else
-                    sendEventToHTMLSource(view,"status",exception.message);
+                    emitDialog("status",exception.message);
                 end
             end
         end
@@ -678,10 +826,9 @@ function fig = launch(options)
         ids = project.Labels.SelectedLabelIDs;
         if numel(ids) < 2 || any(ids == "unlabeled"), return; end
         original = project;
-        owner = ancestor(origin,'figure');
-        reply = oops.app.withDialogFocus(owner,@uiconfirm,owner, ...
+        reply = choose("Merge labels", ...
             "Merge " + numel(ids) + " selected labels and update their object assignments?", ...
-            "Merge labels",Options=["Merge","Cancel"],DefaultOption=2,CancelOption=2,Icon="warning");
+            ["Cancel","Merge"]);
         if reply ~= "Merge" || isempty(project) || ~isvalid(original) || project ~= original || ...
                 ~all(ismember(ids,project.Labels.ids())), return; end
         labels = project.Labels.labels();
@@ -695,7 +842,7 @@ function fig = launch(options)
         first = project.Labels.getByID(ids(1));
         id = project.mergeLabels(ids(:),name,Color=first.Color);
         plotScopeRevision = plotScopeRevision+1;
-        publish(true,false,true);
+        publishLabels();
         if isvalid(origin), sendEventToHTMLSource(origin,"treeCreated",struct('Kind','label','ID',char(id))); end
     end
 
@@ -724,9 +871,7 @@ function fig = launch(options)
                 assigned = reshape(string(value.CalibrationIDs),[],1);
                 calibrationChanged = ~isequal(sort(assigned),sort(item.CalibrationIDs(:)));
                 if calibrationChanged
-                    owner = ancestor(origin,'figure');
-                    progress = uiprogressdlg(owner,Title="OOPS",Message="Updating group calibration…");
-                    cleanup = onCleanup(@() oops.app.withDialogFocus(owner,@delete,progress));
+                    [progress,cleanup] = browserProgress("Updating group calibration");
                     oops.analysis.Analyzer.assignCalibrations(project,item,assigned,Progress=progress);
                     clear cleanup
                     if ~isempty(project.ActiveGroup) && item == project.ActiveGroup, releaseObjectStack(); end
@@ -742,8 +887,12 @@ function fig = launch(options)
         end
         sendEventToHTMLSource(origin,"treeEdited",struct('Request',data.request,'Error',''));
         plotScopeRevision = plotScopeRevision+1;
-        publish(kind ~= "group" || calibrationChanged,kind == "channel" || calibrationChanged, ...
-            kind == "label" || calibrationChanged);
+        if kind == "label"
+            publishLabels();
+        else
+            publish(kind == "channel" || calibrationChanged,kind == "channel" || calibrationChanged, ...
+                calibrationChanged,true);
+        end
     end
 
     function moveTreeRow(data)
@@ -805,7 +954,7 @@ function fig = launch(options)
         end
     end
 
-    function treeCommand(data,dialogOwner)
+    function treeCommand(data)
     %TREECOMMAND Apply collection-scoped selection and confirmed deletions.
         kind = string(data.kind);
         action = string(data.action);
@@ -826,7 +975,7 @@ function fig = launch(options)
                 if kind == "label", targets(targets == "unlabeled") = []; end
                 remove = members(ismember(ids,targets));
                 if isempty(remove), return; end
-                deleteTreeRows(kind,remove,parent,dialogOwner);
+                deleteTreeRows(kind,remove,parent);
                 return;
             otherwise
                 return;
@@ -848,7 +997,7 @@ function fig = launch(options)
         publish(false,false,false);
     end
 
-    function deleteTreeRows(kind,members,parent,dialogOwner)
+    function deleteTreeRows(kind,members,parent)
     %DELETETREEROWS Confirm the project effects before detaching any member.
         owner = project;
         targets = oops.model.internal.ids(members);
@@ -877,8 +1026,7 @@ function fig = launch(options)
                     prompt = prompt + newline + "This will unlink " + auxiliary + " auxiliary channel assignments.";
                 end
         end
-        reply = oops.app.withDialogFocus(dialogOwner,@uiconfirm,dialogOwner,prompt,"Delete " + kind, ...
-            Options=["Delete","Cancel"],DefaultOption=2,CancelOption=2,Icon="warning");
+        reply = choose("Delete " + kind,prompt,["Cancel","Delete"]);
         if reply ~= "Delete" || isempty(project) || ~isvalid(owner) || project ~= owner, return; end
         % Revalidate after the modal dialog in case queued browser actions ran.
         [current,~] = treeScope(kind,parent);
@@ -921,8 +1069,8 @@ function fig = launch(options)
         if action == "Delete"
             [~,count] = countObjects(images);
             if count == 0, return; end
-            reply = oops.app.withDialogFocus(fig,@uiconfirm,fig,sprintf('Delete %d selected objects?',count), ...
-                "Delete objects",Options=["Delete","Cancel"],DefaultOption=2,CancelOption=2);
+            reply = choose("Delete selected objects",sprintf('Delete %d objects?',count), ...
+                ["Cancel","Delete"]);
             if reply ~= "Delete", return; end
         end
         for image = reshape(images,1,[])
@@ -958,8 +1106,7 @@ function fig = launch(options)
         if isempty(images), return; end
         stages = stage;
         if stage == "All", stages = ["Polarization","ObjectDetection"]; end
-        progress = uiprogressdlg(fig,Title="OOPS",Message="Preparing analysis…");
-        cleaner = onCleanup(@() oops.app.withDialogFocus(fig,@delete,progress)); %#ok<NASGU>
+        [progress,cleaner] = browserProgress("Processing images"); %#ok<NASGU>
         oops.analysis.Analyzer.processImages(images,project.Settings,stages, ...
             Progress=progress,SkipCurrentPolarization=stage == "All");
         reconcile();
@@ -1002,32 +1149,48 @@ function fig = launch(options)
         project.Settings.IO.DefaultFolder = string(folder);
         files = fullfile(string(folder),reshape(string(files),[],1));
         [~,names] = fileparts(files);
-        progress = uiprogressdlg(fig,Title="OOPS",Message="Opening four-angle stacks…");
-        cleaner = onCleanup(@() oops.app.withDialogFocus(fig,@delete,progress));
+        [progress,cleaner] = browserProgress(title);
         inputs = matlabx.image.Image5D.empty(0,1);
         inputNames = strings(0,1);
         for k = 1:numel(files)
             oops.runtime.updateProgress(progress,"Opening " + names(k),(k-1)/numel(files));
             try
                 input = oops.io.readInput(files(k));
-                if calibration
-                    project.addCalibration(input,names(k));
-                else
-                    inputs(end+1,1) = input; %#ok<AGROW>
-                    inputNames(end+1,1) = names(k); %#ok<AGROW>
-                end
+                inputs(end+1,1) = input; %#ok<AGROW>
+                inputNames(end+1,1) = names(k); %#ok<AGROW>
             catch exception
                 oops.Log.EXCEPTION(exception);
             end
         end
         clear cleaner;
+        if isempty(inputs), return; end
         if calibration
+            checked = project.SelectedGroupIDs;
+            if isempty(checked), checked = project.ActiveGroupID; end
+            groups = items(project.Groups);
+            result = prompt("calibration-groups","Import calibration stacks",struct( ...
+                'Groups',groups,'Checked',{cellstr(checked)}));
+            if isempty(result), return; end
+            ids = strings(numel(inputs),1);
+            for k = 1:numel(inputs)
+                calibrationSource = project.addCalibration(inputs(k),inputNames(k));
+                ids(k) = calibrationSource.ID;
+            end
+            selected = project.Groups(ismember(oops.model.internal.ids(project.Groups),string(result.IDs)));
+            if ~isempty(selected)
+                [progress,assignment] = browserProgress("Assigning calibrations");
+                oops.analysis.Analyzer.assignCalibrations(project,selected(:),unique(ids,'stable'),Progress=progress);
+                clear assignment;
+            end
+            reconcile();
             publish(true);
             return;
         end
-        if isempty(inputs), return; end
+        [progress,preparation] = browserProgress("Preparing channel import");
         plan = oops.app.withDialogFocus(fig,@oops.app.primaryChannelImportDialog,fig,inputs,inputNames, ...
-            project.Channels,project.Settings.GUIStyle,UseHTML=true);
+            project.Channels,project.Settings.GUIStyle,ReviewFcn=@reviewChannels, ...
+            Progress=progress);
+        clear preparation;
         if isempty(plan), return; end
         group = project.ActiveGroup;
         if isempty(group), group = project.addGroup("Group " + (numel(project.Groups)+1)); end
@@ -1035,8 +1198,7 @@ function fig = launch(options)
         for k = 1:numel(plan)
             channels(k,1) = project.Channels.findOrAdd(plan(k).ChannelName,plan(k).ChannelColor);
         end
-        progress = uiprogressdlg(fig,Title="OOPS",Message="Preparing imported images…");
-        cleaner = onCleanup(@() oops.app.withDialogFocus(fig,@delete,progress)); %#ok<NASGU>
+        [progress,cleaner] = browserProgress("Preparing imported images"); %#ok<NASGU>
         images = group.addImages(vertcat(plan.Input),string({plan.ImageName})',channels);
         project.setActiveImage(images(1));
         oops.analysis.Analyzer.correctImages(images,Progress=progress);
@@ -1091,8 +1253,11 @@ function fig = launch(options)
         if numel(files) ~= numel(targets)
             error('oops:html:AuxiliaryFileCount','Select one auxiliary file per target image.');
         end
+        [progress,preparation] = browserProgress("Preparing channel import");
         plan = oops.app.withDialogFocus(fig,@oops.app.auxiliaryChannelImportDialog,fig,targets,files, ...
-            project.Channels,project.Settings.GUIStyle,UseHTML=true);
+            project.Channels,project.Settings.GUIStyle,ReviewFcn=@reviewChannels, ...
+            Progress=progress);
+        clear preparation;
         if isempty(plan), return; end
         project.Settings.IO.DefaultFolder = string(folder);
         for k = 1:numel(plan)
@@ -1104,6 +1269,27 @@ function fig = launch(options)
         end
         project.setActiveImage(plan(1).Image);
         publish(true,true,false);
+    end
+
+    function pairing = matchMasks(targets,names)
+    %MATCHMASKS Review the one-to-one file assignment in the workspace.
+        pairing = [];
+        payload = struct('Targets',{cellstr([targets.Name])},'Files',{cellstr(names)});
+        runBrowserDialog("mask-pairing","Match masks to images",payload,@accept);
+
+        function accept(name,data)
+            if name == "apply"
+                indices = double(data(:));
+                if ~isequal(sort(indices),(1:numel(names)).')
+                    emitDialog("status","Assign each mask file to one image.");
+                    return;
+                end
+                pairing = indices;
+            elseif name ~= "cancel"
+                return;
+            end
+            uiresume(fig);
+        end
     end
 
     function importMasks()
@@ -1118,16 +1304,9 @@ function fig = launch(options)
             error('oops:html:MaskFileCount','Select one mask file per target image.');
         end
         if numel(names) > 1
-            fields = cell(1,numel(names));
-            for k = 1:numel(names)
-                fields{k} = {char("Mask"+k),char(targets(k).Name),'choice',names(k),names};
-            end
-            pairing = oops.app.withDialogFocus(fig,@matlabx.app.ParamsDialog.prompt,'Match masks to images',fields{:},Owner=fig);
+            pairing = matchMasks(targets,names);
             if isempty(pairing), return; end
-            for k = 1:numel(names), names(k) = string(pairing.("Mask"+k)); end
-            if numel(unique(names)) ~= numel(names)
-                error('oops:html:DuplicateMask','Assign each mask file to one image.');
-            end
+            names = names(pairing);
         end
         masks = cell(size(names));
         sources = cell(size(names));
@@ -1143,8 +1322,8 @@ function fig = launch(options)
                 'ForegroundRule',"Nonzero",'PixelClass',string(class(values)));
         end
         if any(arrayfun(@(image) ~isempty(image.Objects),targets))
-            reply = oops.app.withDialogFocus(fig,@uiconfirm,fig,"Importing masks replaces existing objects and their labels.", ...
-                "Replace objects?",Options=["Import","Cancel"],DefaultOption=2,CancelOption=2);
+            reply = choose("Replace objects?", ...
+                "Importing masks replaces existing objects and their labels.",["Cancel","Import"]);
             if reply ~= "Import", return; end
         end
         for k = 1:numel(targets)
@@ -1155,31 +1334,187 @@ function fig = launch(options)
         publish(true);
     end
 
-    function labelSelected()
-        labels = project.Labels.labels();
-        names = [labels.Name];
-        options = oops.app.withDialogFocus(fig,@matlabx.app.ParamsDialog.prompt,'Label selected objects', ...
-            {'Label','Label','choice',names(1),names},Owner=fig);
-        if isempty(options), return; end
-        label = labels(names == string(options.Label));
-        for image = reshape(imagesIn("Project"),1,[])
-            image.setObjectLabels(image.SelectedObjectIDs,label);
+    function result = prompt(kind,title,payload)
+    %PROMPT Collect an accepted value from an in-window modal.
+        result = [];
+        runBrowserDialog(kind,title,payload,@accept);
+
+        function accept(name,data)
+            if name == "apply", result = data; end
+            uiresume(fig);
         end
-        publish(true,false,true);
+    end
+
+    function reply = choose(title,message,choices)
+        reply = string(prompt("choice",title,struct('Message',message,'Choices',{cellstr(choices)})));
+        if isempty(reply), reply = "Cancel"; end
+    end
+
+    function id = chooseLabel(title,allowNew)
+        labels = project.Labels.labels();
+        fields = menuField("Label","Label",labels(1).ID,{labels.Name},{labels.ID});
+        if allowNew
+            fields.Labels{end+1} = "New…";
+            fields.Choices{end+1} = "__new__";
+        end
+        values = prompt("form",title,struct('Fields',{{fields}},'Action',"Apply"));
+        id = "";
+        if isempty(values), return; end
+        id = string(values.Label);
+        if id == "__new__"
+            values = prompt("form","New label",struct( ...
+                'Fields',{{menuField("Name","Name","")}},'Action',"Create"));
+            id = "";
+            if isempty(values), return; end
+            name = strip(string(values.Name));
+            if strlength(name) > 0, id = project.addLabel(name); end
+        end
+    end
+
+    function labelSelected()
+        id = chooseLabel("Label selected objects",false);
+        if id == "", return; end
+        for image = reshape(imagesIn("Project"),1,[])
+            image.setObjectLabels(image.SelectedObjectIDs,id);
+        end
+        publishLabels();
+    end
+
+    function applyPropertyFilters(action)
+        names = oops.model.ObjectMeasurements.plottableNames(project);
+        labels = oops.model.ObjectMeasurements.labels(names,project);
+        titles = struct('selectProperty',"Select by property",'labelProperty',"Label by property", ...
+            'deleteProperty',"Delete by property");
+        filters = prompt("filters",titles.(action),struct( ...
+            'Names',{cellstr(names)},'Labels',{cellstr(labels)}));
+        if isempty(filters), return; end
+        images = imagesIn("Project");
+        [ids,count] = oops.app.filterObjectIDs(images,filters);
+        if count == 0
+            choose(titles.(action),"No objects matched the filters.","Close");
+            return;
+        end
+        switch action
+            case "selectProperty"
+                for k = 1:numel(images)
+                    images(k).setSelectedObjects(unique([images(k).SelectedObjectIDs;ids{k}],'stable'));
+                end
+                publishObjectState(false,true);
+                oops.Log.INFO(sprintf('Property filters matched %d objects.',count));
+            case "labelProperty"
+                id = chooseLabel(sprintf('Label %d matching objects',count),true);
+                if id == "", return; end
+                for k = 1:numel(images), images(k).setObjectLabels(ids{k},id); end
+                publishLabels();
+            case "deleteProperty"
+                if choose("Delete matching objects",sprintf('Delete %d objects?',count), ...
+                        ["Cancel","Delete"]) ~= "Delete", return; end
+                for k = 1:numel(images), images(k).removeObjects(ids{k}); end
+                reconcile();
+                publish(true);
+        end
+    end
+
+    function clusterObjects()
+        names = oops.model.ObjectMeasurements.plottableNames(project);
+        % Axial means wrap at 180 degrees and are unsuitable as scalar distances.
+        names = names(~ismember(names,["AzimuthMean","MidlineRelativeAzimuthMean", ...
+            "NormalRelativeAzimuthMean","MidlineOrientationMean"]));
+        labels = oops.model.ObjectMeasurements.labels(names,project);
+        result = [];
+        apply = false;
+        runBrowserDialog("clustering","Label using k-means",struct( ...
+            'Names',{cellstr(names)},'Labels',{cellstr(labels)}),@clusterEvent);
+        if ~apply, return; end
+
+        labels = project.Labels.labels();
+        used = string({labels.Name});
+        images = imagesIn("Project");
+        for k = 1:result.K
+            base = "Cluster " + k;
+            name = base;
+            suffix = 2;
+            while any(strcmpi(used,name))
+                name = base + " (" + suffix + ")";
+                suffix = suffix+1;
+            end
+            label = project.addLabel(name);
+            used(end+1) = name;
+            ids = result.ObjectIDs(result.Assignments == k);
+            for image = reshape(images,1,[])
+                image.setObjectLabels(intersect(oops.model.internal.ids(image.Objects),ids,'stable'),label);
+            end
+        end
+        publishLabels();
+        oops.Log.INFO(sprintf('Labeled %d objects in %d k-means clusters (%d excluded).', ...
+            numel(result.ObjectIDs),result.K,nnz(~result.Eligible)));
+
+        function clusterEvent(event,data)
+            switch event
+                case "cancel"
+                    uiresume(fig);
+                case "apply"
+                    apply = ~isempty(result);
+                    uiresume(fig);
+                case "preview"
+                    result = [];
+                    try
+                        options = data;
+                        options.Scaling = string(data.Scaling);
+                        options.Mode = string(data.Mode);
+                        options.Distance = string(data.Distance);
+                        options.Features = string(data.Features);
+                        scope = string(data.Scope);
+                        images = imagesIn(scope);
+                        [values,ids,groupNames] = oops.app.clusteringData(images,scope == "Checked",options.Features);
+                        result = oops.analysis.clustering.fit(values,ids,options,@(~,~,~) true);
+                        counts = accumarray(result.Assignments(:),1,[result.K 1]);
+                        means = zeros(result.K,size(result.RawValues,2));
+                        for k = 1:result.K
+                            means(k,:) = mean(result.RawValues(result.Assignments == k,:),1);
+                        end
+                        headers = ["Cluster","Objects",reshape(oops.model.ObjectMeasurements.labels(options.Features,project),1,[])];
+                        summary = array2table([(1:result.K)',counts,means]);
+                        [groups,~,groupIndex] = unique(groupNames,'stable');
+                        included = accumarray(groupIndex,double(result.Eligible));
+                        excluded = accumarray(groupIndex,double(~result.Eligible));
+                        groupSummary = table(groups,included,excluded,VariableNames=["Group","Included","Excluded"]);
+                        emitDialog("preview",struct('Message',sprintf('%d objects in %d clusters · %d excluded', ...
+                            numel(result.ObjectIDs),result.K,nnz(~result.Eligible)), ...
+                            'Clusters',tablePayload(summary,headers),'Scores',tablePayload(result.Scores), ...
+                            'Groups',tablePayload(groupSummary)));
+                    catch exception
+                        result = [];
+                        emitDialog("status",exception.message);
+                    end
+            end
+        end
     end
 
     function exportImages()
-        options = oops.app.withDialogFocus(fig,@oops.app.imageExportDialog,fig,project.Settings.GUIStyle);
-        if isempty(options), return; end
+        types = ["average-intensity","mask","order","azimuth","auxiliary-individual","channels", ...
+            "intensity-weighted-order","intensity-weighted-azimuth","azimuth-order-intensity-hsv"];
+        labels = ["Average intensity","Mask","Order","Azimuth","Individual auxiliary channels","Channels", ...
+            "Intensity-weighted order","Intensity-weighted azimuth","Azimuth-order-intensity HSV"];
+        requested = prompt("image-export","Export images",struct( ...
+            'Names',{cellstr(types)},'Labels',{cellstr(labels)}));
+        if isempty(requested), return; end
+        rows = requested.Recipes(:);
+        recipes = table(string({rows.ImageType})',string({rows.Format})', ...
+            string({rows.Scaling})',string({rows.AutoMethod})', ...
+            VariableNames=["ImageType","Format","Scaling","AutoMethod"]);
+        recipes.ApplyMask = reshape(logical([rows.ApplyMask]),[],1);
+        options = struct('Recipes',recipes,'ImageFolders',requested.ImageFolders);
         folder = oops.app.withDialogFocus(fig,@uigetdir,pwd,'Export images');
         if isequal(folder,0), return; end
-        progress = uiprogressdlg(fig,Title="OOPS",Message="Preparing image export…");
-        cleaner = onCleanup(@() oops.app.withDialogFocus(fig,@delete,progress)); %#ok<NASGU>
-        oops.export.Exporter.exportImages(project,string(folder),options,Progress=progress, ...
-            ResolveCollision=@(count) lower(string(oops.app.withDialogFocus(fig,@uiconfirm,fig, ...
-            sprintf('%d export destination(s) already exist.',count), ...
-            "Existing export files",Options=["Overwrite","Skip","Cancel"], ...
-            DefaultOption="Cancel",CancelOption="Cancel",Icon="warning"))));
+        [progress,cleaner] = browserProgress("Exporting images"); %#ok<NASGU>
+        oops.export.Exporter.exportImages(project,string(folder),options, ...
+            ResolveCollision=@exportCollision,Progress=progress);
+    end
+
+    function action = exportCollision(count)
+        action = lower(choose("Existing export files", ...
+            sprintf('%d export destination(s) already exist.',count),["Cancel","Skip","Overwrite"]));
     end
 
     function settings = currentSettings()
@@ -1195,11 +1530,55 @@ function fig = launch(options)
             preset = themes([themes.ID] == parts(2));
             values = preset.Palette;
         else
-            values = oops.app.withDialogFocus(fig,@oops.app.guiStyleDialog,style,@applyTheme,custom);
+            values = editThemeDialog(style,custom);
         end
         if ~isempty(values), style.fromStruct(values); end
         applyTheme(style);
         publish(false);
+    end
+
+    function values = editThemeDialog(style,custom)
+    %EDITTHEMEDIALOG Preview changes to a local theme draft until Apply.
+        draft = style.toStruct();
+        selected = oops.config.themes.Preset.match(draft,themes);
+        if custom, selected = "custom"; end
+        values = [];
+        runBrowserDialog("theme","GUI styles",themePayload(),@themeEvent);
+
+        function data = themePayload()
+            names = string(fieldnames(draft));
+            names(ismember(names,["ThemeID","MATLABTheme"])) = [];
+            fields = cell(1,numel(names));
+            for k = 1:numel(names)
+                name = names(k);
+                fields{k} = menuField(name,spacedName(erase(name,"Color")),draft.(name));
+            end
+            data = struct('Fields',{fields},'Selected',selected,'Native',draft.MATLABTheme, ...
+                'IDs',{cellstr([[themes.ID],"custom"])},'Names',{cellstr([[themes.Name],"Custom"])});
+        end
+
+        function themeEvent(event,data)
+            switch event
+                case "theme"
+                    selected = string(data);
+                    if selected ~= "custom"
+                        preset = themes([themes.ID] == selected);
+                        draft = preset.Palette;
+                    end
+                    applyTheme(draft);
+                    emitDialog("theme",themePayload());
+                case "preview"
+                    if selected == "custom"
+                        draft.(string(data.Name)) = data.Value;
+                        applyTheme(draft);
+                    end
+                case "apply"
+                    values = draft;
+                    uiresume(fig);
+                case "cancel"
+                    uiresume(fig);
+            end
+        end
     end
 
     function applyTheme(style)
@@ -1228,6 +1607,19 @@ function fig = launch(options)
             return;
         end
         index = request.pane;
+        renderKey = "";
+        if ~request.live
+            renderKey = string(jsonencode({sourceID,request.indices,request.composite, ...
+                revision,objectRevision,measurementRevision,plotScopeRevision,request.plotRevision}));
+            if ~isempty(lastRender) && lastRender.Key == renderKey
+                response = lastRender.Response;
+                response.Pane = index;
+                response.Request = request.request;
+                if lastRender.Pixels.Token ~= 0, frames(index) = lastRender.Pixels; end
+                send("frame",response);
+                return;
+            end
+        end
         if request.live
             cached = frames(index);
             if isfield(request,'segmentation')
@@ -1293,7 +1685,7 @@ function fig = launch(options)
             if sourceID == "IntensityFit" && ~isempty(project.ActiveObject)
                 corrected = objectStack();
             end
-            response.Plot = scalarText(oops.app.html.plotSpec(project,sourceID,corrected));
+            response.Plot = scalarText(oops.app.html.plotSpec(project,sourceID,corrected,@readAuxiliaryPlane));
             response.PlotKey = string(sourceRevision);
             if isfield(request,'plotRevision'), response.PlotKey = response.PlotKey + ":" + request.plotRevision; end
             if objectSource, response.PlotKey = response.PlotKey + ":" + objectRevision; end
@@ -1310,6 +1702,11 @@ function fig = launch(options)
                     'Key',sourceID,'ObjectRevision',objectRevision,'Frame',cachedFrame, ...
                     'CompositePreview',compositePreview);
             end
+        end
+        if renderKey ~= "" && (response.Token ~= 0 || ~isempty(response.Plot))
+            cached = emptyPlane();
+            if response.Token ~= 0, cached = frames(index); end
+            lastRender = struct('Key',renderKey,'Response',response,'Pixels',cached);
         end
         send("frame",response);
     end
@@ -1440,6 +1837,7 @@ function fig = launch(options)
         elseif domain == "ObjectSelection"
             publish(false,false,false);
         else
+            lastRender = [];
             send("plotSetting",scalarText(struct('Domain',domain,'Settings',options.toStruct())));
         end
     end
@@ -1457,7 +1855,7 @@ function fig = launch(options)
         else
             image.setObjectLabels(image.SelectedObjectIDs,label.ID);
             plotScopeRevision = plotScopeRevision+1;
-            publish(true,false,true);
+            publishLabels();
         end
     end
 
@@ -1480,69 +1878,330 @@ function fig = launch(options)
         end
     end
 
-    function configurePlot(sourceID)
-        switch sourceID
-            case "IntensityFit"
-                kind = "Fit";
-                settings = project.Settings.ObjectIntensityProfile;
-            case "MidlineScan"
-                kind = "Scan";
-                settings = project.Settings.ObjectMidlineScan;
-            otherwise
+    function configurePlot(sourceID,show)
+        if nargin < 2, show = false; end
+        object = project.ActiveObject;
+        if show && isempty(object), return; end
+        if sourceID == "MidlineScan"
+            title = "Midline scan";
+            settings = project.Settings.ObjectMidlineScan;
+            if show && ~oops.analysis.hasUsableMidline(object.Midline)
+                message = "Midline scan unavailable for "+object.Name+": no usable midline.";
+                oops.Log.WARN(message);
+                choose("Midline scan unavailable",message,"Close");
                 return;
+            end
+        else
+            title = "Intensity fit";
+            settings = project.Settings.ObjectIntensityProfile;
         end
         draft = settings.toStruct();
-        values = oops.app.withDialogFocus(fig,@oops.app.objectPlotDialog,kind,draft,project.Settings.GUIStyle);
-        if ~isempty(values)
-            settings.fromStruct(values);
-            publish(true,false,false);
+        names = string(fieldnames(draft));
+        fields = cell(1,numel(names));
+        for k = 1:numel(names)
+            name = names(k);
+            choices = strings(0,1);
+            if endsWith(name,"Style"), choices = ["-","--",":","-."]; end
+            if name == "Source", choices = ["Order","Intensity","Order and Intensity","Auxiliary","Auxiliary + order"]; end
+            if name == "Interpolation", choices = ["linear","nearest","cubic"]; end
+            fields{k} = menuField(name,spacedName(name),draft.(name),cellstr(choices),cellstr(choices));
+        end
+        action = "Apply";
+        if show, action = "Plot"; end
+        values = prompt("form",title,struct('Fields',{fields},'Action',action,'SourceID',sourceID));
+        if isempty(values), return; end
+        settings.fromStruct(values);
+        lastRender = [];
+        if sourceID == "IntensityFit", domain = "ObjectIntensityProfile"; else, domain = "ObjectMidlineScan"; end
+        send("plotSetting",scalarText(struct('Domain',domain,'Settings',settings.toStruct())));
+        if show
+            spec = oops.app.html.plotSpec(project,sourceID,[],@readAuxiliaryPlane);
+            runBrowserDialog("plot-view",title+" — "+object.Name,spec,@(~,~) uiresume(fig));
+        end
+    end
+
+    function objectImageView(kind)
+        methods = ["Data range","Light contrast","Medium contrast","Strong contrast","Zero to max"];
+        fields = {choiceField("Scaling","Scaling method",methods), ...
+            choiceField("Appearance","Coloring",["Current LUT","Tint"]), ...
+            menuField("Tint","Tint color",[1 1 1])};
+        if kind == "Montage"
+            title = "Intensity montage";
+            fields = [{choiceField("Stack","Stack",["Corrected","Raw","Pixel-normalized"])},fields];
+        else
+            title = "Tiled overview";
+            fields = [{choiceField("GroupBy","Group by",["Label","Image","Group"]), ...
+                choiceField("Domain","Tile source",["Average intensity","Order","Azimuth","Mask"]), ...
+                choiceField("Scope","Scaling scope",["Shared","Per tile"])},fields, ...
+                {menuField("Square","Square output",true),menuField("Columns","Tiles per row",6)}];
+        end
+        values = prompt("form",title,struct('Fields',{fields},'Action',"Show"));
+        if isempty(values), return; end
+        oops.app.openObjectImageView(project,kind,fig,values,@presentObjectImage);
+    end
+
+    function presentObjectImage(title,pixels,dividers,groups,renderGroup,map,limits,~,~)
+    %PRESENTOBJECTIMAGE Show the existing tiled scalar data in a shared HTML viewport.
+        payload = imageViewPayload(pixels,dividers,map,limits,title);
+        payload.Groups = cellstr(string(groups));
+        if ~isempty(project.ActiveImage)
+            scale = project.ActiveImage.PixelSize;
+            payload.Calibration = struct('Value',scale.X,'Unit',scale.UnitX);
+        end
+        runBrowserDialog("image-view",title,payload,@changeTileGroup);
+
+        function changeTileGroup(event,index)
+            if event == "group" && ~isempty(renderGroup)
+                [pixels,dividers] = renderGroup(index);
+                next = imageViewPayload(pixels,dividers,map,limits,string(groups(index)));
+                if isfield(payload,'Calibration'), next.Calibration = payload.Calibration; end
+                emitDialog("image",next);
+            else
+                uiresume(fig);
+            end
+        end
+    end
+
+    function sendSummaries(requested)
+    %SENDSUMMARIES Build summaries only while their sidebar is visible.
+        members = {project,project.ActiveGroup,project.ActiveImage,project.ActiveObject};
+        names = ["Project","Group","Image","Object"];
+        data = struct();
+        for k = find(ismember(names,requested))
+            nodes = {};
+            if ~isempty(members{k})
+                summary = members{k}.SummaryTable;
+                nodes = cell(1,height(summary));
+                for row = 1:height(summary)
+                    value = summary{row,1};
+                    if iscell(value), value = value{1}; end
+                    nodes{row} = struct('Label',summary.Properties.RowNames{row}, ...
+                        'Text',statusCell(value),'Children',{{}});
+                end
+            end
+            data.(names(k)) = nodes;
+        end
+        send("summaries",scalarText(data));
+    end
+
+    function labelObjects(data)
+        id = string(data.id);
+        label = project.Labels.getByID(id);
+        if isempty(label), return; end
+        images = imagesIn("Project");
+        action = string(data.action);
+        targets = cell(size(images));
+        for k = 1:numel(images)
+            image = images(k);
+            if action == "apply"
+                targets{k} = image.SelectedObjectIDs;
+            else
+                objects = image.Objects;
+                targets{k} = oops.model.internal.ids(objects(string({objects.LabelID}) == id));
+            end
+        end
+        if action == "delete"
+            count = sum(cellfun(@numel,targets));
+            if count == 0 || choose("Delete labeled objects",sprintf('Delete %d objects?',count), ...
+                    ["Cancel","Delete"]) ~= "Delete", return; end
+        end
+        for k = 1:numel(images)
+            image = images(k);
+            ids = targets{k};
+            switch action
+                case "select"
+                    image.setSelectedObjects(unique([image.SelectedObjectIDs;ids],'stable'));
+                case "apply"
+                    image.setObjectLabels(ids,id);
+                case "delete"
+                    if ~isempty(ids), image.removeObjects(ids); end
+            end
+        end
+        reconcile();
+        if action == "apply"
+            publishLabels();
+        else
+            publish(action == "delete",false,action == "delete",action == "delete");
+        end
+    end
+
+    function editPalette(data)
+        kind = string(data.kind);
+        if ~ismember(kind,["Group","Label"]), return; end
+        palettes = project.Settings.Palettes;
+        rows = {};
+        for category = reshape(matlabx.colors.palettes.Registry.categories(),1,[])
+            for name = reshape(matlabx.colors.palettes.Registry.names(category),1,[])
+                colors = matlabx.colors.palettes.Registry.colors(name,category);
+                rows{end+1} = struct('Name',name,'Category',category, ...
+                    'Colors',{cellstr(compose("#%02x%02x%02x",round(255*colors)))}); %#ok<AGROW>
+            end
+        end
+        result = prompt("palette",kind+" palette",struct('Rows',{rows}, ...
+            'Name',palettes.(kind),'Category',palettes.(kind+"Category"),'Anchor',data.anchor));
+        if isempty(result), return; end
+        name = string(result.Name);
+        category = string(result.Category);
+        colors = matlabx.colors.palettes.Registry.colors(name,category);
+        if palettes.(kind) ~= name || palettes.(kind+"Category") ~= category || result.Recolor
+            palettes.(kind) = name;
+            palettes.(kind+"Category") = category;
+            palettes.(kind+"Next") = 1;
+        end
+        if result.Recolor
+            if kind == "Group"
+                members = project.Groups;
+            else
+                members = project.Labels.labels();
+                members = members(string({members.ID}) ~= "unlabeled");
+            end
+            for k = 1:numel(members)
+                color = colors(mod(k-1,size(colors,1))+1,:);
+                if kind == "Group"
+                    members(k).setProperties(members(k).Name,color);
+                else
+                    project.Labels.edit(members(k).ID,Color=color);
+                end
+            end
+            palettes.(kind+"Next") = numel(members)+1;
+        end
+        if result.Recolor && kind == "Label"
+            publishLabels();
+        else
+            publish(false,false,false,result.Recolor);
+        end
+    end
+
+    function showSwarmSummary(~)
+        [~,names,series] = oops.app.html.measurementPlot(project,struct(),true,true);
+        label = oops.model.ObjectMeasurements.label(project.Settings.SwarmPlot.YVariable,project);
+        [data,tsv] = oops.plot.groupSummaryData(names,label,series);
+        runBrowserDialog("swarm-summary","Swarmplot summary statistics",tablePayload(data),@summaryEvent);
+
+        function summaryEvent(event,~)
+            switch event
+                case "copy"
+                    clipboard('copy',char(tsv));
+                    emitDialog("status","Copied summary statistics.");
+                case "export"
+                    [file,path] = oops.app.withDialogFocus(fig,@uiputfile, ...
+                        '*.xlsx','Export swarmplot summary','swarmplot-summary.xlsx');
+                    if ~isequal(file,0)
+                        writetable(data,fullfile(path,file),WriteMode="replacefile");
+                        emitDialog("status","Exported "+string(file)+".");
+                    end
+                otherwise
+                    uiresume(fig);
+            end
         end
     end
 
     function inspectImage(section)
         image = project.ActiveImage;
         if isempty(image), return; end
-        showInspector(image.Name + " — Image details",image.infoStruct(),image.Input.Metadata,string(section));
+        if string(section) == "metadata"
+            showInspector(image.Name + " — Metadata",struct(),image.Input.AllMetadata,"metadata");
+        else
+            showInspector(image.Name + " — Properties",image.infoStruct(),struct(),"properties");
+        end
     end
 
     function showInspector(title,properties,metadata,section)
-    %SHOWINSPECTOR Reuse the viewer demo's expandable property tree in a separate window.
-        if isempty(inspector) || ~isvalid(inspector)
-            inspector = uifigure(Name="Image details",Position=[100 100 560 620]);
-            inspector.CloseRequestFcn = @(src,~) oops.app.withDialogFocus(fig,@delete,src);
-            matlabx.ui.themes.applyWindow(inspector,theme);
-            oops.app.centerDialog(inspector);
-            grid = uigridlayout(inspector,[1 1],Padding=0);
-            markup = "<html><head></head><body class='inspector-document image-inspector'>" + ...
-                "<details id='image-properties'><summary>Properties</summary><div id='image-properties-tree'></div></details>" + ...
-                "<details id='image-metadata'><summary>Metadata</summary><div id='image-metadata-tree'></div></details></body></html>";
-            script = "function setup(c) {const draw = () => {if(c.Data?.Section) renderImageInspectorSections(c.Data);};" + ...
-                "c.addEventListener('DataChanged',draw); draw();}";
-            inspectorView = uihtml(grid,HTMLSource=matlabx.ui.html.document(markup,Theme=theme,Scripts=script));
-        end
-        inspector.Name = title;
-        inspectorView.Data = struct('Properties',{oops.app.html.inspectorNodes(properties)}, ...
-            'Metadata',{oops.app.html.inspectorNodes(metadata)},'Section',section);
-        focus(inspector);
+    %SHOWINSPECTOR Open the shared expandable tree in the existing workspace.
+        if section == "metadata", value = metadata; else, value = properties; end
+        nodes = oops.app.html.inspectorNodes(value);
+        send("inspector",scalarText(struct('Title',title,'Nodes',{nodes})));
     end
 
     function openProject()
         [file,path] = oops.app.withDialogFocus(fig,@uigetfile,'*.oops.mat','Open OOPS project');
         if isequal(file,0) || ~confirmClose(), return; end
-        next = oops.io.project.load(fullfile(path,file));
+        filename = string(fullfile(path,file));
+        try
+            resolution = loadProject(filename,"");
+        catch exception
+            if ~strcmp(exception.identifier,'oops:project:MissingSources'), rethrow(exception); end
+            if choose("Missing project sources",string(exception.message)+newline+ ...
+                    "Choose a folder to search recursively for moved files?",["Cancel","Choose Folder"]) ~= "Choose Folder"
+                return;
+            end
+            folder = oops.app.withDialogFocus(fig,@uigetdir,path,'Locate project image files');
+            if isequal(folder,0), return; end
+            resolution = loadProject(filename,string(folder));
+        end
+        if isfield(resolution,'Relinked') && ~isempty(resolution.Relinked)
+            choose("Project sources relinked",sprintf('%d source(s) relinked. Save the project to retain their new paths.', ...
+                numel(resolution.Relinked)),"Close");
+        end
+    end
+
+    function resolution = loadProject(filename,searchRoot)
+        [progress,cleaner] = browserProgress("Opening project"); %#ok<NASGU>
+        [next,resolution] = oops.io.project.load(filename,SearchRoot=searchRoot,Progress=progress);
+        progress("Updating workspace…",[]);
         replaceProject(next);
+    end
+
+    function watchProjectState()
+        delete(projectListeners);
+        projectListeners = event.listener.empty();
+        membership = [];
+        if isempty(project), return; end
+        projectListeners(end+1) = addlistener(project,'DirtyStateChanged',@(~,~) dirtyStateChanged());
+        for eventName = ["GroupAdded","GroupRemoved","ImagesAdded","ImagesRemoved","ObjectsChanged"]
+            projectListeners(end+1) = addlistener(project,char(eventName),@(~,~) invalidateMembership()); %#ok<AGROW>
+        end
+        projectListeners(end+1) = addlistener(project,'NavigationChanged',@(~,evt) checkSelection(evt));
+    end
+
+    function invalidateMembership()
+        membership = [];
+    end
+
+    function checkSelection(event)
+        if event.Name == "SelectedObjectIDs", invalidateMembership(); end
+    end
+
+    function counts = membershipCounts()
+        if isempty(membership)
+            groups = project.Groups;
+            membership = struct('GroupIDs',oops.model.internal.ids(groups), ...
+                'Objects',zeros(numel(groups),1),'Checked',zeros(numel(groups),1), ...
+                'ImageCount',0,'CanSave',true);
+            for k = 1:numel(groups)
+                images = groups(k).Images;
+                [membership.Objects(k),membership.Checked(k)] = countObjects(images);
+                membership.ImageCount = membership.ImageCount+numel(images);
+                membership.CanSave = membership.CanSave && all(arrayfun(@(image) image.Input.IsFileBacked,images));
+            end
+        end
+        counts = membership;
+    end
+
+    function updateDirtyTitle()
+        if isempty(project) || ~isvalid(fig), return; end
+        suffix = "";
+        if project.HasUnsavedChanges, suffix = "*"; end
+        title = "OOPS — " + project.Name + suffix;
+        if string(fig.Name) ~= title, fig.Name = title; end
+    end
+
+    function dirtyStateChanged()
+        updateDirtyTitle();
+        if ready && ~isempty(project), send("dirtyState",project.HasUnsavedChanges); end
     end
 
     function replaceProject(next)
         releaseObjectStack();
+        displayReads = struct();
         auxiliaryPlanes = auxiliaryPlanes([]);
         auxiliaryImageID = "";
         imageLayers = [];
         cropLayers = [];
         cropBundle = [];
-        if ~isempty(inspector) && isvalid(inspector), delete(inspector); end
         if ownsProject, delete(project); end
         project = next;
+        watchProjectState();
         ownsProject = true;
         imageMask = emptyMask();
         cropMask = emptyMask();
@@ -1570,21 +2229,14 @@ function fig = launch(options)
     function accepted = confirmClose()
         accepted = true;
         if ~isempty(project) && project.HasUnsavedChanges && browser.Data.CanSave
-            reply = oops.app.withDialogFocus(fig,@uiconfirm,fig,"Save changes to this project?","OOPS", ...
-                Options=["Save","Discard","Cancel"],DefaultOption=1,CancelOption=3);
+            reply = choose("Unsaved changes","Save changes to this project?",["Cancel","Discard","Save"]);
             accepted = reply == "Discard" || (reply == "Save" && saveProject(false));
         end
     end
 
     function closeWindow(~,~)
+        if ~isempty(dialogHandler), return; end
         if confirmClose(), delete(fig); end
-    end
-
-    function saveSVG(svg)
-        [file,path] = oops.app.withDialogFocus(fig,@uiputfile,'*.svg','Export plot',"OOPS plot.svg");
-        if isequal(file,0), return; end
-        writelines(string(svg),fullfile(path,file),Encoding="UTF-8");
-        send("status","SVG exported.");
     end
 
     function appendLog(~,event)
@@ -1598,12 +2250,65 @@ function fig = launch(options)
     function release(~,~)
         releaseObjectStack();
         delete(subscription);
+        delete(projectListeners);
         delete(appSettings);
-        if ~isempty(inspector) && isvalid(inspector), delete(inspector); end
         if ownsProject && ~isempty(project) && isvalid(project), delete(project); end
     end
 end
 
+
+function field = menuField(name,label,value,labels,choices)
+%MENUFIELD Describe one typed control in a menu dialog.
+    if nargin < 4, labels = {}; choices = {}; end
+    field = struct('Name',name,'Label',label,'Value',value,'Labels',{labels},'Choices',{choices});
+end
+
+function field = choiceField(name,label,choices)
+    field = menuField(name,label,choices(1),cellstr(choices),cellstr(choices));
+end
+
+function label = spacedName(name)
+    label = regexprep(name,'([a-z])([A-Z])','$1 $2');
+end
+
+function result = imageViewPayload(pixels,dividers,map,limits,title)
+    result = oops.app.html.encodeFrame(struct(),pixels,map,limits,false);
+    result.Title = title;
+    result.SourceSize = [size(pixels,2),size(pixels,1)];
+    % Convert half-pixel edges from MATLAB coordinates to the SVG viewbox.
+    points = dividers-0.5;
+    starts = find(all(isfinite(points(1:3:end,:)),2))*3-2;
+    parts = strings(1,numel(starts));
+    for k = 1:numel(starts)
+        n = starts(k);
+        parts(k) = sprintf('M %g %g L %g %g',points(n,:),points(n+1,:));
+    end
+    result.Path = join(parts," ");
+end
+
+function data = tablePayload(values,headers)
+%TABLEPAYLOAD Keep row and column structure through uihtml serialization.
+    if nargin < 2
+        headers = regexprep(string(values.Properties.VariableNames),'([a-z])([A-Z])','$1 $2');
+        headers = regexprep(headers,'\s*MiB$',' (MiB)');
+    end
+    rows = cell(1,height(values));
+    for k = 1:height(values)
+        row = table2cell(values(k,:));
+        rows{k} = cellfun(@statusCell,row,'UniformOutput',false);
+    end
+    data = struct('Headers',{cellstr(headers)},'Rows',{rows});
+end
+
+function value = statusCell(value)
+    if isnumeric(value)
+        value = sprintf('%.6g',value);
+    elseif islogical(value)
+        value = char(string(value));
+    else
+        value = char(join(string(value)," · "));
+    end
+end
 
 function value = scalarText(value)
 %SCALARTEXT Preserve scalar strings in nested uihtml event data.

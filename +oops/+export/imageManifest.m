@@ -13,11 +13,15 @@ arguments
 end
 
 prototype = struct('GroupName',"",'ImageName',"",'Domain',"", ...
-    'ChannelName',"",'Format',"",'RelativePath',"",'BuildFcn',[]);
+    'ChannelName',"",'Format',"",'RelativePath',"",'BuildFcn',[],'MaskFcn',[]);
 manifest = repmat(prototype,0,1);
 
 for r = 1:height(recipes)
     recipe = recipes(r,:);
+    masked = ismember("ApplyMask",string(recipe.Properties.VariableNames)) && recipe.ApplyMask;
+    if masked && (recipe.Format ~= "png" || recipe.ImageType == "mask")
+        error('oops:export:InvalidMaskRecipe','Applying a mask requires a PNG output other than Mask.');
+    end
     if recipe.Format == "ome-tiff"
         native = nativeEntries(project,folder,recipe.ImageType,opts.ImageFolders);
         for k = 1:numel(native)
@@ -32,7 +36,7 @@ for r = 1:height(recipes)
             manifest(end+1,1) = item; %#ok<AGROW>
         end
     else
-        manifest = appendPngEntries(manifest,prototype,project,recipe,opts.ImageFolders);
+        manifest = appendPngEntries(manifest,prototype,project,recipe,opts.ImageFolders,masked);
     end
 end
 
@@ -59,14 +63,19 @@ native = oops.export.nativeImageManifest(project,folder, ...
     Channels=flags.Channels,ImageFolders=imageFolders);
 end
 
-function manifest = appendPngEntries(manifest,prototype,project,recipe,imageFolders)
+function manifest = appendPngEntries(manifest,prototype,project,recipe,imageFolders,masked)
 for group = reshape(project.Groups,1,[])
     for image = reshape(group.Images,1,[])
-        if ~available(image,recipe.ImageType), continue; end
+        if ~available(image,recipe.ImageType) || (masked && isempty(image.Mask)), continue; end
         base = safeName(image.Name,"image");
         parent = "";
         if imageFolders, parent = base; end
         suffix = recipeSuffix(recipe);
+        maskReader = [];
+        if masked
+            suffix = suffix+"_masked";
+            maskReader = @() image.Mask;
+        end
 
         if recipe.ImageType == "auxiliary-individual"
             assignments = orderedAssignments(image,project);
@@ -74,6 +83,7 @@ for group = reshape(project.Groups,1,[])
                 channel = project.Channels.findByID(assignment.ChannelID);
                 channelName = safeName(channel.Name,"channel");
                 item = prototype;
+                item.MaskFcn = maskReader;
                 item.GroupName = group.Name; item.ImageName = image.Name;
                 item.Domain = "Auxiliary"; item.ChannelName = channel.Name;
                 item.Format = "png";
@@ -85,6 +95,7 @@ for group = reshape(project.Groups,1,[])
             end
         else
             item = prototype;
+            item.MaskFcn = maskReader;
             item.GroupName = group.Name; item.ImageName = image.Name;
             item.Domain = displayName(recipe.ImageType); item.Format = "png";
             item.RelativePath = relativeFile(parent,base+"_"+recipe.ImageType+suffix+".png");
