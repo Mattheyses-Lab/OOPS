@@ -34,13 +34,12 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 .plot-toolbar.is-overlay {
     position: absolute; z-index: 2; top: 56px; right: 18px;
     max-width: calc(100% - 18px);
-    background: transparent;
-    color: #000;
+    padding-right: 6px;
+    /* Keep the strip's theme colors while letting the plot show through. */
+    background: color-mix(in srgb, var(--strip, Canvas) 82%, transparent);
+    color: var(--text, CanvasText);
+    --button-highlight: color-mix(in srgb, var(--hover, Highlight) 75%, transparent);
     border: 1px solid var(--border); border-radius: 4px;
-}
-.plot-toolbar.is-overlay :is(.toolbar-tools > button, .toolbar-collapse) {
-    --button-highlight: rgb(0 0 0 / 55%);
-    --button-highlight-color: #fff;
 }
 .plot-toolbar button { border-color: var(--border); }
 .content-pane:not(:hover):not(:focus-within) .plot-toolbar.is-hover:not(:has(.toolbar-collapse[aria-expanded="false"])) { opacity: 0; }

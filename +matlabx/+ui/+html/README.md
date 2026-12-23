@@ -19,6 +19,8 @@ For file-backed images, the demo title uses the bit depth reported by
 Properties.
 Use **Settings → Themes** to preview registry palettes in the demo and
 **Startup appearance** to restore the original palette.
+Run `matlabx.ui.html.demos.themeDemo()` for labeled theme samples and a
+sidebar with live color and transparency controls for every role.
 Shared text, search, and number fields use the same border geometry in
 every appearance. Themes supply the field colors.
 HTML theme roles accept RGB triples or `"transparent"`. For example,
@@ -26,6 +28,12 @@ HTML theme roles accept RGB triples or `"transparent"`. For example,
 uses transparent HTML buttons. `theme.HTMLColors` preserves transparency.
 `theme.Colors` supplies native RGB fallbacks based on the theme's light or
 dark MATLAB appearance.
+`ActiveIconColor` controls icon tint on pressed buttons and defaults to
+`AccentColor` in all built-in presets. Override it independently to tune
+active icons without changing the focus or primary button accent.
+`IconColor` styles ordinary button icons and selected rail icons.
+`MutedIconColor` styles unselected rail icons. These roles fall back to
+the control foreground and muted text settings when omitted.
 
 ## Load the shared components
 
@@ -138,6 +146,51 @@ Display updates preserve the view, masks, and overlays. Copy and export
 capture the current Canvas raster and preserve SVG overlay geometry.
 `showImage` remains the entry point for RGB, composites, and pre-rendered
 PNG frames. The `image` getter returns the active image or Canvas element.
+
+### App-rendered scalar planes
+
+`matlabx.ui.html.demos.renderedPlanesDemo()` blends two synthetic planes with
+a slider and includes a mask and vector boundary for copy and export checks.
+To supply your own renderer, call `showRenderedPlanes` with:
+
+```js
+viewport.showRenderedPlanes({
+    sourceKey: "image-1",
+    sourceSize: [width, height],
+    planes: {
+        first: { key: "channel-a", revision: 1, ...encodedPlaneA },
+        second: { key: "channel-b", revision: 1, ...encodedPlaneB }
+    },
+    parameters: { blend: 0.5 },
+    render({ planes, parameters, width, height, rgba }) {
+        // Fill every RGBA byte in source row order using the app's rendering math.
+    },
+    readPixel({ planes, parameters, x, y, index }) {
+        return `A ${planes.first[index]} · B ${planes.second[index]}`;
+    }
+});
+viewport.setRenderParameters({ blend: 0.75 }, "image-1");
+```
+
+Use `encodeScalarPlane` records or typed arrays for samples. Each named
+plane has a stable string `key` and a string or integer `revision`.
+Within a mounted `sourceKey`, matching keys and revisions reuse their
+decoded typed arrays and can omit `samples`. Local arrays are shared with
+the renderer and should be treated as read-only. Changing source identity
+or dimensions, replacing the rendered source with another input type, or
+disposing the viewport releases this cache.
+
+`render` is synchronous and writes into a reused `Uint8ClampedArray`.
+`setRenderParameters` replaces the parameter record and coalesces updates
+to one render per animation frame. The optional second argument rejects
+updates intended for a previous source. Copy and export flush the latest
+update before capturing the Canvas, using the normal crop, mask, overlay,
+and decoration pipeline. Frame metadata can include `file`, `name`,
+`calibration`, and the other viewport fields. With `file` omitted, the
+`sourceKey` identifies the image for masks and overlays. The optional
+synchronous `readPixel` callback returns the status value supplied by the
+app. Its coordinates are one-based and its row-major sample index is
+zero-based.
 
 `createImageViewport(parent, onPlaneChange, onPixel, onAction, options)`
 mounts the image, toolbar, title, pixel info, decorations, and editable ROIs.
@@ -259,7 +312,7 @@ scrollbar is hidden and edge shadows indicate tools outside the visible strip.
 
 | Viewport submenu ID | Built-in command IDs |
 | --- | --- |
-| `view` | `view.fit`, `view.actual`, `view.lockAspectRatio`, `view.pan`, `view.toolbarOnImage`, `view.mask`, `view.colorbar`, `view.info`, `view.indicator`, `view.scale` |
+| `view` | `view.fit`, `view.actual`, `view.lockAspectRatio`, `view.pan`, `view.toolbarAboveImage`, `view.toolbarOnImage`, `view.mask`, `view.colorbar`, `view.info`, `view.indicator`, `view.scale` |
 | `select` | `select.select`, `select.marquee`, `select.lasso` |
 | `draw` | `draw.line`, `draw.rect`, `draw.circle`, `draw.polygon`, `draw.point`, `draw.square` |
 | `overlays` | `overlays.selectAll`, `overlays.deselectAll`, `overlays.invertSelection`, `overlays.deleteSelected`, `overlays.deleteAll` |
@@ -286,7 +339,7 @@ from before the flyout opened.
 
 The plot host also accepts `hiddenContextActions` and exposes
 `setContextActionVisible(id, visible)`. Built-in IDs are `copy`, `export`,
-`zoom`, `pan`, `select`, `lasso`, `reset`, and `toolbarOnPlot`. A plot
+`zoom`, `pan`, `select`, `lasso`, `reset`, `toolbarAbovePlot`, and `toolbarOnPlot`. A plot
 specification can contribute `{separator: true}` and commands with an
 optional `id` in its `contextActions` array.
 

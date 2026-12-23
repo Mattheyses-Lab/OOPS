@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theme Preview</title>
+<style>
+    /* The demo has one pane, so let the window show through the shell's grid. */
+    .views.theme-views { background: transparent; }
+    .theme-samples { display: grid; align-content: start; gap: 12px; padding: 12px; overflow: auto; }
+    .theme-samples h2, .theme-samples p { margin: 0; }
+    .theme-sample { display: grid; gap: 8px; padding: 12px; }
+    .theme-surface { background: var(--surface); border: 1px solid var(--border); }
+    .theme-raised { background: var(--raised); border: 1px solid var(--border); }
+    .theme-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+    .theme-buttons button { border-color: var(--border); }
+    .theme-idle { background: var(--button-background, transparent); }
+    .theme-hover { background: var(--hover); }
+    .theme-apply { background: var(--accent); color: var(--accent-text, HighlightText); }
+    .theme-muted { color: var(--muted, color-mix(in srgb, currentColor 65%, transparent)); }
+    .theme-roles { display: grid; gap: 8px; }
+    .theme-role { display: grid; gap: 4px; }
+    .theme-role + .theme-role { border-top: 1px solid var(--border); padding-top: 8px; }
+    .theme-role-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .theme-role-actions button { border-color: var(--border); }
+    .theme-transparent { display: flex; align-items: center; gap: 4px; }
+    .theme-select { display: grid; gap: 4px; }
+</style>
+</head>
+<body>
+    <nav class="menu-bar"></nav>
+    <header class="header"><strong>Theme Preview</strong><span>Header background</span><div class="layout-controls" hidden></div></header>
+    <main class="workspace">
+        <nav class="rail" data-rail="left" aria-label="Sample panels">
+            <button class="rail-button" aria-expanded="true" aria-controls="sample-panel" title="Selected rail icon" aria-label="Sample panel"><span data-icon="layers"></span></button>
+            <button class="rail-button" aria-expanded="false" aria-controls="secondary-panel" title="Unselected rail icon" aria-label="Secondary panel"><span data-icon="toolbar-pixel-info"></span></button>
+        </nav>
+        <aside id="sample-panel" class="panel left-panel">
+            <h2>Surface</h2>
+            <label for="sample-list">Listbox</label>
+            <select id="sample-list" size="4"><option selected>Selected item</option><option>Other item</option></select>
+        </aside>
+        <aside id="secondary-panel" class="panel left-panel" hidden><h2>Secondary panel</h2></aside>
+        <div class="sidebar-resizer" data-resize-side="left" role="separator" aria-label="Resize samples" aria-orientation="vertical" tabindex="0"></div>
+        <div class="views theme-views">
+            <section class="theme-samples">
+                <p>Window background</p>
+                <section class="theme-sample theme-surface">
+                    <h2>Surface and border</h2>
+                    <p>Text color</p>
+                    <p class="theme-muted">Muted text color</p>
+                    <label class="theme-select">Input background<input value="Editable text"></label>
+                    <div class="theme-select"><label for="sample-dropdown">Dropdown</label><select id="sample-dropdown"><option>First choice</option><option>Second choice</option></select></div>
+                    <div class="theme-buttons">
+                        <button class="theme-idle">Button background</button>
+                        <button class="theme-hover">Hover background</button>
+                        <button class="theme-apply">Accent and accent text</button>
+                    </div>
+                </section>
+                <section class="theme-sample theme-raised">
+                    <h2>Raised surface</h2>
+                    <div class="theme-buttons">
+                        <button><span data-icon="sliders"></span>Icon color</button>
+                        <button aria-pressed="true"><span data-icon="sliders"></span>Active icon color</button>
+                        <button disabled><span data-icon="sliders"></span>Disabled</button>
+                    </div>
+                    <p class="theme-muted">Compare the selected and unselected rail icons.</p>
+                </section>
+            </section>
+        </div>
+        <div class="sidebar-resizer" data-resize-side="right" role="separator" aria-label="Resize theme controls" aria-orientation="vertical" tabindex="0"></div>
+        <aside class="panel right-panel" id="roles-panel">
+            <h2>Theme roles</h2>
+            <div id="theme-roles" class="theme-roles"></div>
+        </aside>
+        <nav class="rail" data-rail="right" aria-label="Theme controls">
+            <button class="rail-button" aria-expanded="true" aria-controls="roles-panel" title="Theme roles" aria-label="Theme roles"><span data-icon="sliders"></span></button>
+        </nav>
+    </main>
+    <footer class="footer"><span id="theme-status"></span></footer>
+</body>
+</html>
