@@ -353,13 +353,15 @@ function setup(htmlComponent) {
         menuBar:{
             menus:[{ id:"file", label:"File", items:[
                 { id:"open", label:"Open Images…" },
+                { separator:true },
                 { id:"export", label:"Export", items:[
                     { id:"save", label:"Save Image As…", enabled:false }
                 ] }
             ] },{ id:"settings", label:"Settings", items:[
-                { id:"themes", label:"Themes", items:[...themes].map(([id,theme]) => ({
-                    id, label:theme.Name, checked:theme.ID === "startup"
-                })) }
+                { id:"themes", label:"Themes", items:[...themes].flatMap(([id,theme]) => {
+                    const choice = { id, label:theme.Name, checked:theme.ID === "startup" };
+                    return theme.ID === "startup" ? [choice,{ separator:true }] : [choice];
+                }) }
             ] }],
             onCommand(id) {
                 const theme = themes.get(id);
