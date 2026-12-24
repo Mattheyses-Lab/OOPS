@@ -17,39 +17,43 @@
   </nav>
   <aside id="segmentation-panel" class="panel left-panel" hidden>
     <h2>Mask</h2>
-    <div id="segmentation-editors" class="settings-editors">
-      <fieldset class="display-fields">
-        <legend>Segmentation</legend>
-        <label for="segmentation-algorithm">Algorithm</label>
-        <select id="segmentation-algorithm"></select>
-        <label for="segmentation-connectivity">Connectivity</label>
-        <select id="segmentation-connectivity"><option>4</option><option>8</option></select>
-        <div id="segmentation-adjustments" class="display-fields" hidden></div>
-        <p id="segmentation-status" class="display-unavailable" role="status" hidden></p>
-        <button id="segmentation-reset" type="button" hidden>Reset to automatic</button>
-      </fieldset>
-      <fieldset class="display-fields">
-        <legend>Object filtering</legend>
-        <label for="segmentation-minimum-area">Minimum area</label>
-        <input id="segmentation-minimum-area" type="text" inputmode="numeric" data-filter="MinimumArea" data-min="1">
-        <label for="segmentation-max-objects">Maximum objects</label>
-        <input id="segmentation-max-objects" type="text" inputmode="numeric" data-filter="MaxObjects" data-min="0" title="Keep the brightest objects by mean intensity. Zero means unlimited.">
-        <label for="segmentation-border-width">Border width</label>
-        <input id="segmentation-border-width" type="text" inputmode="numeric" data-filter="BorderWidth" data-min="0">
-      </fieldset>
+    <div id="segmentation-editors" class="settings-editors flush-accordion">
+      <details open>
+        <summary>Segmentation</summary>
+        <div class="display-fields">
+          <label for="segmentation-algorithm">Algorithm</label>
+          <select id="segmentation-algorithm"></select>
+          <label for="segmentation-connectivity">Connectivity</label>
+          <select id="segmentation-connectivity"><option>4</option><option>8</option></select>
+          <div id="segmentation-adjustments" class="display-fields" hidden></div>
+          <p id="segmentation-status" class="display-unavailable" role="status" hidden></p>
+          <button id="segmentation-reset" type="button" hidden>Reset to automatic</button>
+        </div>
+      </details>
+      <details open>
+        <summary>Object filtering</summary>
+        <div class="display-fields">
+          <label for="segmentation-minimum-area">Minimum area</label>
+          <input id="segmentation-minimum-area" type="text" inputmode="numeric" data-filter="MinimumArea" data-min="1">
+          <label for="segmentation-max-objects">Maximum objects</label>
+          <input id="segmentation-max-objects" type="text" inputmode="numeric" data-filter="MaxObjects" data-min="0" title="Keep the brightest objects by mean intensity. Zero means unlimited.">
+          <label for="segmentation-border-width">Border width</label>
+          <input id="segmentation-border-width" type="text" inputmode="numeric" data-filter="BorderWidth" data-min="0">
+        </div>
+      </details>
     </div>
   </aside>
   <aside id="display-panel" class="panel left-panel" hidden>
     <h2>Image Display</h2>
-    <div id="display-editors"></div>
+    <div id="display-editors" class="flush-accordion"></div>
   </aside>
-  <aside id="labels-panel" class="panel left-panel" hidden>
+  <aside id="labels-panel" class="panel left-panel flush-accordion" hidden>
     <details open><summary>Labels</summary><ul id="labels" class="check-tree" role="tree" aria-label="Labels"></ul></details>
   </aside>
-  <aside id="channels-panel" class="panel left-panel" hidden>
+  <aside id="channels-panel" class="panel left-panel flush-accordion" hidden>
     <details open><summary>Channels</summary><ul id="channels" class="check-tree" role="tree" aria-label="Channels"></ul></details>
   </aside>
-  <aside id="navigation" class="panel left-panel">
+  <aside id="navigation" class="panel left-panel flush-accordion">
     <details open><summary>Groups</summary><ul id="groups" class="check-tree" role="tree" aria-label="Groups"></ul></details>
     <details open><summary>Images</summary><ul id="images" class="check-tree" role="tree" aria-label="Images"></ul></details>
     <details open><summary>Objects</summary><ul id="objects" class="check-tree" role="tree" aria-label="Objects"></ul></details>
@@ -57,7 +61,7 @@
   <div class="sidebar-resizer" data-resize-side="left" role="separator" aria-label="Resize project browser" aria-orientation="vertical" tabindex="0"></div>
   <div class="views" id="views"></div>
   <div class="sidebar-resizer" data-resize-side="right" role="separator" aria-label="Resize settings" aria-orientation="vertical" tabindex="0"></div>
-  <aside id="info-panel" class="panel right-panel" aria-labelledby="info-panel-title" hidden>
+  <aside id="info-panel" class="panel right-panel flush-accordion" aria-labelledby="info-panel-title" hidden>
     <h2 id="info-panel-title">Summary</h2>
     <details open><summary>Project</summary><div class="image-inspector" data-summary="Project"></div></details>
     <details><summary>Group</summary><div class="image-inspector" data-summary="Group"></div></details>
@@ -66,31 +70,31 @@
   </aside>
   <aside id="scatter-panel" class="panel right-panel" aria-labelledby="scatter-panel-title" hidden>
     <h2 id="scatter-panel-title">Scatterplot</h2>
-    <div class="settings-editors" data-settings-domain="ScatterPlot"></div>
+    <div class="settings-editors flush-accordion" data-settings-domain="ScatterPlot"></div>
   </aside>
   <aside id="swarm-panel" class="panel right-panel" aria-labelledby="swarm-panel-title" hidden>
     <h2 id="swarm-panel-title">Swarmplot</h2>
-    <div class="settings-editors" data-settings-domain="SwarmPlot"></div>
+    <div class="settings-editors flush-accordion" data-settings-domain="SwarmPlot"></div>
   </aside>
   <aside id="polar-panel" class="panel right-panel" aria-labelledby="polar-panel-title" hidden>
     <h2 id="polar-panel-title">Polar histogram</h2>
-    <div class="settings-editors" data-settings-domain="PolarHistogram"></div>
+    <div class="settings-editors flush-accordion" data-settings-domain="PolarHistogram"></div>
   </aside>
   <aside id="fit-panel" class="panel right-panel" aria-labelledby="fit-panel-title" hidden>
     <h2 id="fit-panel-title">Intensity fit</h2>
-    <div class="settings-editors" data-settings-domain="ObjectIntensityProfile"></div>
+    <div class="settings-editors flush-accordion" data-settings-domain="ObjectIntensityProfile"></div>
   </aside>
   <aside id="midline-panel" class="panel right-panel" aria-labelledby="midline-panel-title" hidden>
     <h2 id="midline-panel-title">Midline scan</h2>
-    <div class="settings-editors" data-settings-domain="ObjectMidlineScan"></div>
+    <div class="settings-editors flush-accordion" data-settings-domain="ObjectMidlineScan"></div>
   </aside>
   <aside id="orientation-panel" class="panel right-panel" aria-labelledby="orientation-panel-title" hidden>
     <h2 id="orientation-panel-title">Orientation field</h2>
-    <div class="settings-editors" data-settings-domain="AzimuthDisplay"></div>
+    <div class="settings-editors flush-accordion" data-settings-domain="AzimuthDisplay"></div>
   </aside>
   <aside id="boundary-panel" class="panel right-panel" aria-labelledby="boundary-panel-title" hidden>
     <h2 id="boundary-panel-title">Object boundaries</h2>
-    <div class="settings-editors" data-settings-domain="ObjectSelection"></div>
+    <div class="settings-editors flush-accordion" data-settings-domain="ObjectSelection"></div>
   </aside>
   <nav class="rail" data-rail="right" aria-label="Settings">
     <button class="rail-button" title="Summary" aria-label="Summary" aria-controls="info-panel" aria-expanded="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m-1 0h2m-1-10v1"/></svg></button>
@@ -103,11 +107,11 @@
     <button class="rail-button" title="Orientation field" aria-label="Orientation field" aria-controls="orientation-panel" aria-expanded="false" data-rail-icon="orientation"></button>
   </nav>
 </main>
-<details class="log-console" id="log">
+<details class="log-console" id="log" open>
   <summary>Log</summary>
   <div class="log-body"><div class="log-entries" role="log" aria-label="OOPS log" tabindex="0"></div></div>
 </details>
-<footer class="footer"><span id="location"></span><span id="project-path"></span><span id="project-counts"></span><span id="status" role="status"></span></footer>
+<footer class="footer"><span id="location"></span><span id="project-path"></span><span id="project-counts"></span></footer>
 <template id="pane-template">
   <section class="content-pane">
     <div class="pane-bar"><select data-content aria-label="Pane content"></select><span class="pane-message" role="status"></span></div>

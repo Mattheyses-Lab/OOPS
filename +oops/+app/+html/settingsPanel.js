@@ -25,18 +25,41 @@ function createWorkspaceSettings(roots,send) {
         LegendVisible: ["default","on","off"]
     };
     const axes = ["BackgroundColor","AxesColor","ForegroundColor","FontName","FontSize","FontUnits",
-        "TitleVisible","TitleFontSizeMultiplier","LabelFontSizeMultiplier","GridVisible","BoxVisible",
+        "TitleVisible","TitleFontSize","LabelFontSize","GridVisible","BoxVisible",
         "AxisLineWidth","TickDirection","XLimits","YLimits","RightYLimits","XTickInterval","YTickInterval",
         "RightYTickInterval","LeftYColor","RightYColor","LegendVisible"];
     const orientationLabels = {LineAlpha:"Line opacity",LineScale:"Length scale",
         ScaleDownFactor:"Pixel spacing",ObjectMask:"Object pixels only"};
     const angular = ["AzimuthMean","MidlineRelativeAzimuthMean","NormalRelativeAzimuthMean","MidlineOrientationMean"];
     const data = ["XVariable","YVariable","GroupingType","ColorMode","GroupsIncluded","LabelsIncluded",
-        "DataSource","Variable","BinCount","Source","AlongStep","CrossStep","Width","Interpolation","Smoothing","Normalize"];
+        "DataSource","Variable","BinCount","Source","IncludeAuxiliary","AlongStep","CrossStep",
+        "Width","Interpolation","Smoothing","Normalize"];
+    const dataSetting = name => data.includes(name);
+    const plotSections = {
+        ScatterPlot: [
+            ["Data",dataSetting],["Points",/^(Marker|DataTip)/],["Hulls",/^Hull/]
+        ],
+        SwarmPlot: [
+            ["Data",dataSetting],["Points",/^(Marker|DataTip|PointsVisible|XJitter)/],
+            ["Violins",/^Violin/],["Error bars",/^(Error|CentralStat)/]
+        ],
+        PolarHistogram: [
+            ["Data",dataSetting],["Wedges",/^Wedge/],["Circle and grid",/^(Circle|Gridlines|LabelsColor|BackgroundColor)/]
+        ],
+        ObjectIntensityProfile: [
+            ["Pixel fits",/^(ShowPixels|PixelLines)/],["Mean fit",/^FitLine/],
+            ["Peak markers",/^(ShowPeaks|AzimuthLines)/],["Annotations",/^(ShowAnnotations|Annotations)/],
+            ["Plot colors",/^(BackgroundColor|ForegroundColor)$/]
+        ],
+        ObjectMidlineScan: [
+            ["Sampling",dataSetting],["Order line",/^Order/],["Intensity line",/^Intensity/]
+        ]
+    };
     const fields = new Map();
     let values = {}, variables = [];
 
     function label(name) {
+        if (name === "LabelFontSize") return "Axis label font size";
         if (name === "BoxType") return "Shape";
         if (name === "WedgeFaceAlpha") return "Wedge opacity";
         if (Object.hasOwn(orientationLabels,name)) return orientationLabels[name];
@@ -44,14 +67,16 @@ function createWorkspaceSettings(roots,send) {
         return words.split(" ").map((word,i)=>i === 0 || word.length === 1 ? word : word.toLowerCase()).join(" ");
     }
 
-    function section(parent,title) {
-        const panel = document.createElement("fieldset");
-        panel.className = "display-fields";
-        const heading = document.createElement("legend");
+    function section(parent,title,expanded=true) {
+        const panel = document.createElement("details");
+        panel.open = expanded;
+        const heading = document.createElement("summary");
         heading.textContent = title;
-        panel.append(heading);
+        const controls = document.createElement("div");
+        controls.className = "display-fields";
+        panel.append(heading,controls);
         parent.append(panel);
-        return panel;
+        return controls;
     }
 
     function choices(domain,name) {
@@ -162,7 +187,8 @@ function createWorkspaceSettings(roots,send) {
         const color = name.endsWith("Color");
         const optional = domain.endsWith("Axes") && color;
         const boundaryBaseColor = domain === "ObjectSelection" && name === "Color";
-        const mode = color && !boundaryBaseColor && Object.hasOwn(values[domain],name+"Mode") ? name+"Mode" : "";
+        const orientationColor = domain === "AzimuthDisplay" && name === "Color";
+        const mode = color && !boundaryBaseColor && !orientationColor && Object.hasOwn(values[domain],name+"Mode") ? name+"Mode" : "";
         const automaticModes = mode ? choices(domain,mode).filter(item=>String(item.ID).toLowerCase() !== "custom") : [];
         const customMode = mode && choices(domain,mode).find(item=>String(item.ID).toLowerCase() === "custom")?.ID;
         let lastAutomatic = automaticModes[0]?.ID;
@@ -251,6 +277,7 @@ function createWorkspaceSettings(roots,send) {
                     painting = false;
                 }
                 if (boundaryBaseColor) colorTrigger.disabled = values[domain].ColorMode === "Label";
+                if (orientationColor) colorTrigger.disabled = values[domain].ColorMode !== "Mono";
                 if (reset) {
                     const automatic = mode ? String(values[domain][mode]).toLowerCase() !== "custom" : !current?.length;
                     reset.setAttribute("aria-pressed",String(automatic));
@@ -271,6 +298,7 @@ function createWorkspaceSettings(roots,send) {
         function commit(next,property=name) {
             values[domain][property] = next;
             paint();
+            if (domain === "AzimuthDisplay" && property === "ColorMode") fields.get(domain+".Color")?.();
             send("setting",{domain,property,value:next});
         }
         input.addEventListener(color ? "input" : "change",() => {
@@ -321,21 +349,34 @@ function createWorkspaceSettings(roots,send) {
                 }
                 continue;
             }
-            const pane = section(root,"Plot appearance");
-            for (const name of [...data,...Object.keys(values[domain]).filter(name=>!data.includes(name))]) {
-                if (!Object.hasOwn(values[domain],name)) continue;
-                if (name.endsWith("ColorMode") && Object.hasOwn(values[domain],name.replace(/Mode$/,""))) continue;
-                field(pane,domain,name);
+            const remaining = [...data,...Object.keys(values[domain]).filter(name=>!data.includes(name))]
+                .filter(name=>Object.hasOwn(values[domain],name) &&
+                    !(name.endsWith("ColorMode") && Object.hasOwn(values[domain],name.replace(/Mode$/,""))));
+            for (const [title,match] of plotSections[domain]) {
+                const names = remaining.filter(name=>match instanceof RegExp ? match.test(name) : match(name));
+                if (!names.length) continue;
+                const pane = section(root,title,!root.childElementCount);
+                for (const name of names) {
+                    field(pane,domain,name);
+                    remaining.splice(remaining.indexOf(name),1);
+                }
+            }
+            if (remaining.length) {
+                const pane = section(root,"Plot appearance",false);
+                for (const name of remaining) field(pane,domain,name);
             }
             const style = domain+"Axes";
-            const grid = section(root,"Axes appearance");
-            for (const name of axes) {
+            const axisNames = axes.filter(name=>Object.hasOwn(values[style],name) &&
                 // Polar axes are hidden and own their range and aspect ratio.
-                if (domain === "PolarHistogram" && !["BackgroundColor","ForegroundColor","FontName","FontSize",
-                    "FontUnits","TitleVisible","TitleFontSizeMultiplier"].includes(name)) continue;
-                if (!Object.hasOwn(values[style],name)) continue;
-                if (/Limits$|TickInterval$/.test(name)) axisField(grid,style,name);
-                else field(grid,style,name);
+                (domain !== "PolarHistogram" || ["BackgroundColor","ForegroundColor","FontName","FontSize",
+                    "FontUnits","TitleVisible","TitleFontSize","LabelFontSize"].includes(name)));
+            const rangeField = name => /Limits$|TickInterval$/.test(name);
+            const grid = section(root,"Axes appearance",false);
+            for (const name of axisNames.filter(name=>!rangeField(name))) field(grid,style,name);
+            const ranges = axisNames.filter(rangeField);
+            if (ranges.length) {
+                const pane = section(root,"Axis limits and ticks",false);
+                for (const name of ranges) axisField(pane,style,name);
             }
         }
     }

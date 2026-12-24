@@ -6,9 +6,10 @@ function spec = polarPlot(project,spec)
 %POLARPLOT Draw the MATLABX demo's Cartesian polar canvas with OOPS axial data.
     style = project.Settings.PolarHistogram;
     axesStyle = project.Settings.PolarHistogramAxes;
-    labelSize = axesStyle.FontSize;
-    if axesStyle.FontUnits == "points", labelSize = labelSize*4/3; end
-    titleSize = labelSize*axesStyle.TitleFontSizeMultiplier;
+    pixelsPerUnit = 1;
+    if axesStyle.FontUnits == "points", pixelsPerUnit = 4/3; end
+    labelSize = axesStyle.LabelFontSize*pixelsPerUnit;
+    titleSize = axesStyle.TitleFontSize*pixelsPerUnit;
     wedgeAlpha = style.WedgeFaceAlpha;
     if style.DataSource == "Image"
         images = project.ActiveImage;

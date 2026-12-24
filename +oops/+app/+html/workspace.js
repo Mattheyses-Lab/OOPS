@@ -7,7 +7,7 @@ function setup(component) {
     const send = (name, data = null) => component.sendEventToMATLAB(name, data);
     const output = {
         onOutput: request=>send("graphicOutput",request),
-        onOutputError: error=>{ byID("status").textContent = error.message; }
+        onOutputError: error=>send("workspaceError",error.message)
     };
     const list = value => Array.isArray(value) ? value : value ? [value] : [];
     // A scalar MATLAB measurement must still be a one-element Plotly vector.
@@ -70,7 +70,7 @@ function setup(component) {
                 pane.composite = composite;
                 request(pane);
             }, pixel => send("pixel", { pane: number, ...pixel }), action => {
-                if (action === "activate") return;
+                if (action === "activate" || pane.settingDecorationDefaults) return;
                 activate(number);
                 if (action === "properties" || action === "metadata") send("inspect", { pane: number, action });
                 if (action === "color" || action === "lut") {
@@ -173,6 +173,12 @@ function setup(component) {
         onLayoutChange: state => {
             const previous = visible;
             visible = state.visible;
+            for (const pane of panes) {
+                if (!visible.includes(pane.number)) {
+                    pane.compositeSamples = null;
+                    pane.compositePreview = null;
+                }
+            }
             const existing = new Set(visible.filter(id => previous.includes(id)).map(id => panes[id-1].source));
             for (const id of state.revealed) {
                 const pane = panes[id-1];
@@ -227,6 +233,8 @@ function setup(component) {
         pane.queued = null;
         pane.completedKey = "";
         pane.frame = null;
+        pane.compositeSamples = null;
+        pane.compositePreview = null;
         pane.image.hidden = false;
         pane.plot.hidden = true;
         pane.host?.setSource("",undefined);
@@ -288,12 +296,15 @@ function setup(component) {
             measurementSources.has(pane.source) ? pane.scopeRevision : 0]);
     }
 
-    function request(pane,preview,force=false) {
+    function request(pane,preview,force=false,fullComposite=false) {
         if (!model?.HasProject || !visible.includes(pane.number) || !pane.source) return;
         const key = planeKey(pane);
-        const signature = preview ? JSON.stringify([key,preview]) : key;
+        if (pane.compositeSamples && pane.compositeSamples.key !== compositeSampleKey(pane)) pane.compositeSamples = null;
+        if (pane.compositePreview && pane.compositePreview.key !== key) pane.compositePreview = null;
+        const signature = preview || fullComposite ? JSON.stringify([key,preview,fullComposite]) : key;
         if (preview && pane.latest?.signature === signature) return;
-        if (!preview && !force && ((pane.completedKey === key && pane.latest?.signature === signature) ||
+        if (!preview && !force && ((!fullComposite && pane.completedKey === key && !pane.latest?.job.live) ||
+            (pane.completedKey === key && pane.latest?.signature === signature) ||
             pane.queued?.signature === signature ||
             (pane.inFlight?.signature === signature && pane.latest === pane.inFlight))) return;
         // A single slot retains the newest request while MATLAB renders the last one.
@@ -301,7 +312,7 @@ function setup(component) {
             indices:pane.indices.slice(),composite:pane.composite,revision:sourceRevision(pane),
             objectRevision:model.ObjectRevision,plotRevision:pane.plotRevision,
             scalarToken:pane.frame?.ScalarLimits && pane.frame.LinkKey === model.ImageID ? pane.frame.Token : 0,
-            live:Boolean(preview),...preview};
+            live:Boolean(preview),fullComposite,...preview};
         pane.latest = {key,signature,job};
         pane.queued = pane.latest;
         dispatch(pane);
@@ -324,18 +335,194 @@ function setup(component) {
                 usesDisplayLimits(pane,domain,channel));
     }
 
+    function compositeLimits(pane,parameters,domain,channel,limits) {
+        if (pane.source === "Channels") {
+            return {...parameters,Channels:parameters.Channels.map(entry =>
+                entry.ID === channel ? {...entry,Limits:limits} : entry)};
+        }
+        const field = domain === "Order" ? "OrderLimits" : "IntensityLimits";
+        return {...parameters,[field]:limits};
+    }
+
+    function usesCompositePreview(pane) {
+        return pane.source === "Channels" ? pane.composite :
+            ["IntensityWeightedOrder","IntensityWeightedAzimuth","AzimuthOrderIntensityHSV"].includes(pane.source);
+    }
+
+    function compositeSampleKey(pane) {
+        return JSON.stringify([model.ImageID,sourceRevision(pane),pane.source,pane.indices,pane.composite,
+            objectPane(pane) ? model.ObjectRevision : 0]);
+    }
+
+    function viewportFrameMetadata(pane,data) {
+        // Both the fast preview and the assembled frame use the same header.
+        let channel = "";
+        if (pane.source === "Channels") {
+            channel = String(data.Channel || "");
+        } else if (data.DisplayDomain === "Intensity") {
+            channel = list(model.Channels).find(item=>String(item.ID) === data.DisplayChannel)?.Name ||
+                (pane.source === "Input" ? String(data.Channel || "") : "");
+        }
+        channel = [channel,String(data.ExcitationPolarization || "")].filter(Boolean).join(" · ");
+        return {sourceSize:data.SourceSize,token:data.Token,file:data.ViewportKey,
+            dimensions:data.Counts,indices:data.Indices,channel,type:String(data.BitDepth || ""),
+            calibration:data.Calibration,integer:Boolean(data.Integer),composite:Boolean(data.Composite),
+            colorbar:data.Colorbar};
+    }
+
+    function applyViewportDecorationDefaults(pane) {
+        const crop = pane.source.startsWith("Crop");
+        const previous = pane.decorationCrop;
+        if (previous === crop) return;
+        pane.decorationCrop = crop;
+        pane.settingDecorationDefaults = true;
+        try {
+            if (previous === undefined) pane.viewport.setDecoration("scale",true);
+            pane.viewport.setDecoration("indicator",!crop);
+        } finally {
+            pane.settingDecorationDefaults = false;
+        }
+    }
+
+    function prefetchComposite(pane) {
+        if (!pane.frame?.ScalarPreview && !pane.frame?.RasterPreview && !pane.frame?.CompositeParameters) return;
+        const key = compositeSampleKey(pane);
+        if (pane.compositeSamples?.key === key) {
+            if (pane.frame.ScalarPreview && pane.compositeSamples.complete) mountPrefetchedScalar(pane,pane.compositeSamples);
+            return;
+        }
+        const cache = {key,row:1,planes:{},parameters:pane.frame.CompositeParameters,complete:false};
+        pane.compositeSamples = cache;
+        scheduleCompositeBlock(pane,cache,300);
+    }
+
+    function scheduleCompositeBlock(pane,cache,delay=8) {
+        setTimeout(()=>{
+            if (pane.compositeSamples !== cache || cache.key !== compositeSampleKey(pane) ||
+                !visible.includes(pane.number)) return;
+            if (panes.some(entry=>entry.inFlight || entry.queued)) {
+                scheduleCompositeBlock(pane,cache);
+                return;
+            }
+            send("compositePrefetch",{pane:pane.number,key:cache.key,row:cache.row,
+                image:model.ImageID,revision:sourceRevision(pane),
+                source:pane.source,indices:pane.indices,objectRevision:model.ObjectRevision});
+        },delay);
+    }
+
+    component.addEventListener("compositePrefetch",event=>{
+        const data = event.Data;
+        const pane = panes[data.Pane-1];
+        const cache = pane?.compositeSamples;
+        if (!cache || cache.key !== String(data.Key) || cache.key !== compositeSampleKey(pane) ||
+            !visible.includes(pane.number) || cache.row !== data.Row || !data.Planes) return;
+        const records = data.Planes;
+        const [width,count] = Object.values(records)[0].sourceSize;
+        for (const [name,record] of Object.entries(records)) {
+            const block = scalarPlaneSamples(String(record.samples),String(record.sampleType),width*count);
+            cache.planes[name] ??= new block.constructor(width*data.Height);
+            cache.planes[name].set(block,(cache.row-1)*width);
+        }
+        cache.row = data.NextRow;
+        if (cache.row <= data.Height) scheduleCompositeBlock(pane,cache);
+        else {
+            cache.complete = true;
+            if (pane.frame?.ScalarPreview) {
+                mountPrefetchedScalar(pane,cache);
+            } else if (pane.compositePreview) {
+                discardCompositeLiveRequests(pane);
+                drawCompositePreview(pane);
+            } else if (pane.compositeCommitKey !== planeKey(pane) &&
+                !pane.inFlight?.job.fullComposite && !pane.queued?.job.fullComposite &&
+                !pane.frame?.CompositeFullResolution) {
+                settleComposite(pane);
+            }
+        }
+    });
+
+    function mountPrefetchedScalar(pane,cache) {
+        const frame = pane.frame;
+        const {Limits:limits,LUT:lut} = frame.ScalarPreview;
+        const live = pane.latest?.key === planeKey(pane) && pane.latest.job.live ? pane.latest.job.limits : null;
+        discardCompositeLiveRequests(pane);
+        const outcome = pane.viewport.showScalarPlane({...viewportFrameMetadata(pane,frame),
+            samples:cache.planes.Scalar,limits:live ?? limits,lut:lut?.length ? lut : undefined});
+        if (outcome !== "ready") return;
+        frame.ScalarLimits = limits;
+        frame.ScalarLUT = lut;
+        delete frame.ScalarPreview;
+        renderLayers(pane);
+    }
+
+    function discardCompositeLiveRequests(pane) {
+        if (pane.queued?.job.live) pane.queued = null;
+        if (pane.latest?.job.live) pane.latest = null;
+    }
+
+    function drawCompositePreview(pane) {
+        const drag = pane.compositePreview;
+        const cache = pane.compositeSamples;
+        if (!drag || drag.key !== planeKey(pane) || cache?.key !== compositeSampleKey(pane) ||
+            !cache.complete) return;
+        showCompositeCanvas(pane,cache,compositeLimits(pane,cache.parameters,drag.domain,drag.channel,drag.limits));
+    }
+
+    function settleComposite(pane) {
+        const cache = pane.compositeSamples;
+        if (!pane.frame || cache?.key !== compositeSampleKey(pane) || !cache.complete) return false;
+        discardCompositeLiveRequests(pane);
+        if (!showCompositeCanvas(pane,cache,cache.parameters)) return false;
+        pane.frame.CompositeFullResolution = true;
+        pane.frameKey = pane.completedKey = planeKey(pane);
+        return true;
+    }
+
+    function showCompositeCanvas(pane,cache,parameters) {
+        parameters ??= {};
+        // Mount once, then let the viewport coalesce full-resolution redraws.
+        if (pane.viewport.setRenderParameters(parameters,cache.key)) return true;
+        const planes = Object.fromEntries(Object.entries(cache.planes).map(([name,samples])=>[
+            name,{key:name,revision:sourceRevision(pane),samples}
+        ]));
+        const pixel = new Uint8ClampedArray(4);
+        const source = pane.source;
+        const paint = pane.frame.RasterPreview ? paintOopsRaster : (args,start)=>paintOopsComposite(source,args,start);
+        const outcome = pane.viewport.showRenderedPlanes({...viewportFrameMetadata(pane,pane.frame),sourceKey:cache.key,
+            planes,parameters,render:paint,
+            readPixel:({planes,parameters,index})=>{
+                paint({planes,parameters,rgba:pixel},index);
+                return `RGB (${pixel[0]}, ${pixel[1]}, ${pixel[2]})`;
+            }});
+        return outcome === "ready";
+    }
+
     function previewLimits(domain,channel,limits) {
         // The shared MATLABX control calls this at most once every 40 ms.
         for (const pane of panes) {
             if (!matchingDisplay(pane,domain,channel)) continue;
             if (pane.frame.ScalarLimits) pane.viewport.setScalarDisplay({limits});
-            else request(pane,{domain,channel,limits:limits.slice()});
+            else if (usesCompositePreview(pane)) {
+                pane.compositePreview = {key:planeKey(pane),domain,channel,limits:limits.slice()};
+                if (pane.compositeSamples?.complete && pane.compositeSamples.key === compositeSampleKey(pane)) drawCompositePreview(pane);
+                else {
+                    prefetchComposite(pane);
+                    request(pane,{domain,channel,limits:limits.slice()});
+                }
+            } else request(pane,{domain,channel,limits:limits.slice()});
         }
     }
 
     function finishLimits(domain,channel,restore) {
         for (const pane of panes) {
             if (!matchingDisplay(pane,domain,channel)) continue;
+            if (usesCompositePreview(pane)) {
+                if (!pane.compositePreview) continue;
+                pane.compositePreview = null;
+                discardCompositeLiveRequests(pane);
+                pane.compositeCommitKey = restore ? null : planeKey(pane);
+                if (restore && !settleComposite(pane)) request(pane,undefined,true,true);
+                continue;
+            }
             if (pane.queued?.job.live) pane.queued = null;
             if (pane.latest?.job.live) pane.latest = null;
             // The edit reply refreshes changed limits. An unchanged release
@@ -418,7 +605,7 @@ function setup(component) {
         pane.viewport.setMask(png || null).catch(error => {
             if (pane.maskKey !== key) return;
             pane.maskKey = "";
-                byID("status").textContent = error.message;
+            send("workspaceError",error.message);
         });
     }
 
@@ -705,7 +892,8 @@ function setup(component) {
                 JSON.stringify(model[items]) !== JSON.stringify(previous[items]) ||
                 JSON.stringify(model[checked]) !== JSON.stringify(previous[checked])) {
                 renderCollectionTree(byID(listID),kind,model[items],model[current],model[checked],
-                    send,()=>model,treeEditor,kind === "object" ? objectRows : undefined);
+                    send,()=>model,treeEditor,kind === "object" ? objectRows : undefined,
+                    kind !== "channel",["group","image","object"].includes(kind));
             }
         }
         if (first) {
@@ -725,6 +913,8 @@ function setup(component) {
             cropLayers = undefined;
             for (const pane of panes) {
                 pane.frame = null;
+                pane.compositeSamples = null;
+                pane.compositePreview = null;
                 pane.latest = null;
                 pane.queued = null;
                 pane.completedKey = "";
@@ -891,6 +1081,7 @@ function setup(component) {
             }
             pane.host?.setSource("",undefined);
             pane.mountImage();
+            applyViewportDecorationDefaults(pane);
             pane.viewport.setImageRendering(pane.source.startsWith("Crop") ? "pixelated" : "auto");
             if (!live) {
                 pane.viewport.setCompositeAvailable(Boolean(data.CompositeAvailable));
@@ -901,20 +1092,7 @@ function setup(component) {
                     clearRegions(pane);
                 }
             }
-            // The dropdown and footer already identify the source and active item.
-            let channel = "";
-            if (pane.source === "Channels") {
-                channel = String(data.Channel || "");
-            } else if (data.DisplayDomain === "Intensity") {
-                channel = list(model.Channels).find(item=>String(item.ID) === data.DisplayChannel)?.Name ||
-                    (pane.source === "Input" ? String(data.Channel || "") : "");
-            }
-            const polarization = String(data.ExcitationPolarization || "");
-            channel = [channel,polarization].filter(Boolean).join(" · ");
-            const frame = {sourceSize:data.SourceSize,token:data.Token,file:data.ViewportKey,
-                dimensions:data.Counts,indices:data.Indices,channel,type:String(data.BitDepth || ""),
-                calibration:data.Calibration,integer:Boolean(data.Integer),composite:Boolean(data.Composite),
-                colorbar:data.Colorbar};
+            const frame = viewportFrameMetadata(pane,data);
             let outcome;
             if (data.ScalarLimits) {
                 const lut = data.ScalarLUT?.length ? data.ScalarLUT : null;
@@ -936,6 +1114,15 @@ function setup(component) {
             pane.frame = outcome === "ready" ? data : null;
             pane.frameKey = planeKey(pane);
             pane.completedKey = pane.frameKey;
+            if (data.CompositeParameters?.Channels) {
+                data.CompositeParameters.Channels = list(data.CompositeParameters.Channels).map(entry=>({
+                    ...entry,ID:String(entry.ID),Name:String(entry.Name)
+                }));
+            }
+            if (pane.compositeSamples?.key === compositeSampleKey(pane) && data.CompositeParameters) {
+                pane.compositeSamples.parameters = data.CompositeParameters;
+            }
+            prefetchComposite(pane);
             if (pane.frame) renderLayers(pane);
             else updateTools(pane);
         } finally {
@@ -978,12 +1165,23 @@ function setup(component) {
                 continue;
             }
             if (!domainAppearance && !usesDisplayLimits(pane,domain,channel)) continue;
+            if (usesCompositePreview(pane)) {
+                pane.compositeCommitKey = null;
+                pane.limitsRevision++;
+                if (!appearance && data.Available && pane.compositeSamples?.key === compositeSampleKey(pane)) {
+                    const cache = pane.compositeSamples;
+                    cache.parameters = compositeLimits(pane,cache.parameters,domain,channel,data.Limits);
+                    pane.frame.CompositeParameters = cache.parameters;
+                    if (settleComposite(pane)) continue;
+                }
+                request(pane,undefined,false,true);
+                continue;
+            }
             pane.limitsRevision++;
             request(pane);
         }
     });
     component.addEventListener("inspector",event => showImageInspectorDialog(event.Data.Title,list(event.Data.Nodes)));
-    component.addEventListener("status",event => { byID("status").textContent = event.Data; });
     component.addEventListener("logHistory",event => consoleView.setHistory(list(event.Data)));
     component.addEventListener("logEntry",event => consoleView.append(event.Data));
     component.addEventListener("theme",event => applyHTMLTheme(document.documentElement,event.Data));
@@ -999,8 +1197,16 @@ function setup(component) {
     }
 
     function updateMenu() {
+        const recent = list(model.RecentProjects).map(String);
+        const names = recent.map(path=>path.split(/[\\/]/).at(-1));
+        for (let i = 0; i < workspaceCatalog.RecentProjectLimit; i++) {
+            const name = names[i];
+            const label = name && names.indexOf(name) !== names.lastIndexOf(name) ? recent[i] : name;
+            shell.menuBar.setItem(`recent:${i+1}`,{label:label ?? "",visible:Boolean(name)});
+        }
+        shell.menuBar.setItem("noRecent",{visible:recent.length === 0});
         for (const id of ["close","importPolarization","importCalibration","export",
-            "edit","groups","labels","channels","run","view","objects","runtime"]) {
+            "edit","groups","labels","channels","run","view","objects","runtime","gallery"]) {
             shell.menuBar.setItem(id,{enabled:model.HasProject});
         }
         shell.menuBar.setItem("plot",{enabled:Boolean(model.ObjectID)});
@@ -1026,11 +1232,12 @@ function setup(component) {
         }
         shell.menuBar.setItem("images",{enabled:Boolean(model.HasImages)});
         shell.menuBar.setItem("labelSelected",{enabled:Boolean(model.ProjectCheckedCount)});
+        shell.menuBar.setItem("gallery",{enabled:Boolean(model.ProjectObjectCount)});
         for (const id of ["fit","scan","montage"]) shell.menuBar.setItem(id,{enabled:Boolean(model.ObjectID)});
         for (const theme of list(model.Themes)) {
-            shell.menuBar.setItem("theme:"+theme.ID,{checked:theme.ID === model.ThemeID});
+            shell.menuBar.setItem("theme:"+theme.ID,{checked:!model.ThemeCustom && theme.ID === model.ThemeID});
         }
-        shell.menuBar.setItem("theme:custom",{checked:model.ThemeID === "custom"});
+        shell.menuBar.setItem("theme:custom",{checked:Boolean(model.ThemeCustom)});
     }
 
     updateModel();
@@ -1047,7 +1254,14 @@ function workspaceMenus() {
     // theme catalogs are injected alongside the workspace script.
     return [
         branch("file","File",[
-            command("new","New"),command("open","Open…"),command("close","Close"),
+            command("new","New"),command("open","Open…"),
+            branch("openRecent","Open Recent",[
+                command("noRecent","No recent projects",false),
+                ...Array.from({length:workspaceCatalog.RecentProjectLimit},(_,i)=>({
+                    ...command(`recent:${i+1}`,""),visible:false
+                }))
+            ]),
+            command("close","Close"),
             command("save","Save…",false),command("saveAs","Save As…",false),
             command("importPolarization","Import polarization stacks…"),
             command("importCalibration","Import calibration stacks…"),
@@ -1075,6 +1289,7 @@ function workspaceMenus() {
             command("labelProperty","Label by property…",false),
             command("deleteProperty","Delete by property…",false),
             command("cluster","Label using k-means…",false),
+            command("gallery","Object gallery…",false),
             command("montage","Intensity montage…",false)
         ]),
         branch("plot","Plot",[branch("objectPlots","Object",[
@@ -1083,10 +1298,77 @@ function workspaceMenus() {
         branch("settings","Settings",[
             branch("themes","GUI theme",[
                 ...workspaceCatalog.Themes.map(theme => ({id:"theme:"+theme.ID,label:theme.Name,checked:false})),
-                {id:"theme:custom",label:"Custom",checked:false},command("styles","Edit GUI styles…")
+                {id:"theme:custom",label:"Custom",checked:false},command("styles","Edit GUI theme…")
             ]),
             command("saveDefaults","Save as app defaults"),command("loadDefaults","Load app defaults")
         ]),
         branch("help","Help",[command("runtime","Runtime status…")])
     ];
+}
+
+function paintOopsRaster({planes,rgba},start=0) {
+    for (let pixel = start, offset = 0; offset < rgba.length; pixel++, offset += 4) {
+        rgba[offset] = planes.Red[pixel];
+        rgba[offset+1] = planes.Green[pixel];
+        rgba[offset+2] = planes.Blue[pixel];
+        rgba[offset+3] = 255;
+    }
+}
+
+// Match the MATLAB display recipes so the browser and batch exports use the
+// same scaling, LUT sampling, channel accumulation and axial hue conventions.
+function paintOopsComposite(source,{planes,parameters,rgba},start=0) {
+    const unit = (sample,limits)=>{
+        const scaled = (sample-limits[0])/(limits[1]-limits[0]);
+        return Number.isFinite(scaled) ? Math.max(0,Math.min(1,scaled)) : 0;
+    };
+    const hue = angle=>{
+        if (!Number.isFinite(angle)) return 0;
+        const remainder = angle % Math.PI;
+        return (remainder < 0 ? remainder+Math.PI : remainder)/Math.PI;
+    };
+    if (parameters.Channels) {
+        const channels = parameters.Channels.map(({Name,Limits,Map})=>({
+            samples:planes[Name],limits:Limits,map:Map,steps:Map.length-1
+        }));
+        for (let pixel = start, offset = 0; offset < rgba.length; pixel++, offset += 4) {
+            let red = 0, green = 0, blue = 0;
+            for (const {samples,limits,map,steps} of channels) {
+                const color = map[Math.round(unit(samples[pixel],limits)*steps)];
+                red = Math.fround(red+Math.fround(color[0]));
+                green = Math.fround(green+Math.fround(color[1]));
+                blue = Math.fround(blue+Math.fround(color[2]));
+            }
+            rgba[offset] = Math.round(Math.min(red,1)*255);
+            rgba[offset+1] = Math.round(Math.min(green,1)*255);
+            rgba[offset+2] = Math.round(Math.min(blue,1)*255);
+            rgba[offset+3] = 255;
+        }
+        return;
+    }
+    const {Intensity,Order,Azimuth} = planes;
+    const {IntensityLimits,OrderLimits,Map:map} = parameters;
+    const hsv = source === "AzimuthOrderIntensityHSV";
+    for (let pixel = start, offset = 0; offset < rgba.length; pixel++, offset += 4) {
+        const intensity = unit(Intensity[pixel],IntensityLimits);
+        const order = Order ? unit(Order[pixel],OrderLimits) : 0;
+        const angle = Azimuth ? hue(Azimuth[pixel]) : 0;
+        if (hsv) {
+            // HSV chroma at the three RGB phase offsets.
+            rgba[offset] = Math.round(255*oopsHueComponent(angle,order,intensity,5));
+            rgba[offset+1] = Math.round(255*oopsHueComponent(angle,order,intensity,3));
+            rgba[offset+2] = Math.round(255*oopsHueComponent(angle,order,intensity,1));
+        } else {
+            const color = map[Math.round((Order ? order : angle)*(map.length-1))];
+            rgba[offset] = Math.round(255*intensity*color[0]);
+            rgba[offset+1] = Math.round(255*intensity*color[1]);
+            rgba[offset+2] = Math.round(255*intensity*color[2]);
+        }
+        rgba[offset+3] = 255;
+    }
+}
+
+function oopsHueComponent(hue,saturation,value,phase) {
+    const k = (phase+6*hue)%6;
+    return value*(1-saturation*Math.max(0,Math.min(k,4-k,1)));
 }

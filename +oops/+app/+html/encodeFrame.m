@@ -1,8 +1,9 @@
-function frame = encodeFrame(frame,pixels,map,limits,live)
+function frame = encodeFrame(frame,pixels,map,limits,live,maxSide)
 %ENCODEFRAME Color and encode full-resolution pixels or a sampled live preview.
+    if nargin < 6, maxSide = 512; end
     if live
         [height,width,~] = size(pixels);
-        scale = min(1,512/max(height,width));
+        scale = min(1,maxSide/max(height,width));
         if scale < 1
             rows = round(linspace(1,height,max(1,round(height*scale))));
             columns = round(linspace(1,width,max(1,round(width*scale))));

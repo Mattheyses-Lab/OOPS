@@ -11,7 +11,7 @@ function collectionIcon(name) {
     return slot;
 }
 
-function renderCollectionTree(tree,kind,items,current,checked,send,getModel,treeEditor,objectRows,selectable=kind !== "channel") {
+function renderCollectionTree(tree,kind,items,current,checked,send,getModel,treeEditor,objectRows,selectable=kind !== "channel",activateOnArrow=false) {
     const scrollTop = tree.scrollTop;
     const previous = tree.contains(document.activeElement) ?
         document.activeElement.closest("[data-id]")?.dataset.id : "";
@@ -55,8 +55,8 @@ function renderCollectionTree(tree,kind,items,current,checked,send,getModel,tree
         const context = ()=>({kind,id:item.ID,image:getModel().ImageID});
         const toggle = () => send("toggle",context());
         const activate = () => {
+            row.focus({preventScroll:true});
             if (selectable && row.getAttribute("aria-selected") !== "true") send("activate",context());
-            else row.focus({preventScroll:true});
         };
         const edit = () => treeEditor.open(kind,item,row.querySelector(".tree-edit"),normalizeTreeItems(getModel().Calibrations));
         check.addEventListener("change",toggle);
@@ -79,13 +79,19 @@ function renderCollectionTree(tree,kind,items,current,checked,send,getModel,tree
             for (const peer of tree.children) peer.tabIndex = peer === row ? 0 : -1;
         });
         row.addEventListener("keydown",event => {
-            if (event.target !== row) return;
+            const activatingArrow = activateOnArrow && ["ArrowUp","ArrowDown"].includes(event.key);
+            if (event.target !== row && !activatingArrow) return;
             switch (event.key) {
                 case " ": if (selectable) toggle(); break;
                 case "F2": if (editable) edit(); break;
                 case "Enter": activate(); break;
-                case "ArrowUp": row.previousElementSibling?.focus(); break;
-                case "ArrowDown": row.nextElementSibling?.focus(); break;
+                case "ArrowUp":
+                case "ArrowDown": {
+                    const next = event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling;
+                    next?.focus();
+                    if (activateOnArrow) next?.click();
+                    break;
+                }
                 case "Home": tree.firstElementChild?.focus(); break;
                 case "End": tree.lastElementChild?.focus(); break;
                 default: return;

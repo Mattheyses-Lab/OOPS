@@ -12,8 +12,8 @@ classdef ObjectIntensityProfileAxes < handle
         FontName_ (1,1) string = "Helvetica"
         FontUnits_ (1,1) string {mustBeMember(FontUnits_,["points","pixels"])} = "points"
         FontSize_ (1,1) double {mustBeFinite,mustBePositive} = 12
-        LabelFontSizeMultiplier_ (1,1) double {mustBeFinite,mustBePositive} = 1
-        TitleFontSizeMultiplier_ (1,1) double {mustBeFinite,mustBePositive} = 1
+        LabelFontSize_ (1,1) double {mustBeFinite,mustBePositive} = 12
+        TitleFontSize_ (1,1) double {mustBeFinite,mustBePositive} = 12
         TitleVisible_ (1,1) logical = true
         GridVisible_ (1,1) logical = false
         BoxVisible_ (1,1) logical = false
@@ -34,8 +34,8 @@ classdef ObjectIntensityProfileAxes < handle
         FontName
         FontUnits
         FontSize
-        LabelFontSizeMultiplier
-        TitleFontSizeMultiplier
+        LabelFontSize
+        TitleFontSize
         TitleVisible
         GridVisible
         BoxVisible
@@ -103,20 +103,20 @@ classdef ObjectIntensityProfileAxes < handle
             obj.setValue("FontSize",value);
         end
 
-        function value = get.LabelFontSizeMultiplier(obj)
-            value = obj.LabelFontSizeMultiplier_;
+        function value = get.LabelFontSize(obj)
+            value = obj.LabelFontSize_;
         end
 
-        function set.LabelFontSizeMultiplier(obj,value)
-            obj.setValue("LabelFontSizeMultiplier",value);
+        function set.LabelFontSize(obj,value)
+            obj.setValue("LabelFontSize",value);
         end
 
-        function value = get.TitleFontSizeMultiplier(obj)
-            value = obj.TitleFontSizeMultiplier_;
+        function value = get.TitleFontSize(obj)
+            value = obj.TitleFontSize_;
         end
 
-        function set.TitleFontSizeMultiplier(obj,value)
-            obj.setValue("TitleFontSizeMultiplier",value);
+        function set.TitleFontSize(obj,value)
+            obj.setValue("TitleFontSize",value);
         end
 
         function value = get.TitleVisible(obj)
@@ -215,8 +215,8 @@ classdef ObjectIntensityProfileAxes < handle
                 'FontName',obj.FontName, ...
                 'FontUnits',obj.FontUnits, ...
                 'FontSize',obj.FontSize, ...
-                'LabelFontSizeMultiplier',obj.LabelFontSizeMultiplier, ...
-                'TitleFontSizeMultiplier',obj.TitleFontSizeMultiplier, ...
+                'LabelFontSize',obj.LabelFontSize, ...
+                'TitleFontSize',obj.TitleFontSize, ...
                 'TitleVisible',obj.TitleVisible, ...
                 'GridVisible',obj.GridVisible, ...
                 'BoxVisible',obj.BoxVisible, ...

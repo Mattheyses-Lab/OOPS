@@ -6,7 +6,7 @@ arguments
     project (1,1) oops.model.Project
 end
 
-style = project.Settings.GUIStyle;
+style = oops.config.GUIStyle();
 properties = oops.model.ObjectMeasurements.plottableNames(project);
 labels = oops.model.ObjectMeasurements.labels(properties,project);
 operators = [">",">=","==","~=","<=","<"];

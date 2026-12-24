@@ -380,24 +380,13 @@ if color == ""
 end
 end
 
-function data = averagePreview(input)
-%AVERAGEPREVIEW Average the four raw polarization frames for display only.
+function [data,average] = averagePreview(input)
+%AVERAGEPREVIEW Keep the exact raw average separate from the display pixels.
 
+average = mean(oops.analysis.readStack(input),3);
 locations = oops.io.fourAngleLocations(input);
-frames = cell(1,size(locations,1));
-
-for k = 1:size(locations,1)
-    frames{k} = input.getPlane( ...
-        locations(k,1),locations(k,2),locations(k,3));
-end
-
-stack = cat(3,frames{:});
-values = mean(stack,3);
-
-if isinteger(stack)
-    values = cast(round(values),'like',stack);
-end
-
+displayClass = input.getComponentClass(locations(1,1));
+values = cast(average,displayClass);
 data = matlabx.image.Image5D.fromComponents(values,Names="Average intensity");
 end
 

@@ -18,10 +18,13 @@ locations = oops.io.fourAngleLocations(input);
 % Double-precision [row column angle] array populated from those planes.
 stack = zeros(input.SizeY,input.SizeX,4);
 
-% Read each polarization plane into the canonical four-angle stack.
+% Reuse one source reader for the four planes, including on failed reads.
+reader = input.openPlaneReader();
+cleanup = onCleanup(@() delete(reader)); %#ok<NASGU>
+
 for k = 1:4
     planeStarted = tic;
-    stack(:,:,k) = double(input.getPlane(locations(k,1),locations(k,2),locations(k,3)));
+    stack(:,:,k) = double(reader.getPlane(locations(k,1),locations(k,2),locations(k,3)));
     oops.Log.DEBUG(sprintf( ...
         'Read polarization plane %d/4 at [C=%d Z=%d T=%d] in %.3f s.', ...
         k,locations(k,1),locations(k,2),locations(k,3),toc(planeStarted)));

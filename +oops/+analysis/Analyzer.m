@@ -160,10 +160,17 @@ classdef Analyzer
                 images (:,1) oops.model.Image
                 opts.Progress = []
                 opts.Calibration = []
+                opts.RawAverages cell = {}
             end
 
             if isempty(images)
                 return;
+            end
+
+            rawAverages = opts.RawAverages;
+            if isempty(rawAverages), rawAverages = cell(size(images)); end
+            if numel(rawAverages) ~= numel(images)
+                error('oops:analysis:RawAverageCountMismatch','Provide one raw average slot per image.');
             end
 
             group = images(1).Parent;
@@ -174,21 +181,28 @@ classdef Analyzer
             end
 
             flat = opts.Calibration;
+            calibrated = ~isempty(group.CalibrationIDs);
+            activity = "Calculating average intensity...";
+            complete = "Average intensity ready";
 
-            if isempty(flat) && ~isempty(group.CalibrationIDs)
+            if calibrated
+                activity = "Performing flat-field correction...";
+                complete = "Correction complete";
+            end
+            if isempty(flat) && calibrated
                 flat = oops.analysis.Analyzer.calibration( ...
                     group.Parent,group.CalibrationIDs,Progress=opts.Progress);
             end
 
             for k = 1:numel(images)
                 oops.runtime.updateProgress(opts.Progress, ...
-                    sprintf('Group: %s\nImage %d/%d: %s\nPerforming flat-field correction...', ...
-                        group.Name,k,numel(images),images(k).Name), ...
+                    sprintf('Group: %s\nImage %d/%d: %s\n%s', ...
+                        group.Name,k,numel(images),images(k).Name,activity), ...
                     (k-1)/max(1,numel(images)));
-                oops.analysis.Analyzer.correctImage(images(k),Calibration=flat);
+                oops.analysis.Analyzer.correctImage(images(k),Calibration=flat,RawAverage=rawAverages{k});
             end
 
-            oops.runtime.updateProgress(opts.Progress,"Correction complete",1);
+            oops.runtime.updateProgress(opts.Progress,complete,1);
         end
 
         function correctImage(image,opts)
@@ -197,17 +211,28 @@ classdef Analyzer
             arguments
                 image (1,1) oops.model.Image
                 opts.Calibration = []
+                opts.RawAverage double = []
             end
 
-            oops.Log.INFO("Applying flat-field correction to " + image.Name + ".");
+            ids = image.Parent.CalibrationIDs;
+            if isempty(ids)
+                oops.Log.INFO("Calculating average intensity for " + image.Name + ".");
+            else
+                oops.Log.INFO("Applying flat-field correction to " + image.Name + ".");
+            end
 
-            % Disposable corrected stack retained only when its runtime byte
-            % budget permits; the default zero-byte budget discards it.
-            corrected = oops.analysis.Analyzer.correctedStack(image,Calibration=opts.Calibration);
-
-            % Only downstream analysis products and provenance remain on the model.
-            image.setCorrectionResults(mean(corrected,3),image.Parent.CalibrationIDs);
-            oops.Log.INFO("Correction complete for " + image.Name + ".");
+            if isempty(ids) && ~isempty(opts.RawAverage)
+                average = opts.RawAverage;
+            else
+                corrected = oops.analysis.Analyzer.correctedStack(image,Calibration=opts.Calibration);
+                average = mean(corrected,3);
+            end
+            image.setCorrectionResults(average,ids);
+            if isempty(ids)
+                oops.Log.INFO("Average intensity ready for " + image.Name + ".");
+            else
+                oops.Log.INFO("Correction complete for " + image.Name + ".");
+            end
         end
 
         function average = ensureAverageIntensity(image)
@@ -498,11 +523,12 @@ classdef Analyzer
             end
         end
 
-        function measureAuxiliaryObjects(image)
+        function measureAuxiliaryObjects(image,opts)
         %MEASUREAUXILIARYOBJECTS Measure assigned channel planes over object pixels.
 
             arguments
                 image (1,1) oops.model.Image
+                opts.ChannelIDs (:,1) string = strings(0,1)
             end
 
             if isempty(image.Objects)
@@ -513,7 +539,21 @@ classdef Analyzer
             channelIDs = reshape(string({assignments.ChannelID}),[],1);
             values = nan(numel(image.Objects),numel(assignments));
 
-            for channelIndex = 1:numel(assignments)
+            refresh = true(size(channelIDs));
+            if ~isempty(opts.ChannelIDs)
+                refresh = ismember(channelIDs,opts.ChannelIDs);
+                % Retain unchanged measurements and populate any missing values.
+                for objectIndex = 1:numel(image.Objects)
+                    saved = image.Objects(objectIndex).AuxiliaryMeasurements;
+                    [present,indices] = ismember(channelIDs,string({saved.ChannelID}));
+                    if any(present)
+                        values(objectIndex,present) = [saved(indices(present)).SignalMean];
+                    end
+                    refresh = refresh | ~present;
+                end
+            end
+
+            for channelIndex = reshape(find(refresh),1,[])
                 plane = double(assignments(channelIndex).getPlane());
                 assignments(channelIndex).getDisplayStatistics(plane);
 

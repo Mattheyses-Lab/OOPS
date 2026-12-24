@@ -25,14 +25,18 @@ function createOopsDisplayPanel(parent,send,onPreview,onFinish) {
     new MutationObserver(refresh).observe(panel,{attributes:true,attributeFilter:["hidden"]});
 
     for (const domain of domains) {
+        const pane = document.createElement("details");
+        const heading = document.createElement("summary");
+        heading.textContent = domain;
         const host = document.createElement("div");
-        parent.append(host);
+        pane.open = true;
+        pane.append(heading,host);
+        parent.append(pane);
         const prefix = "oops-display-"+domain.toLowerCase();
         const scaled = domain === "Intensity" || domain === "Order";
         const editor = {state:null, pending:0, domain};
         const control = createImageDisplayControls(host,{
             idPrefix:prefix,
-            lutPopover:true,
             sections:{channel:false,limits:scaled},
             onStyle:(_,live) => {
                 if (!editor.state) return;
@@ -54,23 +58,33 @@ function createOopsDisplayPanel(parent,send,onPreview,onFinish) {
                 if (editor.dragging) {
                     editor.dragging = false;
                     onFinish(domain,channel,!changedLimits);
+                    if (!changedLimits) loadPolicy(editor,editor.state);
                 }
-                if (style.mode !== viewMode(previous.Mode)) {
-                    request(editor,"mode",style.mode === "color" ? "colors" : "luts");
-                } else if (style.mode === "color" && style.color !== previous.Color) {
-                    request(editor,"color",style.color);
-                } else if (style.mode === "lut" && style.lut &&
+                const changes = {};
+                if (style.mode !== viewMode(previous.Mode)) changes.Mode = style.mode === "color" ? "colors" : "luts";
+                if (style.mode === "color" && style.color !== previous.Color) changes.Color = style.color;
+                if (style.mode === "lut" && style.lut &&
                     (style.lut !== previous.LUT || style.category !== previous.Category)) {
-                    request(editor,"lut",{name:style.lut,category:style.category});
+                    changes.LUT = style.lut;
+                    changes.Category = style.category;
+                }
+                if (Object.keys(changes).length) {
+                    request(editor,"adjust",changes);
                 } else if (changedLimits) {
                     request(editor,"limits",style.limits);
                 }
             },
+            onPolicy: policy => queueScale(editor,policy),
+            onAuto: (_,method) => queueScale(editor,control.getPolicy(),method),
             requestPreviews
         });
         const field = name => host.querySelector("#"+prefix+"-"+name);
         const fieldset = field("scalar-controls");
         fieldset.querySelector("legend").textContent = domain;
+        pane.addEventListener("toggle",()=>{
+            if (!pane.open) control.closePopups();
+        });
+        const appearance = host.querySelector('[data-display-section="color"]');
         const limits = host.querySelector('[data-display-section="limits"]');
         const unavailable = document.createElement("p");
         unavailable.className = "display-unavailable";
@@ -79,7 +93,7 @@ function createOopsDisplayPanel(parent,send,onPreview,onFinish) {
                 "This channel has no intensity data on the active image.";
             limits.before(unavailable);
         }
-        Object.assign(editor,{host,control,field,scaled,limits,unavailable,syncing:false});
+        Object.assign(editor,{host,control,scaled,limits,unavailable,appearance});
         if (domain === "Intensity") {
             const select = document.createElement("select");
             select.id = prefix+"-semantic-channel";
@@ -98,31 +112,47 @@ function createOopsDisplayPanel(parent,send,onPreview,onFinish) {
                 request(editor,"read");
             });
         }
-        if (scaled) {
-            // These actions belong to the OOPS model. The visual controls and
-            // the range interaction remain in the shared MATLABX component.
-            for (const [name,action] of [
-                ["autoscale","auto"],["keep-auto","keepAuto"],["lock","lock"],["reset","reset"]
-            ]) {
-                field(name).addEventListener("click",event => {
-                    event.stopImmediatePropagation();
-                    if (adjustment?.editor === editor) changeAdjustment(adjustment,action);
-                    else request(editor,action);
-                },true);
-            }
-            field("auto").addEventListener("change",() => {
-                if (editor.syncing) return;
-                const method = field("auto").value;
-                if (adjustment?.editor === editor) changeAdjustment(adjustment,"method",method);
-                else request(editor,"method",method);
-            });
-        }
         editors.set(domain,editor);
+    }
+
+    function loadPolicy(editor,data) {
+        const {Policy:policy} = data;
+        editor.control.setPolicy({mode:policy.KeepAuto ? "auto" : policy.Lock ? "lock" : "",
+            method:policy.AutoScaleMethod,limits:policy.LockedRange?.length ? policy.LockedRange : data.Limits});
+    }
+
+    function queueScale(editor,policy,automaticMethod) {
+        const session = adjustment?.editor === editor ? adjustment : null;
+        const data = session ? session.draft : editor.state;
+        if (!data?.Available) return;
+        // A manual drag clears Keep auto in the shared control. Persist that
+        // with the final limit edit, after the foreground preview has settled.
+        const limits = editor.control.settings(1).limits;
+        if (!automaticMethod && data.Policy.KeepAuto && policy.mode === "" &&
+            limits?.length === 2 && !same(limits,data.Limits)) return;
+        // Keep auto and the method menu can emit a policy change and an
+        // autoscale request in the same gesture. Send a single model update.
+        if (editor.scaleEdit) {
+            editor.scaleEdit = {policy,automaticMethod,session,data};
+            return;
+        }
+        editor.scaleEdit = {policy,automaticMethod,session,data};
+        queueMicrotask(()=>{
+            const edit = editor.scaleEdit;
+            editor.scaleEdit = null;
+            if (edit.session) {
+                if (adjustment === edit.session) changeAdjustment(edit.session,edit.policy,edit.automaticMethod);
+            } else if (!adjustment && editor.state === edit.data) {
+                request(editor,"scale",{mode:edit.policy.mode,method:edit.policy.method,
+                    limits:edit.policy.limits,automaticMethod:edit.automaticMethod});
+            }
+        });
     }
 
     function viewMode(value) { return value === "colors" ? "color" : "lut"; }
     function request(editor,action,value=null) {
         editor.pending = ++serial;
+        editor.pendingAction = action;
         const channel = editor.domain === "Intensity" ? selectedID : "";
         send("displayEditor",{domain:editor.domain,channel,image:imageID,action,value,request:editor.pending});
     }
@@ -153,7 +183,9 @@ function createOopsDisplayPanel(parent,send,onPreview,onFinish) {
     function refresh() {
         if (adjustment) return;
         if (panel.hidden) {
-            for (const editor of editors.values()) editor.control.closePopups();
+            for (const editor of editors.values()) {
+                editor.control.closePopups();
+            }
             return;
         }
         if (!needsRead) return;
@@ -185,28 +217,28 @@ function createOopsDisplayPanel(parent,send,onPreview,onFinish) {
         }
         if (!data.Histogram?.Counts) data.Histogram = editor.state?.Histogram;
         editor.state = data;
-        drawEditor(editor,data);
+        const style = editor.control.settings(1);
+        const appearance = data.Appearance;
+        const acknowledgedAppearance = ["mode","color","lut","adjust"].includes(editor.pendingAction) &&
+            style.mode === viewMode(appearance.Mode) &&
+            (style.mode === "color" ? style.color === appearance.Color :
+                style.lut === appearance.LUT && style.category === appearance.Category);
+        drawEditor(editor,data,acknowledgedAppearance);
     }
 
-    function drawEditor(editor,data) {
+    function drawEditor(editor,data,keepAppearance=false) {
         const appearance = data.Appearance;
         const hasChannel = editor.domain !== "Intensity" || Boolean(selectedID);
         const record = {Scalar:true,Integer:Boolean(data.Integer),Range:data.Range,
             NativeRange:data.NativeRange,Limits:data.Limits,Color:appearance.Color};
         const style = {mode:viewMode(appearance.Mode),color:appearance.Color,category:appearance.Category,
             lut:appearance.LUT,limits:data.Limits,manual:false};
-        editor.control.load([record],workspaceCatalog.LUTs,workspaceCatalog.Colors,{},[style]);
-        editor.host.querySelector('[data-display-section="color"]').hidden = !hasChannel;
+        if (!keepAppearance) editor.control.load([record],workspaceCatalog.LUTs,workspaceCatalog.Colors,{},[style]);
+        editor.appearance.hidden = !hasChannel;
         editor.limits.hidden = !editor.scaled || !data.Available;
         if (editor.scaled) {
             editor.unavailable.hidden = Boolean(data.Available) || !hasChannel;
-            const {field} = editor;
-            editor.syncing = true;
-            field("auto").value = data.Policy.AutoScaleMethod;
-            field("auto").dispatchEvent(new Event("change"));
-            field("lock").setAttribute("aria-pressed",String(data.Policy.Lock));
-            field("keep-auto").setAttribute("aria-pressed",String(data.Policy.KeepAuto));
-            editor.syncing = false;
+            loadPolicy(editor,data);
             editor.control.result(1,data.Limits,undefined,false,undefined,data.Histogram);
         }
     }
@@ -240,7 +272,6 @@ function createOopsDisplayPanel(parent,send,onPreview,onFinish) {
             draft.Limits = session.manual = style.limits.slice();
             draft.Policy.KeepAuto = false;
             if (draft.Policy.Lock) draft.Policy.LockedRange = draft.Limits;
-            session.editor.field("keep-auto").setAttribute("aria-pressed","false");
             session.preview(draft.Limits,session.lut);
         }
         const appearance = {
@@ -253,28 +284,19 @@ function createOopsDisplayPanel(parent,send,onPreview,onFinish) {
         }
     }
 
-    function changeAdjustment(session,action,value) {
+    function changeAdjustment(session,state,automaticMethod) {
         const draft = session.draft;
         if (!draft?.Available) return;
         const {Policy:policy,AdjustmentRanges:ranges} = draft;
-        if (action === "method") policy.AutoScaleMethod = value;
-        const automatic = ranges.Auto[ranges.Methods.indexOf(policy.AutoScaleMethod)];
-        if (action === "reset" || action === "auto") {
-            session.manual = action === "reset" ? ranges.Reset : automatic;
-            policy.KeepAuto = false;
-            if (policy.Lock) policy.LockedRange = session.manual;
-        } else if (action === "keepAuto") {
-            policy.KeepAuto = !policy.KeepAuto;
-            if (policy.KeepAuto) policy.Lock = false;
-        } else if (action === "lock") {
-            policy.Lock = !policy.Lock;
-            if (policy.Lock) {
-                policy.KeepAuto = false;
-                policy.LockedRange = draft.Limits;
-            }
-        }
-        draft.Limits = policy.KeepAuto ? automatic : policy.Lock && policy.LockedRange?.length === 2
-            ? policy.LockedRange : session.manual || ranges.Local;
+        policy.AutoScaleMethod = state.method;
+        policy.KeepAuto = state.mode === "auto";
+        policy.Lock = state.mode === "lock";
+        if (policy.Lock && state.limits?.length === 2) policy.LockedRange = state.limits;
+        const method = policy.KeepAuto ? state.method : automaticMethod;
+        const automatic = ranges.Auto[ranges.Methods.indexOf(method)];
+        if (automatic && !policy.KeepAuto) session.manual = automatic;
+        draft.Limits = policy.KeepAuto && automatic ? automatic :
+            policy.Lock && policy.LockedRange?.length === 2 ? policy.LockedRange : session.manual || ranges.Local;
         drawEditor(session.editor,draft);
         session.preview(draft.Limits,session.lut);
     }

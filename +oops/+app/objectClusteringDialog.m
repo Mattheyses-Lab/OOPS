@@ -1,7 +1,7 @@
 function result = objectClusteringDialog(project,collectData)
 %OBJECTCLUSTERINGDIALOG Preview a fit before applying cluster labels.
 
-    style = project.Settings.GUIStyle;
+    style = oops.config.GUIStyle();
     result = [];
     preview = [];
     running = false;

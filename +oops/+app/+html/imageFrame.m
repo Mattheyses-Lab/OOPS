@@ -1,9 +1,11 @@
-function [frame,pixels,map,compositePreview] = imageFrame(project,sourceID,request,frame,bundle,readAuxiliaryPlane)
+function [frame,pixels,map,compositeInputs] = imageFrame(project,sourceID,request,frame,bundle,readAuxiliaryPlane)
 %IMAGEFRAME Render a browser preview while retaining source pixels for inspection.
     if nargin < 6, readAuxiliaryPlane = @(assignment) assignment.getPlane(); end
-    compositePreview = [];
     pixels = [];
     map = [];
+    compositeInputs = [];
+    maxSide = 256;
+    if isfield(request,'fullComposite') && request.fullComposite, maxSide = Inf; end
     image = project.ActiveImage;
     if isempty(image)
         frame.Message = "No active image";
@@ -13,6 +15,21 @@ function [frame,pixels,map,compositePreview] = imageFrame(project,sourceID,reque
     frame.Calibration = struct('Value',scale.X,'Unit',scale.UnitX);
     frame.LinkKey = image.ID;
     frame.ViewportKey = image.ID;
+    if ismember(sourceID,["IntensityWeightedOrder","IntensityWeightedAzimuth","AzimuthOrderIntensityHSV"])
+        if sourceID ~= "IntensityWeightedAzimuth" && isempty(image.Order)
+            frame.Message = "Order has not been produced";
+            return;
+        end
+        if sourceID ~= "IntensityWeightedOrder" && isempty(image.Azimuth)
+            frame.Message = "Azimuth has not been produced";
+            return;
+        end
+        [planes,parameters] = oops.render.derivedVisualizationInputs(image,sourceID,project.Settings);
+        frame.SourceSize = [size(planes.Intensity,2) size(planes.Intensity,1)];
+        compositeInputs = struct('Planes',planes,'Parameters',parameters);
+        [frame,pixels] = compositeFrame(frame,sourceID,compositeInputs,maxSide);
+        return;
+    end
     if startsWith(sourceID,"Crop")
         object = project.ActiveObject;
         if isempty(object)
@@ -110,40 +127,53 @@ function [frame,pixels,map,compositePreview] = imageFrame(project,sourceID,reque
             if index ~= c
                 planes{index} = stack.getPlane(index,frame.Indices(2),frame.Indices(3));
             end
-            maps{index} = componentMap(info,index,sourceID);
+            maps{index} = oops.app.html.componentMap(info,index,sourceID);
             limits{index} = componentLimits(info,index,planes{index});
         end
-        if sourceID == "Channels" && nargout >= 4
-            % Keep bounded scalar previews so dragging needs neither file reads nor a new stack.
-            scale = min(1,512/max(frame.SourceSize));
-            rows = round(linspace(1,size(pixels,1),max(1,round(size(pixels,1)*scale))));
-            columns = round(linspace(1,size(pixels,2),max(1,round(size(pixels,2)*scale))));
-            samples = cellfun(@(plane) plane(rows,columns),planes,'UniformOutput',false);
+        frame.BitDepth = "8-bit RGB";
+        channelIDs = strings(1,numel(planes));
+        if sourceID == "Channels"
             definitions = project.Channels.Channels;
             auxiliaryIDs = [definitions([definitions.IsAuxiliary]).ID];
-            compositePreview = struct('ChannelIDs',[image.PrimaryChannelID auxiliaryIDs], ...
-                'Planes',{samples},'Maps',{maps},'Limits',{limits});
+            channelIDs = [image.PrimaryChannelID auxiliaryIDs];
         end
-        rgb = oops.app.html.channelComposite(planes,maps,limits);
-        frame.BitDepth = "8-bit RGB";
-        frame = oops.app.html.encodeFrame(frame,rgb,[],[],false);
+        names = cellstr("Channel"+(1:numel(planes)));
+        parameters = struct('Channels',{cell(1,numel(planes))});
+        for index = 1:numel(planes)
+            parameters.Channels{index} = struct('ID',channelIDs(index), ...
+                'Name',names{index},'Map',maps{index},'Limits',limits{index});
+        end
+        compositeInputs = struct('Planes',cell2struct(planes,names,2),'Parameters',parameters);
+        [frame,pixels] = compositeFrame(frame,sourceID,compositeInputs,maxSide);
     elseif size(pixels,3) ~= 3
-        map = componentMap(info,c,sourceID);
+        map = oops.app.html.componentMap(info,c,sourceID);
         limits = componentLimits(info,c,pixels);
-        if ismember(string(class(pixels)),["logical","uint8","uint16","int16","single","double"])
+        if isempty(map), map = gray(256); end
+        if ~request.reuseScalar && max(frame.SourceSize) > maxSide
+            frame = oops.app.html.encodeFrame(frame,pixels,map,limits,true,maxSide);
+            frame.ScalarPreview = struct('Limits',limits,'LUT',map);
+        else
             frame.ScalarLimits = limits;
             frame.ScalarLUT = map;
             if ~isfield(request,'reuseScalar') || ~request.reuseScalar
-                samples = pixels;
-                if islogical(samples), samples = uint8(samples); end
+                samples = oops.app.html.scalarDisplaySamples(pixels,sourceID);
                 frame.ScalarPlane = matlabx.ui.html.encodeScalarPlane(samples);
             end
-        else
-            frame = oops.app.html.encodeFrame(frame,pixels,map,limits,false);
         end
     else
-        frame = oops.app.html.encodeFrame(frame,pixels,[],[],false);
+        frame.RasterPreview = max(frame.SourceSize) > maxSide;
+        frame = oops.app.html.encodeFrame(frame,pixels,[],[],frame.RasterPreview,maxSide);
     end
+end
+
+function [frame,pixels] = compositeFrame(frame,sourceID,inputs,maxSide)
+%COMPOSITEFRAME Keep the full coordinate extent while rendering a smaller preview.
+    pixels = im2uint8(oops.app.html.compositeRGB(sourceID,inputs,maxSide));
+    frame.CompositeParameters = inputs.Parameters;
+    frame.CompositeFullResolution = isequal(frame.SourceSize,[size(pixels,2) size(pixels,1)]);
+    frame.BitDepth = "8-bit RGB";
+    frame.Integer = true;
+    frame = oops.app.html.encodeFrame(frame,pixels,[],[],false);
 end
 
 function text = planeBitDepth(pixels)
@@ -172,24 +202,5 @@ function limits = componentLimits(info,index,pixels)
         if isempty(values), values = 0; end
         limits = [min(values) max(values)];
         if limits(1) >= limits(2), limits(2) = limits(1)+1; end
-    end
-end
-
-function map = componentMap(info,index,sourceID)
-%COMPONENTMAP Follow the configured component color or lookup table.
-    map = info.Colormap;
-    if sourceID ~= "Channels" && info.ComponentColorMode == "colors" && numel(info.ComponentColors) >= index
-        color = info.ComponentColors{index};
-        if ~isnumeric(color)
-            if string(color) == "gray"
-                color = [1 1 1];
-            else
-                color = matlabx.colors.names.toRGB(string(color),Palette="MATLAB");
-            end
-        end
-        map = linspace(0,1,256).'*color;
-    elseif isfield(info,'ComponentColormaps') && numel(info.ComponentColormaps) >= index ...
-            && ~isempty(info.ComponentColormaps{index})
-        map = info.ComponentColormaps{index};
     end
 end

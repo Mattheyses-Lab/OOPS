@@ -4,7 +4,7 @@ function styleControls(container,style,paneColor)
     if nargin < 3, paneColor = []; end
 
     if isa(container,'matlab.ui.Figure')
-        theme = oops.config.themes.Preset.sharedTheme(style);
+        theme = matlabx.ui.themes.Registry.get("dark");
         matlabx.ui.themes.applyControls(container,theme);
         matlabx.ui.themes.associate(container,theme);
     end

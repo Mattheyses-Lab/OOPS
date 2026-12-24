@@ -132,23 +132,26 @@ function result = displayEditor(project,request,readAuxiliaryPlane)
                         setPolicy(property,changes.(property));
                     end
                 end
-            case {"reset","auto","limits"}
-                switch action
-                    case "reset", value = ranges.Reset;
-                    case "auto", value = ranges.Auto;
-                    otherwise, value = reshape(double(request.value),1,[]);
+            case "scale"
+                selection = request.value;
+                mode = string(selection.mode);
+                mustBeMember(mode,["","auto","lock"]);
+                setPolicy("AutoScaleMethod",string(selection.method));
+                setPolicy("KeepAuto",mode == "auto");
+                setPolicy("Lock",mode == "lock");
+                if mode == "lock"
+                    setPolicy("LockedRange",bounded(selection.limits));
+                elseif mode == "" && isfield(selection,'automaticMethod')
+                    range = oops.render.automaticDisplayRange( ...
+                        readStatistics(),string(selection.automaticMethod),ranges.Reset);
+                    storeLimits(range);
                 end
+            case "limits"
+                value = bounded(request.value);
                 if storeLimits(value)
                     setPolicy("KeepAuto",false);
                     if policy.Lock, setPolicy("LockedRange",value); end
                 end
-            case "keepAuto"
-                setPolicy("KeepAuto",~policy.KeepAuto);
-            case "lock"
-                if ~policy.Lock, setPolicy("LockedRange",limits); end
-                setPolicy("Lock",~policy.Lock);
-            case "method"
-                setPolicy("AutoScaleMethod",string(request.value));
         end
         if ~ismember(action,["read","readAdjustment"])
             policy = readPolicy();
@@ -164,15 +167,14 @@ function result = displayEditor(project,request,readAuxiliaryPlane)
 
     if available && action == "readAdjustment"
         if isempty(assignment)
-            statistics = image.getDisplayStatistics(domain);
             localRange = image.getDisplayRange(domain);
         else
-            statistics = assignment.getDisplayStatistics(values);
             localRange = assignment.DisplayRange;
         end
         methods = ["Light contrast","Medium contrast","Strong contrast","Zero to max","Data range"];
         reset = bounded(ranges.Reset);
         if reset(1) >= reset(2), reset = limits; end
+        statistics = readStatistics();
         automatic = zeros(numel(methods),2);
         for index = 1:numel(methods)
             automatic(index,:) = bounded(oops.render.automaticDisplayRange(statistics,methods(index),reset));
@@ -182,10 +184,18 @@ function result = displayEditor(project,request,readAuxiliaryPlane)
         localRange = bounded(localRange);
         if localRange(1) >= localRange(2), localRange = reset; end
         adjustmentRanges = struct('Methods',{cellstr(methods)},'Auto',automatic, ...
-            'Reset',reset,'Local',localRange);
+            'Local',localRange);
     end
     result = struct('AdjustmentRanges',adjustmentRanges,'Appearance',appearance,'Limits',limits,'Range',bounds,'NativeRange',native, ...
         'Histogram',histogram,'Available',available,'Integer',integral,'Policy',policy);
+
+    function statistics = readStatistics()
+        if isempty(assignment)
+            statistics = image.getDisplayStatistics(domain);
+        else
+            statistics = assignment.getDisplayStatistics(values);
+        end
+    end
 
     function value = bounded(value)
         value = reshape(double(value),1,[]);

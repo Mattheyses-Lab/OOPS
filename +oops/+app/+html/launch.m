@@ -12,6 +12,11 @@ function fig = launch(options)
     end
     oops.setup.setupSearchPath();
     oops.setup.matlabx(UI=false);
+    recentLimit = 10;
+    recentProjects = string(oops.Preferences.get("RecentProjects",strings(0,1)));
+    recentProjects = recentProjects(:);
+    recentProjects = recentProjects(strlength(recentProjects) > 0);
+    recentProjects = recentProjects(1:min(end,recentLimit));
     project = options.Project;
     ownsProject = isempty(project);
     if options.File ~= ""
@@ -19,6 +24,7 @@ function fig = launch(options)
             error('oops:html:ConflictingProject','Supply a project or a project file.');
         end
         project = oops.io.project.load(options.File);
+        rememberProject(project.SourcePath);
     end
 
     appSettings = oops.config.Settings.load();
@@ -55,10 +61,10 @@ function fig = launch(options)
     dialogHandler = [];
     dialogID = 0;
     settings = currentSettings();
-    theme = oops.config.themes.Preset.sharedTheme(settings.GUIStyle);
+    theme = settings.Theme.resolve();
     assetFolder = fileparts(mfilename('fullpath'));
     definitions = oops.app.viewPresets();
-    themes = oops.config.themes.Preset.catalog();
+    themes = matlabx.ui.themes.Registry.catalog();
     themeItems = arrayfun(@(item) struct('ID',item.ID,'Name',item.Name),themes);
     luts = struct('Name',{},'Category',{});
     for category = reshape(string(matlabx.colors.maps.Registry.categories()),1,[])
@@ -68,7 +74,7 @@ function fig = launch(options)
     end
     colors = matlabx.image.componentColorNames();
     catalog = struct('Presets',{cellstr([definitions.Name])},'Themes',themeItems, ...
-        'LUTs',luts,'Colors',{cellstr(colors)});
+        'LUTs',luts,'Colors',{cellstr(colors)},'RecentProjectLimit',recentLimit);
     commonScript = "const workspaceCatalog = " + string(jsonencode(catalog)) + ";" + newline + ...
         string(fileread(fullfile(assetFolder,'popovers.js'))) + newline + ...
         string(fileread(fullfile(assetFolder,'treeActions.js'))) + newline + ...
@@ -97,6 +103,7 @@ function fig = launch(options)
         publish(true);
         oops.app.centerDialog(fig);
         fig.Visible = options.Visible;
+        if fig.Visible == "on", fig.WindowState = "maximized"; end
     catch exception
         delete(fig);
         if ownsProject && ~isempty(project) && isvalid(project), delete(project); end
@@ -134,7 +141,6 @@ function fig = launch(options)
                     if ~showingChannels
                         auxiliaryPlanes = auxiliaryPlanes([]);
                         auxiliaryImageID = "";
-                        [frames.CompositePreview] = deal([]);
                     end
                 case "command"
                     runCommand(string(data));
@@ -156,6 +162,8 @@ function fig = launch(options)
                     editSegmentation(data);
                 case "render"
                     render(data);
+                case "compositePrefetch"
+                    prefetchComposite(data);
                 case "pixel"
                     replyPixel(data);
                 case "inspect"
@@ -192,7 +200,7 @@ function fig = launch(options)
                     if ~isempty(result)
                         result.Request = data.request;
                         result.Domain = string(data.domain);
-                        if ismember(action,["limits","reset","auto","keepAuto","lock","method","mode","color","lut","adjust"])
+                        if ismember(action,["limits","scale","mode","color","lut","adjust"])
                             lastRender = [];
                             cropBundle = [];
                             result.LimitsChanged = true;
@@ -201,6 +209,9 @@ function fig = launch(options)
                             result.ModeChanged = action == "mode" || (action == "adjust" && isfield(data.value,'Mode'));
                             result.AppearanceChanged = result.ModeChanged || ismember(action,["color","lut"]) || ...
                                 (action == "adjust" && (isfield(data.value,'Color') || isfield(data.value,'LUT')));
+                            if result.Available && ~result.AppearanceChanged
+                                updateCompositeLimits(result);
+                            end
                         end
                         send("displayEditor",scalarText(result));
                         if result.Domain == "Intensity" && ...
@@ -238,12 +249,14 @@ function fig = launch(options)
                     send("lutPreviews",previews);
                 case "configurePlot"
                     configurePlot(string(data));
+                case "workspaceError"
+                    oops.Log.WARN(string(data));
                 case "graphicOutput"
                     filename = oops.app.withDialogFocus(fig,@matlabx.ui.html.outputGraphic,data,Owner=fig);
                     if string(data.action) == "copy"
-                        send("status","Graphic copied.");
+                        oops.Log.INFO("Graphic copied.");
                     elseif filename ~= ""
-                        send("status","Exported " + filename);
+                        oops.Log.INFO("Exported " + filename);
                     end
                 case "deleteViewportObjects"
                     [objects,~] = treeScope("object",string(data.image));
@@ -260,11 +273,10 @@ function fig = launch(options)
                 send("frame",response);
             elseif name == "segmentationEdit"
                 publish(true,false,true);
-                send("status",string(exception.message));
             elseif name == "treeEdit"
                 sendEventToHTMLSource(origin,"treeEdited",struct('Request',data.request,'Error',exception.message));
-            else
-                if isvalid(origin), sendEventToHTMLSource(origin,"status",string(exception.message)); end
+            elseif isvalid(origin) && origin ~= browser
+                sendEventToHTMLSource(origin,"status",string(exception.message));
             end
         end
     end
@@ -284,7 +296,9 @@ function fig = launch(options)
         settings = currentSettings();
         data = struct('Name',"No project",'HasProject',hasProject,'CanSave',false, ...
             'Revision',revision,'Presets',presetCatalog, ...
-            'Themes',themeItems,'ThemeID',oops.config.themes.Preset.match(settings.GUIStyle.toStruct(),themes), ...
+            'RecentProjects',{cellstr(recentProjects)}, ...
+            'Themes',themeItems,'ThemeID',settings.Theme.ThemeID, ...
+            'ThemeCustom',~isempty(fieldnames(settings.Theme.Overrides)), ...
             'SourcePath',"",'Dirty',false,'Version',oops.Info.Version,'ImageCount',0,'HasImages',false,'ProjectObjectCount',0,'ProjectCheckedCount',0,'GroupObjectCount',0,'GroupCheckedCount',0, ...
             'DisplayChannels',[],'AuxiliaryChannelIDs',strings(1,0), ...
             'DisplayRevision',displayRevision,'PrimaryChannelID',"", ...
@@ -529,7 +543,7 @@ function fig = launch(options)
     function runCommand(id)
     %RUNCOMMAND Route shell menu actions to the existing workflows.
         parts = split(id,":");
-        if isempty(project) && ~ismember(parts(1),["new","open","theme","styles","saveDefaults","loadDefaults"])
+        if isempty(project) && ~ismember(parts(1),["new","open","recent","theme","styles","saveDefaults","loadDefaults"])
             return;
         end
         switch parts(1)
@@ -542,6 +556,8 @@ function fig = launch(options)
                 end
             case "open"
                 openProject();
+            case "recent"
+                openRecentProject(str2double(parts(2)));
             case {"groups","labels","channels"}
                 kind = upper(extractBefore(id,2))+extractAfter(id,1);
                 if oops.app.manageProjectCollection(project,fig,kind, ...
@@ -583,6 +599,8 @@ function fig = launch(options)
                 configurePlot("IntensityFit",true);
             case "scan"
                 configurePlot("MidlineScan",true);
+            case "gallery"
+                openObjectGallery();
             case "montage"
                 objectImageView("Montage");
             case {"theme","styles"}
@@ -595,7 +613,7 @@ function fig = launch(options)
                 cleaner = onCleanup(@() delete(settings)); %#ok<NASGU>
                 destination = currentSettings();
                 destination.fromStruct(settings.toStruct());
-                applyTheme(destination.GUIStyle);
+                applyTheme(destination.Theme.resolve());
                 publish(true);
             case "runtime"
                 status = oops.runtime.cacheStatus(project);
@@ -1191,7 +1209,7 @@ function fig = launch(options)
         end
         [progress,preparation] = browserProgress("Preparing channel import");
         plan = oops.app.withDialogFocus(fig,@oops.app.primaryChannelImportDialog,fig,inputs,inputNames, ...
-            project.Channels,project.Settings.GUIStyle,ReviewFcn=@reviewChannels, ...
+            project.Channels,ReviewFcn=@reviewChannels, ...
             Progress=progress);
         clear preparation;
         if isempty(plan), return; end
@@ -1204,7 +1222,7 @@ function fig = launch(options)
         [progress,cleaner] = browserProgress("Preparing imported images"); %#ok<NASGU>
         images = group.addImages(vertcat(plan.Input),string({plan.ImageName})',channels);
         project.setActiveImage(images(1));
-        oops.analysis.Analyzer.correctImages(images,Progress=progress);
+        oops.analysis.Analyzer.correctImages(images,Progress=progress,RawAverages={plan.RawAverage});
         publish(true);
     end
 
@@ -1258,17 +1276,23 @@ function fig = launch(options)
         end
         [progress,preparation] = browserProgress("Preparing channel import");
         plan = oops.app.withDialogFocus(fig,@oops.app.auxiliaryChannelImportDialog,fig,targets,files, ...
-            project.Channels,project.Settings.GUIStyle,ReviewFcn=@reviewChannels, ...
+            project.Channels,ReviewFcn=@reviewChannels, ...
             Progress=progress);
         clear preparation;
         if isempty(plan), return; end
         project.Settings.IO.DefaultFolder = string(folder);
+        channelIDs = strings(numel(plan),1);
+        importedImages = [plan.Image];
         for k = 1:numel(plan)
             channel = project.Channels.findOrAdd(plan(k).ChannelName,plan(k).ChannelColor);
             plan(k).Image.addAuxiliaryChannel(channel.ID,plan(k).Input,plan(k).ComponentIndex);
+            channelIDs(k) = channel.ID;
         end
         for image = reshape(targets,1,[])
-            oops.analysis.Analyzer.measureAuxiliaryObjects(image);
+            changed = channelIDs(importedImages == image);
+            if ~isempty(changed)
+                oops.analysis.Analyzer.measureAuxiliaryObjects(image,ChannelIDs=changed);
+            end
         end
         project.setActiveImage(plan(1).Image);
         publish(true,true,false);
@@ -1527,73 +1551,159 @@ function fig = launch(options)
 
     function editTheme(parts)
         settings = currentSettings();
-        style = settings.GUIStyle;
-        custom = numel(parts) > 1 && parts(2) == "custom";
-        if parts(1) == "theme" && ~custom
-            preset = themes([themes.ID] == parts(2));
-            values = preset.Palette;
+        if parts(1) == "theme" && parts(2) ~= "custom"
+            values = struct('ThemeID',parts(2),'Overrides',struct());
         else
-            values = editThemeDialog(style,custom);
+            values = editThemeDialog(settings.Theme);
         end
-        if ~isempty(values), style.fromStruct(values); end
-        applyTheme(style);
+        if isempty(values), return; end
+        settings.Theme.fromStruct(values);
+        applyTheme(settings.Theme.resolve());
         publish(false);
     end
 
-    function values = editThemeDialog(style,custom)
-    %EDITTHEMEDIALOG Preview changes to a local theme draft until Apply.
-        draft = style.toStruct();
-        selected = oops.config.themes.Preset.match(draft,themes);
-        if custom, selected = "custom"; end
+    function values = editThemeDialog(selection)
+    %EDITTHEMEDIALOG Preview a shared theme without mutating project settings.
+        draft = selection.toStruct();
         values = [];
-        runBrowserDialog("theme","GUI styles",themePayload(),@themeEvent);
+        restore = onCleanup(@restorePreview); %#ok<NASGU>
+        runBrowserDialog("theme","GUI theme",themePayload(),@themeEvent);
+
+        function restorePreview()
+            if isempty(values), applyTheme(selection.resolve()); end
+        end
 
         function data = themePayload()
-            names = string(fieldnames(draft));
-            names(ismember(names,["ThemeID","MATLABTheme"])) = [];
+            theme = matlabx.ui.themes.Registry.get(draft.ThemeID,draft.Overrides);
+            colors = theme.HTMLColors;
+            names = string(fieldnames(colors));
             fields = cell(1,numel(names));
             for k = 1:numel(names)
                 name = names(k);
-                fields{k} = menuField(name,spacedName(erase(name,"Color")),draft.(name));
+                field = menuField(name,spacedName(erase(name,"Color")),colors.(name));
+                field.Overridden = isfield(draft.Overrides,name);
+                fields{k} = field;
             end
-            data = struct('Fields',{fields},'Selected',selected,'Native',draft.MATLABTheme, ...
-                'IDs',{cellstr([[themes.ID],"custom"])},'Names',{cellstr([[themes.Name],"Custom"])});
+            native = "";
+            if isfield(draft.Overrides,'MATLABTheme'), native = theme.MATLABTheme; end
+            data = struct('Fields',{fields},'Selected',draft.ThemeID,'Native',native, ...
+                'IDs',{cellstr([themes.ID])},'Names',{cellstr([themes.Name])});
         end
 
         function themeEvent(event,data)
             switch event
                 case "theme"
-                    selected = string(data);
-                    if selected ~= "custom"
-                        preset = themes([themes.ID] == selected);
-                        draft = preset.Palette;
-                    end
-                    applyTheme(draft);
-                    emitDialog("theme",themePayload());
+                    draft.ThemeID = string(data);
                 case "preview"
-                    if selected == "custom"
-                        draft.(string(data.Name)) = data.Value;
-                        applyTheme(draft);
+                    name = string(data.Name);
+                    if isfield(data,'Reset') && data.Reset
+                        if isfield(draft.Overrides,name), draft.Overrides = rmfield(draft.Overrides,name); end
+                    else
+                        draft.Overrides.(name) = data.Value;
                     end
                 case "apply"
                     values = draft;
                     uiresume(fig);
+                    return;
                 case "cancel"
                     uiresume(fig);
+                    return;
             end
+            applyTheme(matlabx.ui.themes.Registry.get(draft.ThemeID,draft.Overrides));
+            emitDialog("theme",themePayload());
         end
     end
 
-    function applyTheme(style)
-        if isstruct(style)
-            draft = oops.config.GUIStyle();
-            draft.fromStruct(style);
-            cleaner = onCleanup(@() delete(draft)); %#ok<NASGU>
-            style = draft;
-        end
-        theme = oops.config.themes.Preset.sharedTheme(style);
+    function applyTheme(theme)
         matlabx.ui.themes.applyWindow(fig,theme);
         send("theme",scalarText(matlabx.ui.html.themeData(theme)));
+    end
+
+    function updateCompositeLimits(result)
+    %UPDATECOMPOSITELIMITS Synchronize cached inputs when the browser handles the commit.
+        for k = 1:numel(frames)
+            if isempty(frames(k).CompositeInputs) || frames(k).Frame.LinkKey ~= result.ImageID, continue; end
+            if frames(k).Key ~= "Channels" && result.Domain == "Intensity" && ...
+                    result.ChannelID ~= project.ActiveImage.PrimaryChannelID, continue; end
+            parameters = compositeLimits(frames(k).CompositeInputs.Parameters, ...
+                result.Domain,result.ChannelID,result.Limits);
+            frames(k).CompositeInputs.Parameters = parameters;
+        end
+    end
+
+    function parameters = compositeLimits(parameters,domain,channel,limits)
+        if isfield(parameters,'Channels')
+            if domain ~= "Intensity", return; end
+            for k = 1:numel(parameters.Channels)
+                if parameters.Channels{k}.ID == channel
+                    parameters.Channels{k}.Limits = limits;
+                end
+            end
+        elseif isfield(parameters,domain+"Limits") && ~isempty(parameters.(domain+"Limits"))
+            parameters.(domain+"Limits") = limits;
+        end
+    end
+
+    function prefetchComposite(request)
+    %PREFETCHCOMPOSITE Send one bounded block of the current pane's source planes.
+        reply = struct('Pane',request.pane,'Key',request.key,'Row',request.row);
+        image = project.ActiveImage;
+        cached = frames(request.pane);
+        scalarPreview = isfield(cached.Frame,'ScalarPreview');
+        rasterPreview = isfield(cached.Frame,'RasterPreview') && cached.Frame.RasterPreview;
+        if request.revision == revision && ~isempty(image) && ...
+                (scalarPreview || rasterPreview || ~isempty(cached.CompositeInputs)) && ...
+                ismember(cached.Frame.LinkKey,[image.ID,"calibration:"+image.ID]) && ...
+                image.ID == string(request.image) && cached.Key == string(request.source) && ...
+                (~startsWith(cached.Key,"Crop") || ...
+                    (request.objectRevision == objectRevision && cached.ObjectRevision == objectRevision)) && ...
+                isequal(cached.Frame.Indices,reshape(double(request.indices),1,3))
+            if scalarPreview
+                names = {'Scalar'};
+            elseif rasterPreview
+                names = {'Red','Green','Blue'};
+            else
+                planes = cached.CompositeInputs.Planes;
+                names = fieldnames(planes);
+                names = names(~structfun(@isempty,planes));
+            end
+            [width,height] = deal(cached.Frame.SourceSize(1),cached.Frame.SourceSize(2));
+            % Budget the unencoded payload using the class sent for each plane.
+            if rasterPreview
+                bytesPerPixel = 3;
+            elseif scalarPreview
+                sample = oops.app.html.scalarDisplaySamples(cached.Pixels(1),cached.Key);
+                info = whos('sample');
+                bytesPerPixel = info.bytes;
+            else
+                bytesPerPixel = 0;
+                for k = 1:numel(names)
+                    values = planes.(names{k});
+                    sample = oops.app.html.scalarDisplaySamples(values(1),cached.Key);
+                    info = whos('sample');
+                    bytesPerPixel = bytesPerPixel + info.bytes;
+                end
+            end
+            rowsPerBlock = max(1,floor(256*1024/(bytesPerPixel*width)));
+            rows = request.row:min(height,request.row+rowsPerBlock-1);
+            block = struct();
+            for k = 1:numel(names)
+                name = names{k};
+                if scalarPreview
+                    samples = oops.app.html.scalarDisplaySamples(cached.Pixels(rows,:),cached.Key);
+                elseif rasterPreview
+                    samples = im2uint8(cached.Pixels(rows,:,k));
+                else
+                    values = planes.(name);
+                    samples = oops.app.html.scalarDisplaySamples(values(rows,:),cached.Key);
+                end
+                block.(name) = samples;
+            end
+            reply.Planes = oops.app.html.renderedPlanes(block,revision);
+            reply.NextRow = rows(end)+1;
+            reply.Height = height;
+        end
+        send("compositePrefetch",scalarText(reply));
     end
 
     function render(request)
@@ -1611,17 +1721,19 @@ function fig = launch(options)
         end
         index = request.pane;
         cached = frames(index);
-        request.reuseScalar = ~request.live && ~request.composite && cached.Key == sourceID && cached.Token ~= 0 && ...
-            isfield(request,'scalarToken') && cached.Token == request.scalarToken && ...
-            isfield(cached.Frame,'ScalarLimits') && ~isempty(project.ActiveImage) && ...
-            cached.Frame.LinkKey == project.ActiveImage.ID && ...
+        samePlane = ~request.live && cached.Key == sourceID && cached.Token ~= 0 && ...
+            ~isempty(project.ActiveImage) && cached.Frame.LinkKey == project.ActiveImage.ID && ...
             isequal(cached.Frame.Indices,reshape(double(request.indices),1,3)) && ...
             (~crop || cached.ObjectRevision == objectRevision);
+        request.reuseScalar = samePlane && ~request.composite && ...
+            isfield(request,'scalarToken') && cached.Token == request.scalarToken && ...
+            (isfield(cached.Frame,'ScalarLimits') || isfield(cached.Frame,'ScalarPreview'));
         if request.reuseScalar, request.cachedPixels = cached.Pixels; end
+        request.fullComposite = isfield(request,'fullComposite') && request.fullComposite;
         renderKey = "";
         if ~request.live && ~request.reuseScalar
             renderKey = string(jsonencode({sourceID,request.indices,request.composite, ...
-                revision,objectRevision,measurementRevision,plotScopeRevision,request.plotRevision}));
+                revision,objectRevision,measurementRevision,plotScopeRevision,request.plotRevision,request.fullComposite}));
             if ~isempty(lastRender) && lastRender.Key == renderKey
                 response = lastRender.Response;
                 response.Pane = index;
@@ -1666,29 +1778,14 @@ function fig = launch(options)
                 channel = string(request.channel);
                 response = cached.Frame;
                 response.Request = request.request;
-                if domain == "Intensity" && ~isempty(cached.CompositePreview) && request.composite
-                    preview = cached.CompositePreview;
-                    component = find(preview.ChannelIDs == channel,1);
-                    if ~isempty(component)
-                        preview.Limits{component} = limits;
-                        rgb = oops.app.html.channelComposite(preview.Planes,preview.Maps,preview.Limits);
-                        response = oops.app.html.encodeFrame(response,rgb,[],[],false);
-                    end
-                elseif cached.Frame.DisplayDomain == domain && cached.Frame.DisplayChannel == channel && ~isempty(cached.Map)
+                if ~isempty(cached.CompositeInputs) && cached.Frame.LinkKey == project.ActiveImage.ID && ...
+                        (sourceID ~= "Channels" || request.composite)
+                    inputs = cached.CompositeInputs;
+                    inputs.Parameters = compositeLimits(inputs.Parameters,domain,channel,limits);
+                    rgb = oops.app.html.compositeRGB(sourceID,inputs,256);
+                    response = oops.app.html.encodeFrame(response,rgb,[],[],false);
+                elseif ~isempty(cached.Map) && cached.Frame.DisplayDomain == domain && cached.Frame.DisplayChannel == channel
                     response = oops.app.html.encodeFrame(response,cached.Pixels,cached.Map,limits,true);
-                elseif ismember(sourceID,["IntensityWeightedOrder","IntensityWeightedAzimuth","AzimuthOrderIntensityHSV"])
-                    image = project.ActiveImage;
-                    argumentsForLimits = {};
-                    if domain == "Intensity" && channel == image.PrimaryChannelID
-                        argumentsForLimits = {'IntensityLimits',limits};
-                    elseif domain == "Order" && sourceID ~= "IntensityWeightedAzimuth"
-                        argumentsForLimits = {'OrderLimits',limits};
-                    end
-                    if ~isempty(argumentsForLimits)
-                        rgb = oops.render.derivedVisualization(image,sourceID,project.Settings, ...
-                            argumentsForLimits{:},MaxSide=512);
-                        response = oops.app.html.encodeFrame(response,rgb,[],[],false);
-                    end
                 end
             end
         elseif measurementPlot || ismember(sourceID,["IntensityFit","MidlineScan"])
@@ -1703,7 +1800,7 @@ function fig = launch(options)
         else
             bundle = [];
             if crop && ~isempty(project.ActiveObject), bundle = prepareCrop(); end
-            [response,pixels,map,compositePreview] = oops.app.html.imageFrame(project,sourceID,request,response,bundle,@readAuxiliaryPlane);
+            [response,pixels,map,compositeInputs] = oops.app.html.imageFrame(project,sourceID,request,response,bundle,@readAuxiliaryPlane);
             if ~isempty(pixels)
                 token = token+1;
                 response.Token = token;
@@ -1712,7 +1809,7 @@ function fig = launch(options)
                 if isfield(cachedFrame,'ScalarPlane'), cachedFrame = rmfield(cachedFrame,'ScalarPlane'); end
                 frames(index) = struct('Token',token,'Pixels',pixels,'Map',map, ...
                     'Key',sourceID,'ObjectRevision',objectRevision,'Frame',cachedFrame, ...
-                    'CompositePreview',compositePreview);
+                    'CompositeInputs',compositeInputs);
             end
         end
         if renderKey ~= "" && (response.Token ~= 0 || ~isempty(response.Plot))
@@ -1798,10 +1895,13 @@ function fig = launch(options)
         y = request.y;
         if frame.Token ~= request.token || isempty(frame.Pixels) || ...
                 x ~= fix(x) || y ~= fix(y) || x < 1 || y < 1 || ...
-                x > size(frame.Pixels,2) || y > size(frame.Pixels,1)
+                x > frame.Frame.SourceSize(1) || y > frame.Frame.SourceSize(2)
             return;
         end
-        value = join(compose("%.6g",reshape(double(frame.Pixels(y,x,:)),[],1)),", ");
+        % Map full-image coordinates onto the navigation preview if it was sampled.
+        extent = [size(frame.Pixels,2),size(frame.Pixels,1)];
+        sample = 1+round(([x y]-1).*(extent-1)./max(1,frame.Frame.SourceSize-1));
+        value = join(compose("%.6g",reshape(double(frame.Pixels(sample(2),sample(1),:)),[],1)),", ");
         send("pixel",struct('Pane',request.pane,'Token',request.token,'X',x,'Y',y,'Value',value));
     end
 
@@ -1839,7 +1939,7 @@ function fig = launch(options)
                 options.(property) = data.value;
             end
         catch exception
-            send("status",string(exception.message));
+            oops.Log.EXCEPTION(exception);
             send("plotSetting",scalarText(struct('Domain',domain,'Settings',options.toStruct(),'Rejected',true)));
             return;
         end
@@ -1929,6 +2029,71 @@ function fig = launch(options)
         if show
             spec = oops.app.html.plotSpec(project,sourceID,[],@readAuxiliaryPlane);
             runBrowserDialog("plot-view",title+" — "+object.Name,spec,@(~,~) uiresume(fig));
+        end
+    end
+
+    function openObjectGallery()
+    %OPENOBJECTGALLERY Browse fixed scopes while activation follows the open project.
+        scopes = struct('Image',imagesIn("Image"),'Group',imagesIn("Group"), ...
+            'Project',imagesIn("Project"));
+        shownObjects = oops.model.Object.empty(0,1);
+        scope = "Image";
+        if isempty(scopes.Image) || isempty(scopes.Image.Objects), scope = "Group"; end
+        if scope == "Group" && ~any(arrayfun(@(image) ~isempty(image.Objects),scopes.Group))
+            scope = "Project";
+        end
+        runBrowserDialog("object-gallery","Object gallery",struct('Scope',scope),@galleryEvent);
+
+        function galleryEvent(action,data)
+            switch action
+                case "cancel"
+                    uiresume(fig);
+                case "page"
+                    source = string(data.source);
+                    scopeID = string(data.scope);
+                    if ~ismember(scopeID,["Image","Group","Project"]) || ...
+                            ~ismember(source,["AverageIntensity","Order","Azimuth","Mask"])
+                        return;
+                    end
+                    try
+                        [page,pageObjects] = oops.app.html.objectGalleryPage( ...
+                            scopes.(scopeID),project,source,data.page);
+                        if page.Page == 1
+                            shownObjects = pageObjects;
+                        else
+                            shownObjects = [shownObjects;pageObjects];
+                        end
+                        page.Request = data.request;
+                        emitDialog("page",page);
+                    catch exception
+                        oops.Log.EXCEPTION(exception);
+                        emitDialog("pageError",struct('Request',data.request,'Message',exception.message));
+                    end
+                case {"activate","check"}
+                    object = oops.model.internal.resolve(shownObjects,string(data.id));
+                    if isempty(object), return; end
+                    image = object.Parent;
+                    if action == "activate"
+                        activatePlottedObject(object.ID);
+                    else
+                        ids = image.SelectedObjectIDs;
+                        if data.checked
+                            ids = union(ids,object.ID,'stable');
+                        else
+                            ids = ids(ids ~= object.ID);
+                        end
+                        image.setSelectedObjects(ids);
+                        if image == project.ActiveImage
+                            publishObjectState(false,true);
+                        else
+                            publish(false,false,false,false);
+                        end
+                    end
+                    activeID = "";
+                    if ~isempty(project.ActiveObject), activeID = project.ActiveObject.ID; end
+                    emitDialog("state",struct('ActiveID',activeID,'ID',object.ID, ...
+                        'Checked',ismember(object.ID,image.SelectedObjectIDs)));
+            end
         end
     end
 
@@ -2094,13 +2259,13 @@ function fig = launch(options)
             switch event
                 case "copy"
                     clipboard('copy',char(tsv));
-                    emitDialog("status","Copied summary statistics.");
+                    oops.Log.INFO("Copied summary statistics.");
                 case "export"
                     [file,path] = oops.app.withDialogFocus(fig,@uiputfile, ...
                         '*.xlsx','Export swarmplot summary','swarmplot-summary.xlsx');
                     if ~isequal(file,0)
                         writetable(data,fullfile(path,file),WriteMode="replacefile");
-                        emitDialog("status","Exported "+string(file)+".");
+                        oops.Log.INFO("Exported "+string(fullfile(path,file))+".");
                     end
                 otherwise
                     uiresume(fig);
@@ -2125,21 +2290,63 @@ function fig = launch(options)
         send("inspector",scalarText(struct('Title',title,'Nodes',{nodes})));
     end
 
-    function openProject()
-        [file,path] = oops.app.withDialogFocus(fig,@uigetfile,'*.oops.mat','Open OOPS project');
-        if isequal(file,0) || ~confirmClose(), return; end
-        filename = string(fullfile(path,file));
+    function openRecentProject(index)
+    %OPENRECENTPROJECT Resolve a recent slot before invoking the shared open workflow.
+        if ~ismember(index,1:numel(recentProjects)), return; end
+        filename = recentProjects(index);
+        if isfile(filename)
+            openProject(filename);
+            return;
+        end
+        reply = choose("Project file not found",filename,["Cancel","Remove from list","Locate…"]);
+        if reply == "Remove from list"
+            recentProjects(recentProjects == filename) = [];
+            saveRecentProjects();
+            publish(false);
+        elseif reply == "Locate…"
+            [file,path] = oops.app.withDialogFocus(fig,@uigetfile,'*.oops.mat','Locate OOPS project');
+            if ~isequal(file,0), openProject(string(fullfile(path,file)),filename); end
+        end
+    end
+
+    function rememberProject(filename,replaced)
+    %REMEMBERPROJECT Keep one entry per path in most-recent-first order.
+        if nargin > 1, recentProjects(recentProjects == replaced) = []; end
+        if filename == "", return; end
+        [found,attributes] = fileattrib(filename);
+        if found, filename = string(attributes.Name); end
+        recentProjects = [filename;recentProjects(recentProjects ~= filename)];
+        recentProjects = recentProjects(1:min(end,recentLimit));
+        saveRecentProjects();
+    end
+
+    function saveRecentProjects()
         try
-            resolution = loadProject(filename,"");
+            oops.Preferences.set("RecentProjects",recentProjects);
+        catch exception
+            oops.Log.WARN("Could not save recent projects: " + string(exception.message));
+        end
+    end
+
+    function openProject(filename,replaced)
+        if nargin < 1
+            [file,path] = oops.app.withDialogFocus(fig,@uigetfile,'*.oops.mat','Open OOPS project');
+            if isequal(file,0), return; end
+            filename = string(fullfile(path,file));
+        end
+        if nargin < 2, replaced = ""; end
+        if ~confirmClose(), return; end
+        try
+            resolution = loadProject(filename,"",replaced);
         catch exception
             if ~strcmp(exception.identifier,'oops:project:MissingSources'), rethrow(exception); end
             if choose("Missing project sources",string(exception.message)+newline+ ...
                     "Choose a folder to search recursively for moved files?",["Cancel","Choose Folder"]) ~= "Choose Folder"
                 return;
             end
-            folder = oops.app.withDialogFocus(fig,@uigetdir,path,'Locate project image files');
+            folder = oops.app.withDialogFocus(fig,@uigetdir,fileparts(filename),'Locate project image files');
             if isequal(folder,0), return; end
-            resolution = loadProject(filename,string(folder));
+            resolution = loadProject(filename,string(folder),replaced);
         end
         if isfield(resolution,'Relinked') && ~isempty(resolution.Relinked)
             choose("Project sources relinked",sprintf('%d source(s) relinked. Save the project to retain their new paths.', ...
@@ -2147,10 +2354,11 @@ function fig = launch(options)
         end
     end
 
-    function resolution = loadProject(filename,searchRoot)
+    function resolution = loadProject(filename,searchRoot,replaced)
         [progress,cleaner] = browserProgress("Opening project"); %#ok<NASGU>
         [next,resolution] = oops.io.project.load(filename,SearchRoot=searchRoot,Progress=progress);
         progress("Updating workspace…",[]);
+        rememberProject(next.SourcePath,replaced);
         replaceProject(next);
     end
 
@@ -2219,7 +2427,7 @@ function fig = launch(options)
         cropMask = emptyMask();
         reconcile();
         settings = currentSettings();
-        applyTheme(settings.GUIStyle);
+        applyTheme(settings.Theme.resolve());
         publish(true);
     end
 
@@ -2234,6 +2442,7 @@ function fig = launch(options)
             target = project.SourcePath;
         end
         oops.io.project.save(project,target);
+        rememberProject(project.SourcePath);
         saved = true;
         publish(false);
     end
@@ -2419,7 +2628,7 @@ function channels = displayChannels(project,image)
 end
 
 function plane = emptyPlane()
-    plane = struct('Token',0,'Pixels',[],'Map',[],'Key',"",'ObjectRevision',0,'Frame',[],'CompositePreview',[]);
+    plane = struct('Token',0,'Pixels',[],'Map',[],'Key',"",'ObjectRevision',0,'Frame',[],'CompositeInputs',[]);
 end
 
 function value = emptyMask()

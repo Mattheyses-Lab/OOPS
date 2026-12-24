@@ -132,14 +132,15 @@ end
 function layout = applyAxes(layout,settings)
 %APPLYAXES Honor the persisted axes appearance and limits for this plot type.
     layout.font.family = settings.FontName;
-    layout.font.size = settings.FontSize;
-    if settings.FontUnits == "points", layout.font.size = layout.font.size*4/3; end
+    pixelsPerUnit = 1;
+    if settings.FontUnits == "points", pixelsPerUnit = 4/3; end
+    layout.font.size = settings.FontSize*pixelsPerUnit;
     if ~isempty(settings.ForegroundColor), layout.font.color = rgb(settings.ForegroundColor); end
     if ~isempty(settings.BackgroundColor), layout.paper_bgcolor = rgb(settings.BackgroundColor); end
     if ~isempty(settings.AxesColor), layout.plot_bgcolor = rgb(settings.AxesColor); end
     if isfield(layout,'title')
         if settings.TitleVisible
-            layout.title.font.size = layout.font.size*settings.TitleFontSizeMultiplier;
+            layout.title.font.size = settings.TitleFontSize*pixelsPerUnit;
         else
             layout = rmfield(layout,'title');
         end
@@ -173,7 +174,7 @@ function layout = applyAxes(layout,settings)
         end
         if isfield(axis,'title')
             axis.title = struct('text',axis.title, ...
-                'font',struct('size',layout.font.size*settings.LabelFontSizeMultiplier));
+                'font',struct('size',settings.LabelFontSize*pixelsPerUnit));
         end
         axis.showline = true;
         axis.color = layout.font.color;

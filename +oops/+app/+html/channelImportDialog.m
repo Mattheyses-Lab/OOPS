@@ -15,6 +15,7 @@ function plan = channelImportDialog(kind,inputs,targets,names,mappings,registry,
     catalog = struct('Kind',kind,'Files',{cellstr(names)},'Targets',{cellstr(targetNames)}, ...
         'Mappings',{tables},'Definitions',definitions,'Colors',{cellstr(matlabx.image.componentColorNames())});
     sourcePixels = [];
+    rawAverage = [];
     sourceKey = [];
     targetIndex = 0;
     targetPNG = "";
@@ -42,7 +43,7 @@ function plan = channelImportDialog(kind,inputs,targets,names,mappings,registry,
                         if auxiliary
                             sourcePixels = inputs(data.source).getPlane(data.component,1,1);
                         else
-                            average = averagePreview(inputs(data.source));
+                            [average,rawAverage] = averagePreview(inputs(data.source));
                             sourcePixels = average.getPlane(1,1,1);
                         end
                         sourceKey = key;
@@ -67,6 +68,10 @@ function plan = channelImportDialog(kind,inputs,targets,names,mappings,registry,
                         error('oops:app:InvalidImportPairing','Each source file must be assigned to one target.');
                     end
                     plan = oops.app.buildChannelImportPlan(kind,inputs,targets,names,nextMappings,pairs,registry);
+                    if ~auxiliary && ~isempty(plan)
+                        [plan.RawAverage] = deal([]);
+                        if ~isempty(sourceKey), plan(sourceKey(1)).RawAverage = rawAverage; end
+                    end
                     if isempty(plan) && auxiliary
                         error('oops:app:NoAuxiliaryChannels','Check at least one auxiliary channel to import.');
                     end

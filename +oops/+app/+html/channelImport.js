@@ -6,9 +6,16 @@ function mountChannelImport(root,catalog,component) {
     const list = value => Array.isArray(value) ? value : value ? [value] : [];
     const byID = id => root.querySelector("#"+id);
     const send = (event,data=null) => component.sendEventToMATLAB(event,data);
-    const mappings = list(catalog.Mappings).map(list);
+    // uihtml can deliver scalar fields inside MATLAB struct arrays as singleton
+    // arrays. Normalize before matching names or sending an edited mapping back.
+    const mappings = list(catalog.Mappings).map(rows=>list(rows).map(record=>
+        Object.fromEntries(Object.entries(record).map(([field,value])=>[
+            field,field === "Import" ? Boolean(list(value)[0]) : String(value ?? "")
+        ]))));
     const pairs = catalog.Files.map((_,index)=>index);
-    const definitions = list(catalog.Definitions);
+    const definitions = list(catalog.Definitions).map(definition=>({
+        Name:String(definition.Name),Color:String(definition.Color)
+    }));
     const colors = list(catalog.Colors);
     const newChannel = "New channel...";
     // Build each file's controls once so the shared dropdown keeps its event handlers.
@@ -25,6 +32,7 @@ function mountChannelImport(root,catalog,component) {
     let current = 0;
     let previewRevision = 0;
     let targetShown = 0;
+    let previewFrame;
 
     root.querySelector("main").dataset.kind = catalog.Kind;
     root.querySelector("main").style.setProperty("--import-columns",auxiliary ? 2 : 1);
@@ -63,10 +71,24 @@ function mountChannelImport(root,catalog,component) {
     }
 
     function requestPreview() {
+        // Coalesce focus, click and mapping events without crossing the bridge
+        // while the browser is still processing a text-selection gesture.
+        previewRevision++;
+        if (!auxiliary) {
+            sendPreview();
+        } else if (previewFrame === undefined) {
+            previewFrame = requestAnimationFrame(()=>{
+                previewFrame = undefined;
+                sendPreview();
+            });
+        }
+    }
+
+    function sendPreview() {
         const source = sourceIndex();
-        if (!mappings[source]?.[current]) return;
-        send("preview",{request:++previewRevision,target:target+1,targetKnown:targetShown,source:source+1,
-            component:current+1,color:mappings[source][current].Color});
+        if (!root.isConnected || !mappings[source]?.[current]) return;
+        send("preview",{request:previewRevision,target:target+1,targetKnown:targetShown,
+            source:source+1,component:current+1,color:mappings[source][current].Color});
     }
 
     function renderRows() {
@@ -94,8 +116,11 @@ function mountChannelImport(root,catalog,component) {
             for (const peer of options.children) peer.dataset.active = String(peer === row);
             requestPreview();
         };
+        // Preview an edit field on click, after the text selection has settled.
+        // A drag released outside the row is neither a preview nor a dismissal.
         row.addEventListener("click",selectRow);
-        row.addEventListener("focusin",selectRow);
+        if (auxiliary) row.addEventListener("focus",selectRow);
+        else row.addEventListener("focusin",selectRow);
         const controls = {};
         const dropdowns = {};
         fields.forEach((field,column)=>{
@@ -134,14 +159,17 @@ function mountChannelImport(root,catalog,component) {
                 }
                 if (auto.checked) propagate(source,index);
                 sync();
-                if (field === "Color" || (!auxiliary && ["ProjectChannel","Name"].includes(field))) requestPreview();
+                if (field === "Color" || (!auxiliary && ["ProjectChannel","Name"].includes(field))) {
+                    if (index === current) requestPreview();
+                    else selectRow();
+                }
             });
         });
         function sync() {
             for (const [field,input] of Object.entries(controls)) {
                 if (field === "Import") input.checked = record.Import;
                 else {
-                    input.value = record[field];
+                    if (input.value !== record[field]) input.value = record[field];
                     dropdowns[field]?.refresh();
                 }
             }

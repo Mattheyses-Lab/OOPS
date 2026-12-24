@@ -34,12 +34,12 @@ if kind == "Montage"
     limits = displayRange(samples,string(options.Scaling));
     map = colorMap(settings,"Intensity",options);
     [canvas,dividers] = oops.render.tileObjectImages(tiles,[],4,false,limits);
-    present("Intensity montage — "+object.Name,canvas,dividers,[],[],map,limits,settings.GUIStyle,owner);
+    present("Intensity montage — "+object.Name,canvas,dividers,[],[],map,limits,oops.config.GUIStyle(),owner);
     return;
 end
 
 if isempty(options)
-    options = oops.app.withDialogFocus(owner,@oops.app.tiledOverviewDialog,methods,settings.GUIStyle);
+    options = oops.app.withDialogFocus(owner,@oops.app.tiledOverviewDialog,methods,oops.config.GUIStyle());
 end
 if isempty(options), return; end
 domain = string(options.Domain);
@@ -71,7 +71,7 @@ else
 end
 map = colorMap(settings,domain,options);
 [pixels,dividers] = renderGroup(1);
-present("Tiled overview",pixels,dividers,groupNames,@renderGroup,map,limits,settings.GUIStyle,owner);
+present("Tiled overview",pixels,dividers,groupNames,@renderGroup,map,limits,oops.config.GUIStyle(),owner);
 
     function [pixels,dividers] = renderGroup(index)
         selected = groupIndex == index;

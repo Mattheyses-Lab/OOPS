@@ -179,6 +179,124 @@ function mountWorkspaceMenuDialog(dialog,kind,title,payload,bus,component) {
         search.oninput = paint;
         paint();
         accept("Apply",()=>({Name:active.Name,Category:active.Category,Recolor:recolor.checked}));
+    } else if (kind === "object-gallery") {
+        const toolbar = node("div");
+        toolbar.className = "object-gallery-toolbar";
+        const scope = labeled(toolbar,"Scope",select(["Active image","Active group","Project"],
+            ["Image","Group","Project"],payload.Scope));
+        const source = labeled(toolbar,"Source",select(["Average intensity","Order","Azimuth","Mask"],
+            ["AverageIntensity","Order","Azimuth","Mask"]));
+        const grid = node("div");
+        grid.className = "object-gallery-grid";
+        grid.setAttribute("aria-label","Objects");
+        const end = node("div");
+        end.className = "object-gallery-end";
+        grid.append(end);
+        body.append(toolbar,grid);
+        const cards = new Map();
+        let page = 0, request = 0, more = true, loading = false;
+        const range = node("span");
+        range.setAttribute("aria-live","polite");
+        footer.replaceChildren(range,button("Close",()=>send("cancel"),true));
+        function loadMore() {
+            if (!dialog.open || loading || !more) return;
+            loading = true;
+            grid.setAttribute("aria-busy","true");
+            end.textContent = "Loading objects…";
+            send("page",{scope:scope.value,source:source.value,page:page+1,request:++request});
+        }
+        function reset() {
+            page = 0;
+            more = true;
+            loading = false;
+            status.textContent = "";
+            range.textContent = "";
+            cards.clear();
+            grid.replaceChildren(end);
+            grid.scrollTop = 0;
+            loadMore();
+        }
+        scope.onchange = source.onchange = reset;
+        const observer = new IntersectionObserver(entries=>{
+            if (entries.some(entry=>entry.isIntersecting)) loadMore();
+        },{root:grid,rootMargin:"0px 0px 220px 0px"});
+        ownWorkspaceControl(dialog,{dispose:()=>observer.disconnect()});
+        observer.observe(end);
+        bus.addEventListener("page",event=>{
+            const data = event.Data;
+            if (data.Request !== request) return;
+            page = data.Page;
+            more = page < data.PageCount;
+            loading = false;
+            range.textContent = data.Total ? `${data.Last} of ${data.Total} objects` : "";
+            grid.removeAttribute("aria-busy");
+            end.textContent = data.Total ? "" : "No objects in this scope.";
+            const batch = node("div");
+            batch.className = "object-gallery-batch";
+            batch.style.setProperty("--gallery-atlas",data.PNG ? `url("data:image/png;base64,${data.PNG}")` : "none");
+            for (const [index,item] of array(data.Rows).entries()) {
+                const card = node("article");
+                const tile = button("",()=>send("activate",{id:item.ID}));
+                tile.className = "object-gallery-tile";
+                tile.setAttribute("aria-pressed",String(item.ID === data.ActiveID));
+                tile.setAttribute("aria-label",`Activate ${item.Name} in ${item.Image}`);
+                const thumb = node("span");
+                thumb.className = "object-gallery-thumb";
+                if (item.Available) {
+                    const x = index % data.Columns;
+                    const y = Math.floor(index/data.Columns);
+                    thumb.style.backgroundImage = "var(--gallery-atlas)";
+                    thumb.style.backgroundSize = `${100*data.Columns}% ${100*data.AtlasRows}%`;
+                    thumb.style.backgroundPosition = `${100*x/(data.Columns-1)}% ${100*y/Math.max(1,data.AtlasRows-1)}%`;
+                } else thumb.textContent = "Unavailable";
+                const name = node("strong",item.Name);
+                const location = node("span",item.Group+" › "+item.Image);
+                location.title = location.textContent;
+                tile.append(thumb);
+                location.className = "object-gallery-location";
+                const caption = node("div");
+                caption.className = "object-gallery-caption";
+                caption.append(name,location);
+                const check = node("input");
+                check.type = "checkbox";
+                check.checked = item.Checked;
+                check.setAttribute("aria-label",`Select ${item.Name} in ${item.Image}`);
+                check.onchange = ()=>send("check",{id:item.ID,checked:check.checked});
+                const label = node("div");
+                label.className = "object-gallery-label";
+                const dot = node("span");
+                dot.className = "category-color";
+                dot.style.backgroundColor = item.Color;
+                if (item.Color) label.append(dot);
+                const labelName = node("span",item.Label || "Unlabeled");
+                labelName.title = labelName.textContent;
+                label.append(labelName,check);
+                card.append(tile,caption,label);
+                cards.set(item.ID,{tile,check});
+                batch.append(card);
+            }
+            grid.insertBefore(batch,end);
+            // A short batch may leave the sentinel inside the prefetch region.
+            requestAnimationFrame(()=>{
+                if (end.getBoundingClientRect().top <= grid.getBoundingClientRect().bottom+220) loadMore();
+            });
+        });
+        bus.addEventListener("pageError",event=>{
+            if (event.Data.Request !== request) return;
+            grid.removeAttribute("aria-busy");
+            loading = false;
+            more = false;
+            end.textContent = "";
+            status.textContent = event.Data.Message;
+        });
+        bus.addEventListener("state",event=>{
+            const {ActiveID,ID,Checked} = event.Data;
+            for (const [id,{tile,check}] of cards) {
+                tile.setAttribute("aria-pressed",String(id === ActiveID));
+                if (id === ID) check.checked = Checked;
+            }
+        });
+        requestAnimationFrame(()=>{ if (dialog.open && !request) loadMore(); });
     } else if (kind === "swarm-summary") {
         table(body,"Descriptive statistics",payload);
         footer.replaceChildren(button("Copy",()=>send("copy")),button("Export…",()=>send("export")),
@@ -221,7 +339,10 @@ function mountWorkspaceMenuDialog(dialog,kind,title,payload,bus,component) {
         table(body,"Calibrations",payload.Calibrations);
         footer.replaceChildren(button("Close",()=>send("cancel"),true));
     } else if (kind === "plot-view" || kind === "image-view") {
-        const output = {onOutput: request=>component.sendEventToMATLAB("graphicOutput",request)};
+        const output = {
+            onOutput: request=>component.sendEventToMATLAB("graphicOutput",request),
+            onOutputError: error=>component.sendEventToMATLAB("workspaceError",error.message)
+        };
         const view = node("div");
         view.className = "menu-graphic";
         footer.replaceChildren(button("Close",()=>send("cancel"),true));
@@ -246,6 +367,8 @@ function mountWorkspaceMenuDialog(dialog,kind,title,payload,bus,component) {
                 {...output,hiddenContextActions:["draw","select"]}));
             for (const group of ["selection","drawing"]) viewport.setToolGroupVisible(group,false);
             viewport.setImageRendering("pixelated");
+            viewport.setDecoration("indicator",false);
+            viewport.setDecoration("scale",true);
             let sequence = 0;
             async function show(frame) {
                 const request = ++sequence;
@@ -266,40 +389,68 @@ function mountWorkspaceMenuDialog(dialog,kind,title,payload,bus,component) {
             bus.addEventListener("image",event=>show(event.Data));
         }
     } else if (kind === "theme") {
-        const {panes} = createWorkspaceDialogTabs(body,["General","Layout","Panels & accordion","Controls","Dialogs"]);
+        const {panes} = createWorkspaceDialogTabs(body,["General","Surfaces","Controls","Text & icons"]);
         for (const pane of panes.values()) pane.classList.add("menu-form");
         const general = panes.get("General");
-        const theme = labeled(general,"Theme",select(array(payload.Names),array(payload.IDs),payload.Selected));
-        const native = labeled(general,"MATLAB appearance",select(["Dark","Light"],["dark","light"],payload.Native));
-        const colorValue = color=>"#"+color.map(v=>Math.round(255*v).toString(16).padStart(2,"0")).join("");
+        const theme = labeled(general,"Base theme",select(array(payload.Names),array(payload.IDs),payload.Selected));
+        const native = labeled(general,"MATLAB appearance",
+            select(["Use base theme","Dark","Light"],["","dark","light"],payload.Native));
+        const colorValue = color=>Array.isArray(color)
+            ? "#"+color.map(v=>Math.round(255*v).toString(16).padStart(2,"0")).join("") : "#000000";
         const colors = new Map();
         let syncing = false;
         for (const field of array(payload.Fields)) {
+            const name = field.Name;
+            const group = /^(Window|Surface|Raised|Header|Border)/.test(name) ? "Surfaces"
+                : /Text|Icon/.test(name) ? "Text & icons" : "Controls";
             const input = node("input");
             input.value = colorValue(field.Value);
-            input.addEventListener("input",()=>{
-                if (!syncing) send("preview",{Name:field.Name,
-                    Value:input.value.slice(1).match(/../g).map(v=>parseInt(v,16)/255)});
-            });
-            const name = field.Name;
-            const group = /^Dialog/.test(name) ? "Dialogs"
-                : /^(Panel|Accordion|Log)/.test(name) ? "Panels & accordion"
-                : /^(LeftPane|RightPane|Footer)/.test(name) || ["BackgroundColor","BorderColor"].includes(name)
-                    ? "Layout" : "Controls";
             labeled(panes.get(group),field.Label,input);
-            const trigger = mountWorkspaceColorPicker(input,input.parentElement,dialog);
-            colors.set(name,{input,trigger});
+            const fieldLabel = input.parentElement;
+            const trigger = mountWorkspaceColorPicker(input,fieldLabel,dialog);
+            const row = node("div");
+            row.className = "theme-role";
+            fieldLabel.before(row);
+            row.append(fieldLabel);
+            const actions = node("div");
+            actions.className = "theme-role-actions";
+            const transparent = node("input");
+            transparent.type = "checkbox";
+            const label = node("label");
+            label.append(transparent,"Transparent");
+            const reset = node("button");
+            reset.type = "button";
+            reset.textContent = "Use preset";
+            actions.append(label,reset);
+            row.append(actions);
+            colors.set(name,{input,trigger,transparent,reset});
+
+            function preview() {
+                if (syncing) return;
+                send("preview",{Name:name,Value:transparent.checked ? "transparent" :
+                    input.value.slice(1).match(/../g).map(v=>parseInt(v,16)/255)});
+            }
+            input.addEventListener("input",preview);
+            transparent.addEventListener("change",()=>{
+                trigger.disabled = transparent.checked;
+                preview();
+            });
+            reset.addEventListener("click",()=>send("preview",{Name:name,Reset:true}));
         }
         function sync(data) {
             theme.value = data.Selected;
-            native.value = data.Native;
-            native.disabled = theme.value !== "custom";
+            native.value = String(data.Native ?? "");
             syncing = true;
             for (const field of array(data.Fields)) {
-                const {input,trigger} = colors.get(field.Name);
-                input.value = colorValue(field.Value);
-                trigger.disabled = native.disabled;
-                input.dispatchEvent(new Event("input"));
+                const {input,trigger,transparent,reset} = colors.get(field.Name);
+                transparent.checked = String(field.Value) === "transparent";
+                trigger.disabled = transparent.checked;
+                reset.disabled = !field.Overridden;
+                const color = colorValue(field.Value);
+                if (!transparent.checked && input.value !== color) {
+                    input.value = color;
+                    input.dispatchEvent(new Event("input"));
+                }
             }
             syncing = false;
             dropdowns.get(theme).refresh();
@@ -310,7 +461,8 @@ function mountWorkspaceMenuDialog(dialog,kind,title,payload,bus,component) {
             apply.disabled = true;
             send("theme",theme.value);
         });
-        native.addEventListener("change",()=>send("preview",{Name:"MATLABTheme",Value:native.value}));
+        native.addEventListener("change",()=>send("preview",native.value
+            ? {Name:"MATLABTheme",Value:native.value} : {Name:"MATLABTheme",Reset:true}));
         bus.addEventListener("theme",event=>{
             sync(event.Data);
             apply.disabled = false;

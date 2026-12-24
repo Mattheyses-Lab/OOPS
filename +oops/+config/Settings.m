@@ -28,7 +28,7 @@ classdef Settings < handle
         PolarHistogramAxes oops.config.PolarHistogramAxes
         ObjectIntensityProfileAxes oops.config.ObjectIntensityProfileAxes
         ObjectMidlineScanAxes oops.config.ObjectMidlineScanAxes
-        GUIStyle oops.config.GUIStyle
+        Theme oops.config.Theme
         Clustering oops.config.Clustering
     end
 
@@ -58,7 +58,7 @@ classdef Settings < handle
         PolarHistogramAxesChanged
         ObjectIntensityProfileAxesChanged
         ObjectMidlineScanAxesChanged
-        GUIStyleChanged
+        ThemeChanged
         ClusteringChanged
     end
 
@@ -87,7 +87,7 @@ classdef Settings < handle
             obj.PolarHistogramAxes = oops.config.PolarHistogramAxes();
             obj.ObjectIntensityProfileAxes = oops.config.ObjectIntensityProfileAxes();
             obj.ObjectMidlineScanAxes = oops.config.ObjectMidlineScanAxes();
-            obj.GUIStyle = oops.config.GUIStyle();
+            obj.Theme = oops.config.Theme();
             obj.Clustering = oops.config.Clustering();
 
             % Subscribe to generic and domain-specific changes for every subsettings object.
@@ -125,11 +125,7 @@ classdef Settings < handle
 
             % Copy each settings domain into the plain persistence snapshot.
             for domain = obj.domains()
-                if domain == "GUIStyle"
-                    S.GUIStyle = obj.GUIStyle.toSavedStruct();
-                else
-                    S.(domain) = obj.(domain).toStruct();
-                end
+                S.(domain) = obj.(domain).toStruct();
             end
 
         end
@@ -145,11 +141,7 @@ classdef Settings < handle
                 for domain = obj.domains()
 
                     if isfield(S,domain)
-                        if domain == "GUIStyle"
-                            obj.GUIStyle.fromSavedStruct(S.GUIStyle);
-                        else
-                            obj.(domain).fromStruct(S.(domain));
-                        end
+                        obj.(domain).fromStruct(S.(domain));
                     end
 
                 end
@@ -241,7 +233,7 @@ classdef Settings < handle
                 "ObjectIntensityProfileAxes" ...
                 "ObjectMidlineScanAxes" ...
                 "Clustering" ...
-                "GUIStyle"];
+                "Theme"];
         end
 
         function file = defaultFile()
@@ -457,11 +449,7 @@ classdef Settings < handle
             for domain = defaults.domains()
 
                 % Factory values for the current settings domain, used only for missing fields.
-                if domain == "GUIStyle"
-                    values = defaults.GUIStyle.toSavedStruct();
-                else
-                    values = defaults.(domain).toStruct();
-                end
+                values = defaults.(domain).toStruct();
 
                 % Fill only fields missing from the saved domain.
                 for name = string(fieldnames(values))'
@@ -525,11 +513,7 @@ classdef Settings < handle
 
                 % Replace tunable settings domains with this factory generation's defaults.
                 for domain = defaults.domains()
-                    if domain == "GUIStyle"
-                        S.GUIStyle = defaults.GUIStyle.toSavedStruct();
-                    else
-                        S.(domain) = defaults.(domain).toStruct();
-                    end
+                    S.(domain) = defaults.(domain).toStruct();
                 end
 
                 S.IO.DefaultFolder = folder;
