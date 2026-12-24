@@ -75,7 +75,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     const drawingLayer = find(".image-viewport-rois");
     // App-owned layers share the image viewBox beneath the editable ROI layer.
     const layers = new Map();
-    const image = find("img");
+    let image = find("img");
     // The active surface owns viewport geometry for both PNG and scalar input.
     let surface = image;
     let scalarPlane;
@@ -230,12 +230,12 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         focusFromPointer();
     });
 
-    function replaceMask(url, png) {
+    function replaceMask(url, png, refresh = true) {
         const previous = maskURL;
         maskURL = url;
         maskPNG = png;
-        updateMask();
-        if (previous) URL.revokeObjectURL(previous);
+        updateMask(refresh);
+        if (previous && previous !== url) URL.revokeObjectURL(previous);
     }
 
     async function setMask(png) {
@@ -247,32 +247,43 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
             return true;
         }
         if (surface.hidden) throw new Error("Display an image before setting its mask.");
-        // Decode before replacing the current mask, and reject mismatched geometry.
-        const bytes = Uint8Array.from(atob(png),byte => byte.charCodeAt(0));
-        const url = URL.createObjectURL(new Blob([bytes],{ type:"image/png" }));
-        const mask = new Image();
-        cancelMaskLoad = () => {
-            mask.removeAttribute("src");
-            URL.revokeObjectURL(url);
-        };
+        const pending = prepareMask(png,size);
+        cancelMaskLoad = pending.cancel;
         try {
-            mask.src = url;
-            await mask.decode();
+            await pending.ready;
             if (revision !== maskRevision) return false;
-            if (mask.naturalWidth !== size[0] || mask.naturalHeight !== size[1]) {
-                throw new RangeError("Mask dimensions must match the source image.");
-            }
-            replaceMask(url,png);
+            replaceMask(pending.url,png);
             return true;
         } catch (error) {
             if (revision !== maskRevision) return false;
             throw error;
         } finally {
-            if (revision === maskRevision) {
-                cancelMaskLoad = () => {};
+            if (revision === maskRevision) cancelMaskLoad = () => {};
+            pending.cancel();
+        }
+    }
+
+    // Preload to the source geometry even when the displayed PNG is capped.
+    function prepareMask(png, sourceSize) {
+        const bytes = Uint8Array.from(atob(png),byte => byte.charCodeAt(0));
+        const url = URL.createObjectURL(new Blob([bytes],{ type:"image/png" }));
+        const mask = new Image();
+        let released = false;
+        mask.src = url;
+        return {
+            url, png,
+            ready:mask.decode().then(() => {
+                if (mask.naturalWidth !== sourceSize[0] || mask.naturalHeight !== sourceSize[1]) {
+                    throw new RangeError("Mask dimensions must match the source image.");
+                }
+            }),
+            cancel() {
+                if (released) return;
+                released = true;
+                mask.removeAttribute("src");
                 if (maskURL !== url) URL.revokeObjectURL(url);
             }
-        }
+        };
     }
 
     for (const node of root.querySelectorAll("[data-icon]")) setHTMLIcon(node,node.dataset.icon);
@@ -595,7 +606,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
                 if (focus) focusSubmenu(interactive);
             };
             button.addEventListener("pointerenter", event => {
-                if (event.pointerType !== "touch" && !adjustmentIsOpen()) show(false);
+                if (event.pointerType !== "touch") show(false);
             });
             button.addEventListener("click", () => show(true));
             button.addEventListener("keydown", event => {
@@ -623,7 +634,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         ],hiddenContextActions,branches.length > 0).map(command);
         for (const row of direct) {
             row.addEventListener("pointerenter", event => {
-                if (event.pointerType !== "touch" && !adjustmentIsOpen()) closeSubmenu();
+                if (event.pointerType !== "touch") closeSubmenu();
             });
         }
         if (!branches.length && !direct.length) { closeContext(); return; }
@@ -931,6 +942,9 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
 
     function requestPlane() {
         if (signal.aborted) return;
+        ++sourceRevision;
+        cancelLoad();
+        cancelLoad = () => {};
         cancelRenderRequest();
         planePending = true;
         clearPixel();
@@ -1038,10 +1052,61 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         low.textContent = format(style.limits[0]);
     }
 
-    async function showImage(data) {
+    // Use the same presentation and stale-work paths as the synchronous APIs.
+    async function showFrame(data, { type = "png", mask } = {}) {
         if (signal.aborted) return "stale";
-        ++sourceRevision;
+        const revision = ++sourceRevision;
         cancelLoad();
+        cancelLoad = () => {};
+        cancelRenderRequest();
+        planePending = true;
+        requestedPixel = undefined;
+        clearPixel();
+        let pending;
+        try {
+            const sourceSize = validatedPlaneSize(data.sourceSize);
+            // An omitted mask uses the normal source-identity retention rules.
+            let nextMask = mask === null ? null : undefined;
+            if (mask !== undefined && mask !== null) {
+                if (typeof mask !== "string" || !mask) throw new TypeError("Expected a base64 PNG mask or null.");
+                pending = prepareMask(mask,sourceSize);
+                cancelLoad = pending.cancel;
+                await pending.ready;
+                if (revision !== sourceRevision || signal.aborted) return "stale";
+                nextMask = pending;
+            }
+            // The frame path takes over cancellation once mask preparation is complete.
+            cancelLoad = () => {};
+            switch (type) {
+                case "png":
+                    if (!data.png) throw new TypeError("Expected a base64 PNG frame.");
+                    return await showImage(data,nextMask,revision);
+                case "scalar":
+                    return showScalarPlane(data,nextMask,revision);
+                case "rendered":
+                    return showRenderedPlanes(data,nextMask,revision);
+                default:
+                    throw new TypeError("Unknown viewport frame type.");
+            }
+        } catch (error) {
+            if (revision !== sourceRevision || signal.aborted) return "stale";
+            showMessage(`Could not display frame: ${error.message}`);
+            return "error";
+        } finally {
+            pending?.cancel();
+            if (revision === sourceRevision) {
+                cancelLoad = () => {};
+                planePending = false;
+            }
+        }
+    }
+
+    async function showImage(data, nextMask, revision) {
+        if (signal.aborted) return "stale";
+        const prepared = revision !== undefined;
+        revision ??= ++sourceRevision;
+        cancelLoad();
+        cancelLoad = () => {};
         cancelRenderRequest();
         planePending = true;
         requestedPixel = undefined;
@@ -1076,23 +1141,31 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
             clearTimeout(timer);
             preview.removeAttribute("src");
             URL.revokeObjectURL(url);
+            nextMask?.cancel();
         };
         showMessage(surface.hidden ? "Loading image…" : "");
         // Load away from layout before swapping the displayed source.
         preview.src = url;
         try {
             await preview.decode();
-            if (!active) return "stale";
+            if (!active || revision !== sourceRevision) return "stale";
             const sourceSize = data.sourceSize?.length ? data.sourceSize : [preview.naturalWidth, preview.naturalHeight];
             releaseCanvasFrame();
             releaseImage();
             imageURL = url;
-            image.src = url;
+            if (prepared) {
+                // Mount the already decoded element instead of loading the PNG a second time.
+                preview.className = image.className;
+                preview.style.cssText = image.style.cssText;
+                preview.draggable = false;
+                image.replaceWith(preview);
+                image = surface = preview;
+            } else image.src = url;
             image.alt = data.name || "Selected image";
-            presentFrame(data,sourceSize);
+            presentFrame(data,sourceSize,nextMask);
             return "ready";
         } catch {
-            if (!active) return "stale";
+            if (!active || revision !== sourceRevision) return "stale";
             showMessage("The browser could not display this image.");
             return "error";
         } finally {
@@ -1106,15 +1179,19 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     }
 
     // Keep source identity, calibration, overlays and view state on the normal frame path.
-    function presentFrame(data, sourceSize) {
+    function presentFrame(data, sourceSize, nextMask) {
         const changedSize = size[0] !== sourceSize[0] || size[1] !== sourceSize[1];
-        if (changedSize || frame.file !== data.file) {
-            setMask(null);
-            roiNeedsLayout = true;
-        }
+        const changedSource = changedSize || frame.file !== data.file;
+        if (changedSource) roiNeedsLayout = true;
         size = sourceSize;
         surface.hidden = false;
         frame = data;
+        if (nextMask !== undefined || changedSource) {
+            ++maskRevision;
+            cancelMaskLoad();
+            cancelMaskLoad = () => {};
+            replaceMask(nextMask?.url,nextMask?.png,false);
+        }
         roi.setImage(data.file,size[0],size[1]);
         for (const layer of layers.values()) layer.setAttribute("viewBox",`0 0 ${size[0]} ${size[1]}`);
         setColorbar(data.colorbar);
@@ -1162,7 +1239,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         return { canvas,context,bitmap };
     }
 
-    function mountCanvasFrame(next, metadata, sourceSize) {
+    function mountCanvasFrame(next, metadata, sourceSize, nextMask) {
         cancelLoad();
         cancelLoad = () => {};
         cancelRenderRequest();
@@ -1179,17 +1256,17 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         }
         canvasFrame = next;
         surface.setAttribute("aria-label",metadata.name || "Selected image");
-        presentFrame({ ...metadata,png:undefined },sourceSize);
+        presentFrame({ ...metadata,png:undefined },sourceSize,nextMask);
     }
 
-    function showScalarPlane(data) {
+    function showScalarPlane(data, nextMask, revision) {
         if (signal.aborted) return "stale";
         const { sourceSize, samples, sampleType, limits, lut, ...metadata } = data;
         const [width,height] = validatedPlaneSize(sourceSize);
         const values = scalarPlaneSamples(samples,sampleType,width*height);
         validateScalarLimits(limits);
         const colors = scalarDisplayColors(lut);
-        ++sourceRevision;
+        if (revision === undefined) ++sourceRevision;
         const next = prepareCanvasFrame(width,height);
         const rendered = { ...next,samples:values,packed:new Uint32Array(next.bitmap.data.buffer),limits:[...limits],colors };
         paintScalarPlane(rendered,limits,colors);
@@ -1198,11 +1275,11 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         mountCanvasFrame(next,{
             ...metadata, composite:false, integer:!(values instanceof Float32Array || values instanceof Float64Array),
             colorbar:scalarColorbar(limits,colors)
-        },[width,height]);
+        },[width,height],nextMask);
         return "ready";
     }
 
-    function showRenderedPlanes(data) {
+    function showRenderedPlanes(data, nextMask, revision) {
         if (signal.aborted) return "stale";
         const { sourceKey, sourceSize, planes, parameters, render, readPixel, ...metadata } = data;
         if (typeof sourceKey !== "string" || !sourceKey || typeof render !== "function" ||
@@ -1213,7 +1290,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         const previous = renderedPlanes?.sourceKey === sourceKey &&
             renderedPlanes.width === width && renderedPlanes.height === height ? renderedPlanes.cache : undefined;
         const { cache,named } = decodeRenderedPlanes(planes,width,height,previous);
-        const revision = ++sourceRevision;
+        revision ??= ++sourceRevision;
         const next = prepareCanvasFrame(width,height);
         const state = { sourceKey, width,height, cache, planes:named, render, readPixel, parameters, nextParameters:parameters };
         renderPlanePixels(state,next,parameters);
@@ -1221,7 +1298,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         next.context.putImageData(next.bitmap,0,0);
         renderedPlanes = state;
         scalarPlane = undefined;
-        mountCanvasFrame(next,{ ...metadata,file:metadata.file ?? sourceKey },[width,height]);
+        mountCanvasFrame(next,{ ...metadata,file:metadata.file ?? sourceKey },[width,height],nextMask);
         return "ready";
     }
 
@@ -1454,7 +1531,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
             return group;
         },
         get image() { return surface; },
-        scroll, coordinates, updateNavigation, showImage, showScalarPlane, setScalarDisplay, showRenderedPlanes, setRenderParameters, refreshSize, roi,
+        scroll, coordinates, updateNavigation, showFrame, showImage, showScalarPlane, setScalarDisplay, showRenderedPlanes, setRenderParameters, refreshSize, roi,
         setChannel(c) { setCoordinate(0,c); },
         showPixel(result) {
             if (requestedPixel?.token !== result.Token || requestedPixel.x !== result.X || requestedPixel.y !== result.Y) return;
@@ -1522,7 +1599,9 @@ function scalarPlaneSamples(samples, sampleType, count) {
         throw new TypeError("Supply a matching typed array or a base64 scalar plane with a supported sample type.");
     }
     const type = types[sampleType];
-    const bytes = Uint8Array.from(atob(samples),value => value.charCodeAt(0));
+    const bytes = typeof Uint8Array.fromBase64 === "function"
+        ? Uint8Array.fromBase64(samples)
+        : Uint8Array.from(atob(samples),value => value.charCodeAt(0));
     const stride = type.BYTES_PER_ELEMENT;
     if (bytes.length !== count*stride) throw new RangeError("Scalar plane samples do not match the source dimensions.");
     // Typed arrays use native byte order. Swap on a big-endian host.

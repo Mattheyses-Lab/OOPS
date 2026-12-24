@@ -118,6 +118,9 @@ and optional boolean `checked` on the definitions or update them with
 the check indicator by setting `checked: null`. Call `shell.menuBar.close()`
 to dismiss all menus. Use `createAppMenuBar(element, options)` to mount a
 menubar independently.
+Use `{separator: true}` in any menu's `items` array, including submenus.
+Dividers have no command ID. Keyboard navigation skips them, and the menu
+keeps one divider between visible items even after `setItem` changes visibility.
 
 Nested menus open on hover and also support click or touch. The menu supports
 arrow keys, Home, End, Enter, Space, Escape, and dismissal when focus or the
@@ -298,6 +301,19 @@ scrollbar is hidden and edge shadows indicate tools outside the visible strip.
   toggle the mask, and the app can call `setMaskVisible(visible)` directly.
   User toggles emit `onAction("maskChanged")`. Read `viewport.maskVisible`
   to synchronize linked views without triggering another user event.
+- To present a frame and its mask together, call
+  `await viewport.showFrame(frame, {type: "png", mask: alphaPNG})`.
+  Use `"scalar"` or `"rendered"` with the existing scalar or rendered-plane
+  frame records. All three types require `sourceSize: [width, height]`.
+  The mask must match those source dimensions even if a PNG preview is
+  smaller. Omit `mask` to retain the installed mask for the same source
+  identity and dimensions, for example when upgrading a capped preview.
+  Pass `mask: null` to remove it explicitly. The mask visibility toggle
+  follows the viewport across source changes.
+  The promise resolves to `"ready"`, `"stale"` when superseded, or
+  `"error"` with a viewport message if preparation fails. The previous
+  image and mask remain installed on decode failure. The existing
+  `showScalarPlane()` and `showRenderedPlanes()` calls stay synchronous.
 - `options.contextActions` and `setContextActions(actions)` accept an array
   of `{label, run, section?, enabled?, visible?}` items or a function that
   returns that array each time the image menu opens. The function and

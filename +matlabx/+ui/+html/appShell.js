@@ -221,6 +221,7 @@ function createAppShell(root, panes, options = {}) {
  * a unique id and label, plus optional enabled, visible, and checked states.
  * A definition with items opens a submenu. Leaf items dispatch their ID to
  * onCommand; the app owns the action and any checked state.
+ * A separator in an items array is declared as {separator:true}.
  */
 function createAppMenuBar(bar, { menus, onCommand, label = "Application menu" }) {
     const items = new Map();
@@ -245,6 +246,7 @@ function createAppMenuBar(bar, { menus, onCommand, label = "Application menu" })
 
     function makeItems(definitions, parent = null) {
         return definitions.map(definition => {
+            if (parent && definition.separator) return { divider:contextMenuSeparator(doc) };
             const { id,label,items: children } = definition;
             if (items.has(id)) throw new Error(`Duplicate menu item ID: ${id}`);
             const button = doc.createElement("button");
@@ -267,7 +269,8 @@ function createAppMenuBar(bar, { menus, onCommand, label = "Application menu" })
                 button.setAttribute("aria-expanded","false");
                 item.menu = menu;
                 item.children = makeItems(children,item);
-                menu.append(...item.children.map(child => child.button));
+                menu.append(...item.children.map(child => child.button ?? child.divider));
+                updateSeparators(item.children);
                 bar.append(menu);
             }
             applyState(item,definition);
@@ -286,7 +289,23 @@ function createAppMenuBar(bar, { menus, onCommand, label = "Application menu" })
     bar.prepend(...top.map(item => item.button));
 
     function available(group) {
-        return group.filter(({ button }) => !button.hidden && !button.disabled);
+        return group.filter(({ button }) => button && !button.hidden && !button.disabled);
+    }
+
+    function updateSeparators(group) {
+        // Hold one divider until a following visible command confirms it belongs.
+        let seenCommand = false;
+        let pending;
+        for (const { button,divider } of group) {
+            if (divider) {
+                divider.hidden = true;
+                if (seenCommand) pending ??= divider;
+            } else if (!button.hidden) {
+                if (pending) pending.hidden = false;
+                pending = undefined;
+                seenCommand = true;
+            }
+        }
     }
 
     function focusTop(item) {
@@ -388,6 +407,7 @@ function createAppMenuBar(bar, { menus, onCommand, label = "Application menu" })
             const focused = item.button === doc.activeElement;
             const branchOpen = open.includes(item);
             applyState(item,state);
+            if (item.parent && "visible" in state) updateSeparators(item.parent.children);
             if (item.button.hidden || item.button.disabled) {
                 if (branchOpen) closeFrom(item.depth);
                 if (focused || branchOpen) {
@@ -425,8 +445,9 @@ function visibleContextMenuEntries(entries, hidden, preceded = false) {
     return visible;
 }
 
-function contextMenuSeparator() {
-    const divider = document.createElement("hr");
+function contextMenuSeparator(doc = document) {
+    const divider = doc.createElement("hr");
+    divider.setAttribute("role","separator");
     divider.className = "menu-separator";
     return divider;
 }

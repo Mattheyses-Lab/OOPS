@@ -173,6 +173,7 @@ function createHTMLLUTPicker(control, { popup = true, onSelect = () => {}, reque
 
     return {
         trigger,
+        swatchFor(entry) { return previews.get(keyFor(entry)) || ""; },
         setEntries(entries) {
             catalog = normalize(entries);
             render();

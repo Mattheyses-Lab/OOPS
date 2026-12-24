@@ -160,6 +160,9 @@ function createImageDisplayControls(parent, options = {}) {
     });
     const appearance = get("appearance");
     const appearancePanel = get("appearance-popup");
+    const appearanceSwatch = document.createElement("span");
+    appearanceSwatch.className = "lut-swatch";
+    appearanceSwatch.setAttribute("aria-hidden","true");
     const dropdowns = [channelDropdown,modeDropdown,colorDropdown,methodDropdown];
     const lutPicker = createHTMLLUTPicker(get("lut-controls"),{
         requestPreviews,
@@ -195,7 +198,19 @@ function createImageDisplayControls(parent, options = {}) {
 
     function updateAppearanceLabel() {
         const style = currentStyle();
-        appearance.textContent = (style?.mode === "lut" ? style.lut : style?.color) || "Choose color or LUT";
+        const showSwatch = style?.mode === "lut" && Boolean(style.lut);
+        appearance.classList.toggle("lut-trigger",showSwatch);
+        if (showSwatch) {
+            const description = `${style.lut} · ${style.category}`;
+            appearance.title = description;
+            appearance.setAttribute("aria-label","Color/LUT, " + description);
+            appearanceSwatch.style.background = lutPicker.swatchFor({ Category:style.category,Name:style.lut });
+            appearance.replaceChildren(appearanceSwatch);
+        } else {
+            appearance.removeAttribute("title");
+            appearance.removeAttribute("aria-label");
+            appearance.textContent = style?.mode === "lut" ? "Choose lookup table…" : style?.color || "Choose color or LUT";
+        }
     }
 
     function closePopups() {
@@ -546,7 +561,10 @@ function createImageDisplayControls(parent, options = {}) {
             if (style.mode === "lut" && colorbar?.colors?.length) this.previews([{Category:style.category,Name:style.lut,Colors:colorbar.colors}]);
             if (c === selected) updateEditor();
         },
-        previews:lutPicker.previews,
+        previews(records) {
+            lutPicker.previews(records);
+            updateAppearanceLabel();
+        },
         closePopups,
         dispose() {
             if (signal.aborted) return;
