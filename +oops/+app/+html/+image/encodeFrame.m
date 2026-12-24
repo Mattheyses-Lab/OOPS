@@ -28,12 +28,8 @@ function frame = encodeFrame(frame,pixels,map,limits,live,maxSide)
         stops = round(255*map(round(linspace(1,size(map,1),24)),:));
         frame.Colorbar = struct('colors',{cellstr(compose("rgb(%d,%d,%d)",stops))},'limits',limits);
 
-        % Map the lower and upper display limits to 0 and 1 before choosing palette entries.
-        scaled = (double(pixels)-limits(1))/diff(limits);
-        scaled(~isfinite(scaled)) = 0;
-
-        % Clip out-of-range samples and compute MATLAB’s one-based LUT row index.
-        indices = 1+round(max(0,min(1,scaled))*(size(map,1)-1));
+        % One lookup table index per scalar pixel.
+        indices = oops.render.displayIndices(pixels,limits,size(map,1));
 
         if indexed
             % PNG can carry the LUT directly and compress one byte per pixel.

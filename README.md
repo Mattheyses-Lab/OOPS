@@ -60,13 +60,14 @@ Notice: This product includes color specifications and designs developed by Cynt
 
 ## OOPS 2.0 development
 
-The rewrite is being developed alongside the existing application in `+oops`.
-`OOPS` still launches the existing GUI. The new foundation currently supports
-project/group/image/object ownership, Image5D-backed four-angle inputs,
-input buffer management, model events, nested settings, scalar object results,
-object crops, command-window/file/UI logging, object construction from externally
-generated masks, and the first redesigned UI. Correction, puncta/filament segmentation, and four-angle polarization analysis
-are accessible through `oops.analysis.Analyzer` and the GUI.
+OOPS 2.0 runs the HTML workspace in a MATLAB figure. The `+oops` package
+contains the project model, analysis pipeline, and application code. The
+workspace and headless workflows use the same `oops.analysis.Analyzer` entry
+points for correction, puncta and filament segmentation, and four-angle
+polarization analysis.
+
+The [original OOPS manual](OOPSUserManual.pdf) documents the earlier interface.
+Use the [HTML workspace instructions](#html-workspace) for OOPS 2.0.
 
 **Objects → Label using k-means…** previews clustering from selected scalar
 measurements before creating new project labels. Automatic mode compares mean
@@ -79,10 +80,8 @@ balanced fitting by image or group, so fields or conditions with many objects
 have less influence on the result. That design should consider weighting in
 feature scaling, fitting, and automatic cluster-count evaluation together.
 
-The updated matlabx GUI uses MATLAB R2026b toolbar APIs. Headless foundation
-and analysis checks also pass in R2025b. Image Processing Toolbox is required for
-`oops.analysis.segment.objectsFromMask`. matlabx and Bio-Formats are bundled;
-no additional download is required.
+MATLABX and Bio-Formats are bundled. Image Processing Toolbox is required for
+connected-component extraction in `oops.analysis.segment.objectsFromMask`.
 
 From the repository root:
 
@@ -169,27 +168,26 @@ excluding neighboring objects. `geometry` is an `oops.geometry.Crop` value
 containing inclusive `BoundsRC`, `ImageSize`, and derived `OriginRC`/`Size`. Its
 `extract` method preserves data class and trailing axes. No crop arrays are saved
 on the object. `settings.ObjectDisplay.CropMargin` and `SquareCrop` remain programmatic developer
-options. Individual object display is deferred; the GUI currently displays
-image-level sources only.
+options. The Objects view shows aligned crops alongside the object plots.
 
-Settings now have these typed domains, inferred from the old settings groups:
+Settings are organized into typed domains:
 
 | Domain | Responsibility |
 |---|---|
-| `View` | Independent left/right viewer sources |
 | `Segmentation` | Strategy, connectivity, area/border limits |
 | `LocalBackground` | Buffer and background neighborhood rules |
 | `Display`, `Colormaps`, `Palettes` | General appearance and named color choices |
 | `AzimuthDisplay`, `ObjectDisplay`, `ObjectSelection` | Image/object appearance and crop preferences |
-| `ScatterPlot`, `SwarmPlot`, `PolarHistogram`, `ObjectIntensityProfile` | Plot options and variable selection |
+| `ScatterPlot`, `SwarmPlot`, `PolarHistogram`, `ObjectIntensityProfile`, `ObjectMidlineScan` | Plot options and variable selection |
+| Plot-specific `Axes` domains | Axis limits, tick spacing, typography, and colors |
+| `Theme` | Workspace theme ID and explicit role overrides |
 | `Clustering` | Features and clustering parameters |
 | `IO` | Import/export preferences |
 
-Mask strategy is selected through `settings.Segmentation.Strategy`. These options
-are configuration for subsequent processing/UI increments, not implementations
-of those algorithms or UI features. Runtime zoom state, old tabs/views, graphics
-handles, and reference-image settings are omitted. Colormaps and palettes are
-stored by name instead of serializing legacy helper objects.
+Select a segmentation algorithm through `settings.Segmentation.Algorithm`.
+The project snapshot stores analysis and display settings, with colormaps and
+palettes identified by name. The live workspace layout and zoom stay in the
+browser session.
 
 Subsettings emit domain events and `Changed`; the root forwards both with
 `Domain`, `Name`, `OldValue`, and `NewValue`, matching DesmoSTORM. Save app defaults
@@ -219,7 +217,7 @@ them to preserve identifiers and stacks; validation helpers use explicit errors
 rather than assertions. Method headers document these APIs in the DesmoSTORM
 style. Vendored dependencies retain their existing conventions.
 
-Run the foundation checks with:
+Run the foundation suite from the repository root in MATLAB R2026b:
 
 ```matlab
 results = runtests("tests/foundation");
@@ -232,14 +230,23 @@ Run `OOPS` or `oops.launch()` from MATLAB. A second launch focuses the current
 workspace. To open a saved file or use an existing model, close that workspace
 first and pass `File` or `Project` to `oops.launch`.
 
-The HTML package keeps browser assets in `assets/`, image viewport adapters in
-`+image`, and plot adapters in `+plot`.
+The HTML controller owns the project session and dispatches browser events.
+Image frame caches and progressive transfers live in `+app/+html/+image` and
+the browser's `frameRenderer.js`. The HTML package also contains import and
+collection dialogs, with browser views in `assets/` and plot adapters in
+`+plot`. App export dialogs are in `+app/+export` and call the headless writers
+in `+export`.
 
 The project explorer separates active items from checked batch selections.
 Use **File** to import polarization, calibration, auxiliary, and mask images.
 Use **Run** for object detection and polarization analysis. The **View** menu
 provides image, plot, and object workspaces, and **Objects → Object gallery**
 opens a scrollable browser for object crops.
+
+Use **File → Export** to write the project summary workbook or build a batch
+of image export recipes. OME-TIFF exports preserve scalar data and channel
+metadata where supported. PNG exports render display colors and scaling, with
+optional mask transparency on eligible outputs.
 
 To construct a project without the file chooser:
 
@@ -311,14 +318,6 @@ Explicit logging preferences override normal/developer defaults. Runtime helpers
 also accept `ApplyLogging=false` and `Verbose=false`. Tests restore any existing
 preferences after checking these APIs.
 
-Run both foundation and real-control UI checks in MATLAB R2026b:
-
-```matlab
-results = runtests({"tests/foundation", "tests/ui"});
-assertSuccess(results);
-```
-
-
 Threshold adjustment commits use the cached enhanced image and the saved
 automatic threshold, matching the live preview filters. Local S/B rings are
 computed within padded object crops; a shared buffer mask excludes neighboring
@@ -329,10 +328,8 @@ and measurement stages without per-object messages.
 
 ### matlabx subtree
 
-matlabx is a squashed Git subtree under `external/matlabx`, initially pinned
-to `2804e5c0714047c1bb9166bc2b6407a3ef0d3895`, the same revision vendored by
-DesmoSTORM at the start of this rewrite. It is now updated to remote `main` at
-`eabaccfd8d0d42b0f0f2a98829245d2fa7dd7167`. Preserve its licenses and notices.
+MATLABX is a squashed Git subtree under `external/matlabx`, currently pinned to
+`212c126c818fe3aeb9d908000010c055bf2dca60`. Preserve its licenses and notices.
 Update the dependency through the subtree workflow rather than editing vendored
 files directly:
 

@@ -55,8 +55,14 @@ function spec = plotSpec(project,sourceID,corrected,readAuxiliaryPlane)
 
             spec.traces{end+1} = lineTrace(x,fit.Mean,"Mean fit",settings.FitLineColor, ...
                 settings.FitLineWidth,settings.FitLineStyle);
-            spec.layout.xaxis = struct('title',"Polarization angle (degrees)",'range',[0 180]);
-            spec.layout.yaxis = struct('title',"Normalized intensity",'range',[0 1]);
+            spec.layout.xaxis = struct('title',"Polarization angle (degrees)", ...
+                'range',[0 180],'tickmode',"linear",'tick0',0,'dtick',45);
+            % Scale to the fitted curves. Peak guides start at zero and should
+            % not enlarge the range when the curves occupy a narrow band.
+            values = fit.Mean(:);
+            if settings.ShowPixels, values = [values;fit.Curves(:)]; end
+            spec.layout.yaxis = struct('title',"Normalized intensity", ...
+                'range',fitRange(values),'autorange',false);
             spec.layout.paper_bgcolor = rgb(settings.BackgroundColor);
             spec.layout.plot_bgcolor = rgb(settings.BackgroundColor);
             spec.layout.font = struct('color',rgb(settings.ForegroundColor));
@@ -131,10 +137,20 @@ function spec = plotSpec(project,sourceID,corrected,readAuxiliaryPlane)
                 spec.traces{end+1} = t;
             end
 
+            if dual
+                order = channels == "Order";
+                spec.layout.yaxis = clipMidlineZero(spec.layout.yaxis,profiles(order));
+                spec.layout.yaxis2 = clipMidlineZero(spec.layout.yaxis2,profiles(~order));
+            else
+                spec.layout.yaxis = clipMidlineZero(spec.layout.yaxis,profiles);
+            end
+
             spec.layout.showlegend = ~isempty(definitions);
             spec.layout = applyAxes(spec.layout,project.Settings.ObjectMidlineScanAxes);
 
         case {"Scatterplot","Swarmplot"}
+            % Match the top margin used by the MATLABX demo's Cartesian plots.
+            spec.layout.margin.t = 56;
             % Select the grouped swarm trace builder and its independent axes settings.
             swarm = sourceID == "Swarmplot";
             domain = "ScatterPlot";
@@ -148,6 +164,32 @@ function spec = plotSpec(project,sourceID,corrected,readAuxiliaryPlane)
             spec.layout = applyAxes(spec.layout,project.Settings.PolarHistogramAxes);
 
     end
+end
+
+function axis = clipMidlineZero(axis,profiles)
+%CLIPMIDLINEZERO Keep automatic padding above zero for nonnegative profiles.
+
+    values = cellfun(@(profile) profile(:),profiles,'UniformOutput',false);
+    values = vertcat(values{:});
+    values = values(isfinite(values));
+    if ~isempty(values) && all(values >= 0)
+        axis.autorangeoptions = struct('clipmin',0);
+    end
+end
+
+function limits = fitRange(values)
+%FITRANGE Leave a small margin around the finite fitted intensities.
+
+    values = values(isfinite(values));
+    limits = [0 1];
+    if isempty(values), return; end
+
+    % Pad the fitted range by 5% on either side. A constant curve still needs
+    % a finite vertical extent around its value.
+    limits = double([min(values) max(values)]);
+    span = diff(limits);
+    if span == 0, span = max(abs(limits(1)),0.1); end
+    limits = limits + [-1 1]*0.05*span;
 end
 
 function trace = lineTrace(x,y,name,color,width,style)
@@ -203,6 +245,8 @@ function layout = applyAxes(layout,settings)
             layout.title.font.size = settings.TitleFontSize*pixelsPerUnit;
         else
             layout = rmfield(layout,'title');
+            % Leave a small top gutter for the axes once the title is removed.
+            layout.margin.t = 16;
         end
     end
 

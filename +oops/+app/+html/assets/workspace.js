@@ -108,6 +108,7 @@ function setup(component) {
         pane.dropdown = createHTMLDropdown(pane.select,"Pane content");
         pane.image = node.querySelector(".image-host");
         pane.plot = node.querySelector(".plot-view");
+        pane.gallery = node.querySelector(".gallery-pane");
         pane.message = node.querySelector(".pane-message");
         pane.mountImage = ()=>{
             if (pane.viewport) return pane.viewport;
@@ -135,8 +136,14 @@ function setup(component) {
                     return imageDisplay.openAdjustment(frame.DisplayDomain,frame.DisplayChannel,dismiss,
                         (limits,lut)=>{
                             if (!isCurrent()) return;
-                            pane.viewport.setScalarDisplay({limits:limits ?? frame.ScalarLimits,
-                                lut:limits ? lut : frame.ScalarLUT});
+                            if (frame.ScalarLimits) {
+                                pane.viewport.setScalarDisplay({limits:limits ?? frame.ScalarLimits,
+                                    lut:limits ? lut : frame.ScalarLUT});
+                            } else if (limits) {
+                                request(pane,{domain:frame.DisplayDomain,channel:frame.DisplayChannel,limits,lut});
+                            } else {
+                                finishLimits(frame.DisplayDomain,frame.DisplayChannel,true);
+                            }
                         },isCurrent);
                 },
                 onViewChange: view => linkViews(pane,view),
@@ -233,6 +240,7 @@ function setup(component) {
 
             for (const pane of panes) {
                 if (!visible.includes(pane.number)) {
+                    closePaneGallery(pane);
                     pane.compositeSamples = null;
                     pane.compositePreview = null;
                 }
@@ -296,6 +304,7 @@ function setup(component) {
 
     // Release the current frame and overlay state when a pane changes purpose.
     function clearPane(pane) {
+        closePaneGallery(pane);
         pane.source = "";
         pane.composite = false;
         pane.viewport?.setCompositeAvailable(false);
@@ -378,9 +387,73 @@ function setup(component) {
             measurementSources.has(pane.source) ? pane.scopeRevision : 0]);
     }
 
+    // Each gallery mount owns its controls and gets a unique session ID so delayed
+    // page replies cannot land in a different pane or a reopened gallery.
+    function openPaneGallery(pane) {
+        if (pane.gallerySession) return;
+        pane.latest = pane.queued = null;
+        pane.completedKey = "";
+        pane.compositeSamples = pane.compositePreview = null;
+        pane.frame = null;
+        clearRegions(pane);
+        pane.viewport?.showImage({});
+        pane.host?.setSource("",undefined);
+        pane.message.textContent = "";
+        pane.image.hidden = pane.plot.hidden = true;
+        pane.gallery.hidden = false;
+
+        const session = {id:++serial,bus:new EventTarget()};
+        pane.gallerySession = session;
+        send("paneGallery",{session:session.id,action:"open"});
+    }
+
+    function closePaneGallery(pane) {
+        const session = pane.gallerySession;
+        if (!session) return;
+
+        pane.gallerySession = null;
+        disposeWorkspaceDialog(pane.gallery);
+        pane.gallery.replaceChildren();
+        pane.gallery.hidden = true;
+        pane.image.hidden = false;
+        send("paneGallery",{session:session.id,action:"close"});
+    }
+
+    function updateGallerySelection() {
+        const data = {ActiveID:model.ObjectID,ImageID:model.ImageID,CheckedObjects:model.CheckedObjects};
+        for (const pane of panes) {
+            if (pane.gallerySession) sendGalleryEvent(pane.gallerySession,"state",data);
+        }
+    }
+
+    component.addEventListener("paneGallery",event=>{
+        const {Session,Event:name,Payload} = event.Data;
+        const pane = panes.find(entry=>entry.gallerySession?.id === Session);
+        if (!pane) return;
+
+        const session = pane.gallerySession;
+        if (name === "open") {
+            mountOopsGalleryPane(pane.gallery,Payload,(action,payload)=>
+                send("paneGallery",{session:session.id,action,payload}),session.bus);
+        } else {
+            sendGalleryEvent(session,name,Payload);
+        }
+    });
+
+    function sendGalleryEvent(session,name,data) {
+        const event = new Event(name);
+        event.Data = data;
+        session.bus.dispatchEvent(event);
+    }
+
     // Queue a committed frame or a transient preview for a pane.
     function request(pane,preview,force=false,fullComposite=false) {
+        if (pane.source !== "ObjectGallery") closePaneGallery(pane);
         if (!model?.HasProject || !visible.includes(pane.number) || !pane.source) return;
+        if (pane.source === "ObjectGallery") {
+            openPaneGallery(pane);
+            return;
+        }
 
         // Use the current pane state as the identity of the requested frame.
         const key = planeKey(pane);
@@ -496,164 +569,14 @@ function setup(component) {
         }
     }
 
-    // Initialize a row-by-row transfer for the current full-resolution source.
-    function prefetchComposite(pane) {
-        if (!pane.frame?.ScalarPreview && !pane.frame?.RasterPreview && !pane.frame?.CompositeParameters) return;
-
-        // Identify samples by source and plane rather than display limits so contrast changes can
-        // reuse the transfer.
-        const key = compositeSampleKey(pane);
-
-        if (pane.compositeSamples?.key === key) {
-            if (pane.frame.ScalarPreview && pane.compositeSamples.complete) mountPrefetchedScalar(pane,pane.compositeSamples);
-            return;
-        }
-
-        // Start at MATLAB row one. Store blocks by plane name and retain the render parameters
-        // separately.
-        const cache = {key,row:1,planes:{},parameters:pane.frame.CompositeParameters,complete:false};
-        pane.compositeSamples = cache;
-        scheduleCompositeBlock(pane,cache,300);
-    }
-
-    // Wait for foreground pane requests before asking MATLAB for another block.
-    function scheduleCompositeBlock(pane,cache,delay=8) {
-        setTimeout(()=>{
-            if (pane.compositeSamples !== cache || cache.key !== compositeSampleKey(pane) ||
-                !visible.includes(pane.number)) return;
-            if (panes.some(entry=>entry.inFlight || entry.queued)) {
-                scheduleCompositeBlock(pane,cache);
-                return;
-            }
-            send("compositePrefetch",{pane:pane.number,key:cache.key,row:cache.row,
-                image:model.ImageID,revision:sourceRevision(pane),
-                source:pane.source,indices:pane.indices,objectRevision:model.ObjectRevision});
-        },delay);
-    }
-
-    component.addEventListener("compositePrefetch",event=>{
-        // Read the serialized MATLAB payload before applying the matching state or render update.
-        const data = event.Data;
-
-        // Convert the MATLAB pane number to the browser’s zero-based array index.
-        const pane = panes[data.Pane-1];
-
-        // Find the plane transfer associated with the reply. A missing or different key means
-        // navigation has superseded it.
-        const cache = pane?.compositeSamples;
-
-        if (!cache || cache.key !== String(data.Key) || cache.key !== compositeSampleKey(pane) ||
-            !visible.includes(pane.number) || cache.row !== data.Row || !data.Planes) return;
-        // Use the returned record names to place decoded blocks in their respective planes.
-        const records = data.Planes;
-
-        // All planes in the block share the same width and row count.
-        const [width,count] = Object.values(records)[0].sourceSize;
-
-        for (const [name,record] of Object.entries(records)) {
-            // Decode this block into its typed array and copy it into the final row-major buffer.
-            const block = scalarPlaneSamples(String(record.samples),String(record.sampleType),width*count);
-            cache.planes[name] ??= new block.constructor(width*data.Height);
-            cache.planes[name].set(block,(cache.row-1)*width);
-        }
-
-        // Advance to the first row MATLAB has not sent yet.
-        cache.row = data.NextRow;
-
-        if (cache.row <= data.Height) scheduleCompositeBlock(pane,cache);
-        else {
-            cache.complete = true;
-
-            if (pane.frame?.ScalarPreview) {
-                mountPrefetchedScalar(pane,cache);
-            } else if (pane.compositePreview) {
-                discardCompositeLiveRequests(pane);
-                drawCompositePreview(pane);
-            } else if (pane.compositeCommitKey !== planeKey(pane) &&
-                !pane.inFlight?.job.fullComposite && !pane.queued?.job.fullComposite &&
-                !pane.frame?.CompositeFullResolution) {
-                settleComposite(pane);
-            }
-        }
+    // Pane-specific settings remain here. The frame renderer owns transfers and pixel compositing.
+    const {reset:resetFrameRenderer,prefetchComposite,discardCompositeLiveRequests,
+        drawCompositePreview,settleComposite} = createOopsFrameRenderer({
+        component,panes,send,getModel:()=>model,isVisible:number=>visible.includes(number),
+        planeKey,sourceRevision,compositeSampleKey,compositeLimits,viewportFrameMetadata,renderLayers,
+        frameIsCurrent,plotSources,clearRegions,updateTools,list,plotVector,
+        applyViewportDecorationDefaults,frameMask,dispatch
     });
-
-    // Replace the quick raster preview with the assembled scalar plane.
-    function mountPrefetchedScalar(pane,cache) {
-        const frame = pane.frame;
-
-        // Committed display limits and lookup table attached to the temporary scalar preview.
-        const {Limits:limits,LUT:lut} = frame.ScalarPreview;
-
-        // If an active drag still targets this source, install its most recent limits with the
-        // assembled plane.
-        const live = pane.latest?.key === planeKey(pane) && pane.latest.job.live ? pane.latest.job.limits : null;
-        discardCompositeLiveRequests(pane);
-
-        // Viewport status after replacing the preview with the assembled scalar samples.
-        const outcome = pane.viewport.showScalarPlane({...viewportFrameMetadata(pane,frame),
-            samples:cache.planes.Scalar,limits:live ?? limits,lut:lut?.length ? lut : undefined});
-        if (outcome !== "ready") return;
-        frame.ScalarLimits = limits;
-        frame.ScalarLUT = lut;
-        delete frame.ScalarPreview;
-        renderLayers(pane);
-    }
-
-    // Drop queued MATLAB drag previews once the browser can render the cached planes.
-    function discardCompositeLiveRequests(pane) {
-        if (pane.queued?.job.live) pane.queued = null;
-
-        if (pane.latest?.job.live) pane.latest = null;
-    }
-
-    // Apply the latest temporary limits to an assembled set of browser planes.
-    function drawCompositePreview(pane) {
-        // Latest drag edit, including the domain, channel ID, limits, and frame key it targets.
-        const drag = pane.compositePreview;
-        const cache = pane.compositeSamples;
-
-        if (!drag || drag.key !== planeKey(pane) || cache?.key !== compositeSampleKey(pane) ||
-            !cache.complete) return;
-        showCompositeCanvas(pane,cache,compositeLimits(pane,cache.parameters,drag.domain,drag.channel,drag.limits));
-    }
-
-    // Display the full-resolution composite using its committed parameters.
-    function settleComposite(pane) {
-        const cache = pane.compositeSamples;
-
-        if (!pane.frame || cache?.key !== compositeSampleKey(pane) || !cache.complete) return false;
-        discardCompositeLiveRequests(pane);
-
-        if (!showCompositeCanvas(pane,cache,cache.parameters)) return false;
-        pane.frame.CompositeFullResolution = true;
-        pane.frameKey = pane.completedKey = planeKey(pane);
-        return true;
-    }
-
-    // Mount named source planes once and reuse them for subsequent style changes.
-    function showCompositeCanvas(pane,cache,parameters) {
-        parameters ??= {};
-
-        // Mount once, then let the viewport coalesce full-resolution redraws.
-        if (pane.viewport.setRenderParameters(parameters,cache.key)) return true;
-
-        // Named plane descriptors for the viewport. Each carries typed samples and a source revision.
-        const planes = Object.fromEntries(Object.entries(cache.planes).map(([name,samples])=>[
-            name,{key:name,revision:sourceRevision(pane),samples}
-        ]));
-
-        // Reuse one RGBA pixel when the viewport asks for a composite hover value.
-        const pixel = new Uint8ClampedArray(4);
-        const source = pane.source;
-        const paint = pane.frame.RasterPreview ? paintOopsRaster : (args,start)=>paintOopsComposite(source,args,start);
-        const outcome = pane.viewport.showRenderedPlanes({...viewportFrameMetadata(pane,pane.frame),sourceKey:cache.key,
-            planes,parameters,render:paint,
-            readPixel:({planes,parameters,index})=>{
-                paint({planes,parameters,rgba:pixel},index);
-                return `RGB (${pixel[0]}, ${pixel[1]}, ${pixel[2]})`;
-            }});
-        return outcome === "ready";
-    }
 
     // Route temporary slider limits to the browser renderer or the MATLAB preview path.
     function previewLimits(domain,channel,limits) {
@@ -761,7 +684,7 @@ function setup(component) {
     }
 
     // Remove the previous source’s overlays and clear their cache keys.
-    function clearRegions(pane) {
+    function clearRegions(pane,clearMask=true) {
         pane.boundaryKey = "";
         pane.cropBoundaryKey = "";
         pane.maskKey = "";
@@ -770,18 +693,26 @@ function setup(component) {
 
         if (!pane.viewport) return;
         pane.viewport.roi.setBoundaries([]);
-        pane.viewport.setMask(null);
+        if (clearMask) pane.viewport.setMask(null);
 
         for (const name of ["boundaries","orientation","midline"]) pane.viewport.setLayer(name,null);
     }
 
-    // Install the mask raster only when its dimensions and cache key match the viewport.
-    function syncMask(pane,mask) {
-        // An empty encoded raster clears the mask instead of requesting a new overlay.
-        const png = String(mask?.PNG || "");
+    // Match a mask to the incoming frame's full source extent, including capped previews.
+    function frameMask(frame) {
+        if (frame.LinkKey !== model?.ImageID) return {png:null,key:""};
+        const layers = frame.ViewportKey.includes(":crop:") ? currentCropLayers() : currentImageLayers();
+        const mask = layers?.Mask;
 
-        if (png && !pane.frame.SourceSize.every((size,i) => size === mask.Size[i])) return;
-        const key = png ? `${pane.frame.ViewportKey}:${mask.Key}` : "";
+        if (!mask?.PNG || !frame.SourceSize.every((size,i) => size === mask.Size[i])) {
+            return {png:null,key:""};
+        }
+        return {png:String(mask.PNG),key:`${frame.ViewportKey}:${mask.Key}`};
+    }
+
+    // Apply mask-only updates after the frame is mounted.
+    function syncMask(pane) {
+        const {png,key} = frameMask(pane.frame);
 
         if (key === pane.maskKey) return;
         pane.maskKey = key;
@@ -925,7 +856,7 @@ function setup(component) {
 
         pane.layerKey = key;
         syncOrientation(pane);
-        syncMask(pane,layers.Mask);
+        syncMask(pane);
         updateTools(pane);
     }
 
@@ -1007,7 +938,7 @@ function setup(component) {
     function updateTools(pane) {
         if (!pane.viewport) return;
         const adjust = Boolean(pane.frame && !pane.composite &&
-            pane.frame.ScalarLimits && pane.frame.DisplayDomain &&
+            (pane.frame.ScalarLimits || pane.frame.ScalarPreview) && pane.frame.DisplayDomain &&
             (pane.frame.DisplayDomain !== "Intensity" || pane.frame.DisplayChannel));
         if (pane.adjustAvailable !== adjust) {
             pane.viewport.setToolGroupVisible("adjustImage",adjust);
@@ -1084,12 +1015,14 @@ function setup(component) {
 
     // Reconcile the browser controls and panes with a newly published MATLAB snapshot.
     function updateModel() {
-        const next = component.Data;
+        const incoming = component.Data;
 
-        if (!next?.Presets) return;
+        if (!incoming?.Presets && !(incoming?.NavigationOnly && model?.HasProject)) return;
 
-        // Last model snapshot, used to compare navigation, revisions, and sidebar contents.
+        // Navigation only replaces the active context. Preserve the catalog and settings
+        // objects so unchanged fields can be detected by reference.
         const previous = model;
+        const next = incoming.NavigationOnly ? {...previous,...incoming} : incoming;
         const first = !previous;
         const projectOpened = next.HasProject && !model?.HasProject;
         const imageChanged = model?.ImageID !== next.ImageID;
@@ -1100,15 +1033,28 @@ function setup(component) {
         const measurementChanged = next.MeasurementRevision !== previous?.MeasurementRevision;
 
         // Compare serialized values of one sidebar field across the old and new snapshots.
-        const differs = key=>JSON.stringify(next[key]) !== JSON.stringify(previous?.[key]);
+        const differs = key=>next[key] !== previous?.[key] &&
+            JSON.stringify(next[key]) !== JSON.stringify(previous?.[key]);
 
         if (imageChanged || previous?.GeometryRevision !== next.GeometryRevision ||
             previous?.OrientationRevision !== next.OrientationRevision) orientationFields.clear();
         treeActions.closeMenu();
         model = next;
 
-        if (JSON.stringify(next.PlotSettings) !== JSON.stringify(previous?.PlotSettings) ||
-            JSON.stringify(next.PlotVariables) !== JSON.stringify(previous?.PlotVariables)) {
+        if (previous?.ProjectID !== next.ProjectID) {
+            for (const pane of panes) closePaneGallery(pane);
+        } else if (next.HasProject) {
+            const navigation = {ImageChanged:imageChanged,GroupChanged:previous?.GroupID !== next.GroupID,
+                Refresh:measurementChanged};
+            for (const pane of panes) {
+                if (pane.gallerySession) sendGalleryEvent(pane.gallerySession,"navigation",navigation);
+            }
+        }
+        if (imageChanged || previous?.Revision !== next.Revision || !next.HasProject) {
+            resetFrameRenderer();
+        }
+
+        if (differs("PlotSettings") || differs("PlotVariables")) {
             workspaceSettings.update(next.PlotSettings || {},list(next.PlotVariables));
         }
         if (imageChanged || JSON.stringify(next.Segmentation) !== JSON.stringify(previous?.Segmentation)) {
@@ -1130,8 +1076,7 @@ function setup(component) {
             ["objects","object","Objects","ObjectID","CheckedObjects"]
         ]) {
             if (first || model[current] !== previous[current] ||
-                JSON.stringify(model[items]) !== JSON.stringify(previous[items]) ||
-                JSON.stringify(model[checked]) !== JSON.stringify(previous[checked])) {
+                differs(items) || differs(checked)) {
                 renderCollectionTree(byID(listID),kind,model[items],model[current],model[checked],
                     send,()=>model,treeEditor,kind === "object" ? objectRows : undefined,
                     kind !== "channel",["group","image","object"].includes(kind));
@@ -1169,11 +1114,16 @@ function setup(component) {
         }
         creation.reveal();
 
+        updateGallerySelection();
         if (projectOpened) {
             applyPreset(presetName);
             return;
         }
         for (const pane of panes) {
+            if (pane.source === "ObjectGallery") {
+                request(pane);
+                continue;
+            }
             const measurement = measurementSources.has(pane.source);
 
             if (imageChanged && !measurement) {
@@ -1239,6 +1189,8 @@ function setup(component) {
             }
         }
         if (data.ProjectCheckedCount !== undefined) updateMenu();
+
+        updateGallerySelection();
 
         for (const pane of panes) {
             syncBoundaryState(pane);
@@ -1311,119 +1263,6 @@ function setup(component) {
             if (setting !== domain && setting+"Axes" !== domain) continue;
             pane.plotRevision++;
             request(pane);
-        }
-    });
-    component.addEventListener("frame",async event => {
-        // Read the serialized MATLAB payload before applying the matching state or render update.
-        const data = event.Data;
-
-        // Convert the MATLAB pane number to the browser’s zero-based array index.
-        const pane = panes[data.Pane-1];
-
-        // Original render request for the reply. Its identity determines whether the pane can still use it.
-        const pending = pane?.inFlight;
-
-        if (!pending || data.Request !== pending.job.request) return;
-
-        try {
-            if (!frameIsCurrent(pane,pending)) return;
-
-            // uihtml events may encode MATLAB strings as singleton arrays.
-            for (const name of ["LinkKey","ViewportKey","Title","PNG","DisplayDomain","DisplayChannel"]) {
-                data[name] = String(data[name] || "");
-            }
-            const live = pending.job.live;
-
-            if (live && !data.PNG) return;
-            pane.message.textContent = data.Message || "";
-            const plot = plotSources.has(pane.source);
-            pane.image.classList.toggle("object-viewport",pane.source.startsWith("Crop"));
-            pane.image.hidden = plot;
-            pane.plot.hidden = !plot;
-
-            if (plot) {
-                pane.frame = null;
-                clearRegions(pane);
-                updateTools(pane);
-
-                if (data.Plot && !Array.isArray(data.Plot)) {
-                    // Plotly traces and layout returned by MATLAB for this pane.
-                    const spec = data.Plot;
-                    pane.mountPlot().setSource(pane.source,({revision}) => ({
-                        ...spec,
-                        interactions:pane.source === "PolarHistogram" ? [] : ["zoom","pan"],
-                        // The host resets from the current OOPS spec, including later axes edits.
-                        config:{...spec.config,doubleClick:false},
-                        lockExportAspectRatio:pane.source === "PolarHistogram",
-                        contextActions:["IntensityFit","MidlineScan"].includes(pane.source) ?
-                            [{label:"Plot settings…",run:()=>send("configurePlot",pane.source)}] :
-                            pane.source === "Swarmplot" ? [{label:"Show summary stats…",run:()=>send("swarmSummary",pane.number)}] : [],
-                        traces:list(spec.traces).map(trace=>({...trace,x:plotVector(trace.x),y:plotVector(trace.y)})),
-                        // Plotly mutates axis ranges during gestures. Keep the source spec intact.
-                        layout:{...structuredClone(spec.layout),uirevision:`${revision}:${data.PlotKey}`}
-                    }));
-                } else pane.host?.setSource("",undefined);
-                pane.completedKey = pending.key;
-                return;
-            }
-            pane.host?.setSource("",undefined);
-            pane.mountImage();
-            applyViewportDecorationDefaults(pane);
-            pane.viewport.setImageRendering(pane.source.startsWith("Crop") ? "pixelated" : "auto");
-
-            if (!live) {
-                pane.viewport.setCompositeAvailable(Boolean(data.CompositeAvailable));
-                const available = Boolean(data.PNG || data.ScalarLimits);
-                pane.viewport.updateNavigation(data.Counts,available,data.Indices);
-
-                // Whether the previous frame has the same source dimensions for viewport reuse.
-                const sameSize = pane.frame?.SourceSize.every((size,i) => size === data.SourceSize[i]);
-
-                if (!sameSize || pane.frame.ViewportKey !== data.ViewportKey || data.LinkKey !== model.ImageID || !available) {
-                    clearRegions(pane);
-                }
-            }
-            const frame = viewportFrameMetadata(pane,data);
-            let outcome;
-
-            if (data.ScalarLimits) {
-                // Treat an empty MATLAB LUT as the default grayscale ramp.
-                const lut = data.ScalarLUT?.length ? data.ScalarLUT : null;
-
-                if (data.ScalarPlane) {
-                    outcome = pane.viewport.showScalarPlane({...data.ScalarPlane,...frame,
-                        samples:String(data.ScalarPlane.samples),sampleType:String(data.ScalarPlane.sampleType),
-                        limits:data.ScalarLimits,lut:lut ?? undefined});
-                } else {
-                    outcome = pane.viewport.setScalarDisplay({limits:data.ScalarLimits,lut}) ? "ready" : "empty";
-                }
-            } else {
-                outcome = await pane.viewport.showImage({...frame,png:data.PNG});
-            }
-            if (live || !frameIsCurrent(pane,pending)) return;
-            pane.indices = data.Indices;
-            pane.composite = Boolean(data.Composite);
-            delete data.PNG;
-            delete data.ScalarPlane;
-            pane.frame = outcome === "ready" ? data : null;
-            pane.frameKey = planeKey(pane);
-            pane.completedKey = pane.frameKey;
-
-            if (data.CompositeParameters?.Channels) {
-                data.CompositeParameters.Channels = list(data.CompositeParameters.Channels).map(entry=>({
-                    ...entry,ID:String(entry.ID),Name:String(entry.Name)
-                }));
-            }
-            if (pane.compositeSamples?.key === compositeSampleKey(pane) && data.CompositeParameters) {
-                pane.compositeSamples.parameters = data.CompositeParameters;
-            }
-            prefetchComposite(pane);
-
-            if (pane.frame) renderLayers(pane);
-            else updateTools(pane);
-        } finally {
-            pane.inFlight = null;
-            dispatch(pane);
         }
     });
     component.addEventListener("pixel",event => panes[event.Data.Pane-1]?.viewport?.showPixel(event.Data));
@@ -1579,10 +1418,12 @@ function workspaceMenus() {
             ]),
             command("close","Close"),
             command("save","Save…",false),command("saveAs","Save As…",false),
+            {separator:true},
             command("importPolarization","Import polarization stacks…"),
             command("importCalibration","Import calibration stacks…"),
             command("importAuxiliary","Import auxiliary channels…",false),
             command("importMasks","Import masks…",false),
+            {separator:true},
             branch("export","Export",[command("summary","Summary tables (.xlsx)…"),command("images","Images…")])
         ]),
         branch("edit","Edit",[
@@ -1595,16 +1436,22 @@ function workspaceMenus() {
         ]),
         branch("view","View",[
             ...workspaceCatalog.Presets.map(name => ({id:"preset:"+name,label:name,checked:false})),
+            {separator:true},
             {id:"link",label:"Link views",checked:true}
         ]),
         branch("objects","Objects",[
             scope("Select","Select all…"),scope("Clear","Deselect all…"),
-            scope("Invert","Invert selection…"),scope("Delete","Delete selected…"),
+            scope("Invert","Invert selection…"),
+            {separator:true},
+            scope("Delete","Delete selected…"),
             command("labelSelected","Label selected…",false),
+            {separator:true},
             command("selectProperty","Select by property…",false),
             command("labelProperty","Label by property…",false),
             command("deleteProperty","Delete by property…",false),
+            {separator:true},
             command("cluster","Label using k-means…",false),
+            {separator:true},
             command("gallery","Object gallery…",false),
             command("montage","Intensity montage…",false)
         ]),
@@ -1614,97 +1461,12 @@ function workspaceMenus() {
         branch("settings","Settings",[
             branch("themes","GUI theme",[
                 ...workspaceCatalog.Themes.map(theme => ({id:"theme:"+theme.ID,label:theme.Name,checked:false})),
-                {id:"theme:custom",label:"Custom",checked:false},command("styles","Edit GUI theme…")
+                {id:"theme:custom",label:"Custom",checked:false},
+                {separator:true},command("styles","Edit GUI theme…")
             ]),
+            {separator:true},
             command("saveDefaults","Save as app defaults"),command("loadDefaults","Load app defaults")
         ]),
         branch("help","Help",[command("runtime","Runtime status…")])
     ];
-}
-
-// Copy one or more pixels from planar RGB bytes into an interleaved RGBA buffer.
-function paintOopsRaster({planes,rgba},start=0) {
-    for (let pixel = start, offset = 0; offset < rgba.length; pixel++, offset += 4) {
-        rgba[offset] = planes.Red[pixel];
-        rgba[offset+1] = planes.Green[pixel];
-        rgba[offset+2] = planes.Blue[pixel];
-        rgba[offset+3] = 255;
-    }
-}
-
-// Match the MATLAB display recipes so the browser and batch exports use the
-// same scaling, LUT sampling, channel accumulation and axial hue conventions.
-function paintOopsComposite(source,{planes,parameters,rgba},start=0) {
-    // Normalize a scalar sample using the current display limits. Invalid samples contribute zero.
-    const unit = (sample,limits)=>{
-        const scaled = (sample-limits[0])/(limits[1]-limits[0]);
-        return Number.isFinite(scaled) ? Math.max(0,Math.min(1,scaled)) : 0;
-    };
-
-    // Map an axial angle in radians to one hue cycle. Angles a half-turn apart have the same hue.
-    const hue = angle=>{
-        if (!Number.isFinite(angle)) return 0;
-        const remainder = angle % Math.PI;
-        return (remainder < 0 ? remainder+Math.PI : remainder)/Math.PI;
-    };
-
-    if (parameters.Channels) {
-        // Per-channel sample buffers, limits, lookup tables, and maximum lookup indices.
-        const channels = parameters.Channels.map(({Name,Limits,Map})=>({
-            samples:planes[Name],limits:Limits,map:Map,steps:Map.length-1
-        }));
-
-        for (let pixel = start, offset = 0; offset < rgba.length; pixel++, offset += 4) {
-            // Sum contributions from each channel in single precision, then clip before converting to bytes.
-            let red = 0, green = 0, blue = 0;
-
-            for (const {samples,limits,map,steps} of channels) {
-                const color = map[Math.round(unit(samples[pixel],limits)*steps)];
-                red = Math.fround(red+Math.fround(color[0]));
-                green = Math.fround(green+Math.fround(color[1]));
-                blue = Math.fround(blue+Math.fround(color[2]));
-            }
-            rgba[offset] = Math.round(Math.min(red,1)*255);
-            rgba[offset+1] = Math.round(Math.min(green,1)*255);
-            rgba[offset+2] = Math.round(Math.min(blue,1)*255);
-            rgba[offset+3] = 255;
-        }
-        return;
-    }
-
-    // Primary intensity and whichever polarization planes the chosen recipe requires.
-    const {Intensity,Order,Azimuth} = planes;
-
-    // Contrast limits and the lookup table used for the intensity-weighted recipes.
-    const {IntensityLimits,OrderLimits,Map:map} = parameters;
-
-    // Whether to use azimuth for hue, order for saturation, and intensity for brightness.
-    const hsv = source === "AzimuthOrderIntensityHSV";
-
-    for (let pixel = start, offset = 0; offset < rgba.length; pixel++, offset += 4) {
-        // Display-normalized intensity and order, plus wrapped azimuth hue, for this source pixel.
-        const intensity = unit(Intensity[pixel],IntensityLimits);
-        const order = Order ? unit(Order[pixel],OrderLimits) : 0;
-        const angle = Azimuth ? hue(Azimuth[pixel]) : 0;
-
-        if (hsv) {
-            // HSV chroma at the three RGB phase offsets.
-            rgba[offset] = Math.round(255*oopsHueComponent(angle,order,intensity,5));
-            rgba[offset+1] = Math.round(255*oopsHueComponent(angle,order,intensity,3));
-            rgba[offset+2] = Math.round(255*oopsHueComponent(angle,order,intensity,1));
-        } else {
-            const color = map[Math.round((Order ? order : angle)*(map.length-1))];
-            rgba[offset] = Math.round(255*intensity*color[0]);
-            rgba[offset+1] = Math.round(255*intensity*color[1]);
-            rgba[offset+2] = Math.round(255*intensity*color[2]);
-        }
-        rgba[offset+3] = 255;
-    }
-}
-
-// Evaluate one RGB component of the axial HSV representation.
-function oopsHueComponent(hue,saturation,value,phase) {
-    // Position within the six hue sectors, shifted by the selected RGB component’s phase.
-    const k = (phase+6*hue)%6;
-    return value*(1-saturation*Math.max(0,Math.min(k,4-k,1)));
 }

@@ -117,7 +117,9 @@ function [source,catalog] = buildDocument(theme)
     % Seed the browser catalog before loading scripts in dependency order.
     script = "const workspaceCatalog = " + string(jsonencode(catalog)) + ";";
 
-    for asset = ["popovers","treeActions","collectionTree","displayPanel","settingsPanel","segmentationPanel","collectionManager","channelImport","menuDialogs","workspaceDialogs","workspace"]
+    for asset = ["popovers","treeActions","collectionTree","displayPanel","settingsPanel","segmentationPanel","collectionManager","channelImport", ...
+            "objectGallery","settingsDialog","recipeDialog","clusteringDialog", ...
+            "menuDialogs","workspaceDialogs","frameRenderer","workspace"]
         script = script + newline + string(fileread(fullfile(assetFolder,asset+".js")));
     end
 

@@ -1,7 +1,7 @@
 % Object-Oriented Polarization Software (OOPS)
 % SPDX-License-Identifier: GPL-3.0-or-later
 
-function [page,objects] = objectGalleryPage(images,project,source,pageNumber)
+function [page,objects] = objectGalleryPage(images,project,source,pageNumber,order)
 %OBJECTGALLERYPAGE Render a bounded page of crops in project order.
 
     % Pack six thumbnails per row in the encoded image atlas. The browser lays out the cards
@@ -14,27 +14,16 @@ function [page,objects] = objectGalleryPage(images,project,source,pageNumber)
     % Render each square thumbnail at this pixel resolution before copying it to the atlas.
     tileSize = 112;
 
-    % Count each image’s objects in project order without opening its pixel data.
-    counts = arrayfun(@(image) numel(image.Objects),images);
-
-    % Compute the last global object index belonging to each image.
-    ends = cumsum(counts);
-
-    % Use the total to clamp requested batches and display progress in the gallery.
-    total = sum(counts);
-
-    % Retain one empty batch for an empty scope so the browser can clear the previous gallery.
+    % Slice the ordered handles before rendering thumbnails. Grouping can reorder
+    % the cards independently of their source image.
+    if nargin < 5, order = oops.app.html.image.objectGalleryOrder(images,project,"None","Project"); end
+    total = numel(order.Objects);
     pageCount = max(1,ceil(total/pageSize));
     pageNumber = max(1,min(pageCount,round(pageNumber)));
-
-    % Convert the requested batch number to inclusive global object indices.
     first = (pageNumber-1)*pageSize+1;
-
-    % Limit the final batch to the objects remaining in the scope.
     last = min(total,first+pageSize-1);
-
-    % Accumulate the handles for the returned cards so later actions can resolve a clicked ID.
-    objects = oops.model.Object.empty(0,1);
+    objects = order.Objects(first:last);
+    section = order.Section(first:last);
 
     % Allocate one metadata record per object without allocating a separate PNG for every card.
     rows = cell(1,max(0,last-first+1));
@@ -44,9 +33,6 @@ function [page,objects] = objectGalleryPage(images,project,source,pageNumber)
 
     % Allocate the RGB atlas with unused tiles initialized to black.
     atlas = zeros(height*tileSize,columns*tileSize,3,'uint8');
-
-    % Count cards in batch order to place their metadata and pixels in corresponding slots.
-    position = 0;
 
     % Capture the active object once so the browser can highlight the matching card.
     active = project.ActiveObject;
@@ -58,19 +44,12 @@ function [page,objects] = objectGalleryPage(images,project,source,pageNumber)
     % Read the same display settings used by the full-image viewers.
     settings = project.Settings;
 
-    % Visit only images whose object-index spans intersect the requested batch.
-    for index = reshape(find(ends >= first & ends-counts < last),1,[])
-        image = images(index);
-
-        % Subtract the number of objects in earlier images to obtain indices local to this image.
-        before = ends(index)-counts(index);
-
-        % Clip the global batch endpoints to the valid object indices of this image.
-        indices = max(1,first-before):min(counts(index),last-before);
-
-        % Get the handles for this image’s contribution to the batch in model order.
-        imageObjects = image.Objects(indices);
-        objects = [objects;imageObjects(:)]; %#ok<AGROW>
+    % Read each source plane once per batch, even when objects from that
+    % image occur at different positions in the grouped atlas.
+    owners = arrayfun(@(object) object.Parent.ID,objects);
+    for id = reshape(unique(owners,'stable'),1,[])
+        positions = find(owners == id);
+        image = objects(positions(1)).Parent;
         if source == "Mask"
             % Use grayscale and fixed limits for a thumbnail made from the object’s own binary
             % mask.
@@ -90,16 +69,16 @@ function [page,objects] = objectGalleryPage(images,project,source,pageNumber)
             end
         end
 
-        for object = reshape(imageObjects,1,[])
-            position = position+1;
+        for position = reshape(positions,1,[])
+            object = objects(position);
 
             % Resolve the label name and swatch independently of the thumbnail availability.
             label = object.Label;
 
             % Include each card’s stable ID, captions, and checked state even when the selected
             % source is unavailable.
-            row = struct('ID',object.ID,'Name',object.Name,'Image',image.Name, ...
-                'Group',image.Parent.Name,'Label',"",'Color',"", ...
+            row = struct('ID',object.ID,'Name',object.Name,'Image',image.Name,'ImageID',image.ID, ...
+                'Group',image.Parent.Name,'Label',"",'Color',"",'Section',section(position), ...
                 'Checked',ismember(object.ID,image.SelectedObjectIDs),'Available',available);
             if ~isempty(label)
                 row.Label = label.Name;
@@ -138,6 +117,6 @@ function [page,objects] = objectGalleryPage(images,project,source,pageNumber)
     end
 
     page = struct('Rows',{rows},'PNG',frame.PNG,'Columns',columns,'AtlasRows',height, ...
-        'Page',pageNumber,'PageCount',pageCount,'First',min(first,total),'Last',last, ...
+        'Page',pageNumber,'PageSize',pageSize,'PageCount',pageCount,'First',min(first,total),'Last',last, ...
         'Total',total,'ActiveID',activeID);
 end

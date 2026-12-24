@@ -62,7 +62,7 @@ end
 
 function map = colorMap(settings,options)
 if string(options.Appearance) == "Tint"
-    map = linspace(0,1,256)'.*reshape(options.Tint,1,3);
+    map = oops.render.colorRamp(options.Tint);
 else
     map = oops.render.colormap(settings.Colormaps,"Intensity");
 end

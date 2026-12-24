@@ -32,9 +32,6 @@ function map = displayMap(settings,domain)
 if settings.Display.(domain+"ColorMode") == "luts"
     map = oops.render.colormap(settings.Colormaps,domain);
 else
-    % Unit RGB triplet for the channel color. Multiply it by a linear ramp from black.
-    [~,rgb] = matlabx.image.normalizeComponentColor( ...
-        settings.Colormaps.(domain+"Color"));
-    map = linspace(0,1,256)'.*rgb;
+    map = oops.render.colorRamp(settings.Colormaps.(domain+"Color"));
 end
 end

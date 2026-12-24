@@ -142,8 +142,7 @@ function result = previewPNG(pixels,color)
     limits = [];
 
     if size(pixels,3) == 1
-        [~,rgb] = matlabx.image.normalizeComponentColor(color);
-        map = linspace(0,1,256).'*rgb;
+        map = oops.render.colorRamp(color);
 
         % Determine the preview range from finite samples so missing values do not affect the
         % contrast.

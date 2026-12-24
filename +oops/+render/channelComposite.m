@@ -8,11 +8,8 @@ function rgb = channelComposite(planes,maps,limits)
         map = maps{k};
         % Map the lower and upper display limits to zero and one.
         range = limits{k};
-        % Normalize intensity samples before clipping them to the LUT bounds.
-        scaled = (double(planes{k})-range(1))/diff(range);
-        scaled(~isfinite(scaled)) = 0;
-        % Convert the normalized values to one-based LUT row indices.
-        indices = 1+round(max(0,min(1,scaled))*(size(map,1)-1));
+        % One lookup table index per scalar pixel.
+        indices = oops.render.displayIndices(planes{k},range,size(map,1));
         rgb = rgb + reshape(single(map(indices(:),:)),size(rgb));
     end
     % Clip the sum so overlapping bright channels stay within the displayable RGB range.

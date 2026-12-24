@@ -294,16 +294,8 @@ function [data,info] = channels(image,settings,readPlane)
     if ~isempty(image.PrimaryChannel)
         names(1) = image.PrimaryChannel.Name;
         metadataColors{1} = image.PrimaryChannel.Color;
-        primaryMap = matlabx.colors.maps.Registry.map( ...
-            image.PrimaryChannel.Colormap,image.PrimaryChannel.ColormapCategory);
-    else
-        primaryMap = gray(256);
     end
-
-    if intensityMode == "colors"
-        primaryMap = colorRamp(metadataColors{1});
-    end
-    colormaps{1} = primaryMap;
+    colormaps{1} = oops.render.channelMap(image.PrimaryChannel,intensityMode);
 
     % Read assigned planes in their native classes. The common display class
     % cannot be selected until every available source has been inspected.
@@ -316,11 +308,7 @@ function [data,info] = channels(image,settings,readPlane)
         color = oops.render.canonicalComponentColor(definition.Color);
 
         colors{index} = char(color);
-        colormaps{index} = matlabx.colors.maps.Registry.map( ...
-            definition.Colormap,definition.ColormapCategory);
-        if settings.Display.IntensityColorMode == "colors"
-            colormaps{index} = colorRamp(definition.Color);
-        end
+        colormaps{index} = oops.render.channelMap(definition,intensityMode);
 
         if isempty(assignment)
             continue;
@@ -381,10 +369,4 @@ end
 function value = colorValue(color)
 %COLORVALUE Normalize a canonical name or triplet to RGB metadata.
 [~,value] = matlabx.image.normalizeComponentColor(color);
-end
-
-function map = colorRamp(color)
-%COLORRAMP Construct a linear lookup table for colors-mode equivalence.
-[~,rgb] = matlabx.image.normalizeComponentColor(color);
-map = linspace(0,1,256)'.*rgb;
 end

@@ -34,9 +34,14 @@ function [spec,groupNames,yData] = measurementPlot(project,spec,swarm,summaryOnl
     if ~swarm, xLabel = oops.model.ObjectMeasurements.label(settings.XVariable,project); end
     spec.layout.xaxis = struct('title',xLabel);
     spec.layout.yaxis = struct('title',yLabel);
-    title = "Scatterplot";
-
-    if swarm, title = "Swarmplot"; end
+    % Describe the plotted measurements and the swarm's grouping category.
+    if swarm
+        groupingLabel = lower(settings.GroupingType);
+        if groupingLabel == "both", groupingLabel = "group and label"; end
+        title = yLabel + " by " + groupingLabel;
+    else
+        title = yLabel + " vs. " + xLabel;
+    end
     spec.layout.title = struct('text',title);
     spec.layout.showlegend = ~swarm;
 
@@ -52,9 +57,9 @@ function [spec,groupNames,yData] = measurementPlot(project,spec,swarm,summaryOnl
         members = partitions(k).Objects;
 
         % Read the plotted Y property once for every object in the category.
-        y = values(members,settings.YVariable);
+        y = oops.analysis.objectValues(members,settings.YVariable);
 
-        if swarm, x = repmat(k,size(y)); else, x = values(members,settings.XVariable); end
+        if swarm, x = repmat(k,size(y)); else, x = oops.analysis.objectValues(members,settings.XVariable); end
         % Drop objects that cannot be plotted and preserve the alignment between markers and click
         % IDs.
         keep = isfinite(x) & isfinite(y);
@@ -231,18 +236,6 @@ function part = series(category,members)
 %SERIES Package one category name, color, and its object handles.
 
     part = struct('Name',category.Name,'Color',category.Color,'Objects',members);
-end
-
-function result = values(members,property)
-%VALUES Read a measurement from each object in the same order as the marker IDs.
-
-    [auxiliary,id] = oops.model.ObjectMeasurements.isAuxiliary(property);
-
-    if auxiliary
-        result = arrayfun(@(object) object.auxiliarySignalMean(id),members(:));
-    else
-        result = arrayfun(@(object) object.(property),members(:));
-    end
 end
 
 function colors = pointColors(objects,y,allY,mode,map)

@@ -35,6 +35,6 @@ function [values,ids,groups] = clusteringData(images,checkedOnly,features)
     values = NaN(numel(objects),numel(features));
 
     for k = 1:numel(features)
-        values(:,k) = oops.app.objects.objectValues(objects,features(k));
+        values(:,k) = oops.analysis.objectValues(objects,features(k));
     end
 end

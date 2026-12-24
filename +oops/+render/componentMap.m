@@ -10,7 +10,7 @@ function map = componentMap(info,index,sourceID)
                 color = matlabx.colors.names.toRGB(string(color),Palette="MATLAB");
             end
         end
-        map = linspace(0,1,256).'*color;
+        map = oops.render.colorRamp(color);
     elseif isfield(info,'ComponentColormaps') && numel(info.ComponentColormaps) >= index ...
             && ~isempty(info.ComponentColormaps{index})
         map = info.ComponentColormaps{index};

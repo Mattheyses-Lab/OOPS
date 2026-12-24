@@ -48,52 +48,9 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
     % updates to those records. The struct is empty until there is an active image.
     imageLayers = [];
 
-    % Overlay data for the active object's crop panes. It holds the image and object IDs,
-    % the encoded crop mask, and an SVG path for the midline when available. The cache key
-    % identifies the crop settings and geometry used to build these layers.
-    cropLayers = [];
-
-    % Cached crop sources, source metadata, and crop geometry for the active object.
-    % The four object panes share this bundle so their crops use the same origin.
-    cropBundle = [];
-
-    % ID of the image whose corrected stack has been pinned in the model cache.
-    pinnedImage = "";
-
-    % Calibration IDs used to generate the pinned corrected stack.
-    pinnedCalibration = strings(0,1);
-
-    % The browser sets this flag while an object crop or plot is visible.
-    showingObjectViews = false;
-
-    % The browser sets this flag while a Channels pane needs auxiliary planes.
-    showingChannels = false;
-
-    % Cache entries pair an assignment handle with the plane read for that assignment.
-    auxiliaryPlanes = struct('Assignment',{},'Pixels',{});
-
-    % ID of the image that owns the cached auxiliary planes.
-    auxiliaryImageID = "";
-
-    % Frame token sent with the pixels and echoed by pixel hover requests.
-    token = 0;
-
-    % Encoding token used to distinguish changes to a mask raster.
-    maskToken = 0;
-
     % Cache the full-image mask raster separately from the object crop mask.
-    imageMask = emptyMask();
-
-    % Cache the cropped mask so the four object panes can reuse its encoded raster.
-    cropMask = emptyMask();
-
-    % One entry per viewport slot, holding its latest frame, source pixels for hover
-    % readout, and any cached inputs for rendering a composite.
-    frames = repmat(emptyPlane(),1,6);
-
-    % Retain the most recent reply for a second pane requesting the same source and
-    % indices.
-    lastRender = [];
+    imageMask = oops.app.html.image.emptyMask();
+    renderer = oops.app.html.image.renderSession(@renderContext,@send);
 
     % Cache read-only display editor replies by domain to avoid rebuilding histograms.
     displayReads = struct();
@@ -123,6 +80,9 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
 
     % Increment the modal ID as each dialog opens so stale replies can be ignored.
     dialogID = 0;
+
+    % Active pane gallery session, scoped to its browser mount ID.
+    paneGallery = [];
 
     % Initialize a log listener handle so cleanup is safe if startup fails.
     subscription = event.listener.empty();
@@ -172,21 +132,11 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
                     send("logHistory",arrayfun(@matlabx.ui.html.logRecord,entries(max(1,end-199):end)));
 
                     if ~isempty(imageLayers), send("imageLayers",imageLayers); end
-                    if ~isempty(cropLayers), send("cropLayers",scalarText(cropLayers)); end
+                    renderer.publishCropLayers();
                 case "objectViews"
-                    showingObjectViews = logical(data);
-
-                    if ~showingObjectViews
-                        releaseObjectStack();
-                        cropBundle = [];
-                    end
+                    renderer.setObjectViews(logical(data));
                 case "channelView"
-                    showingChannels = logical(data);
-
-                    if ~showingChannels
-                        auxiliaryPlanes = auxiliaryPlanes([]);
-                        auxiliaryImageID = "";
-                    end
+                    renderer.setChannelView(logical(data));
                 case "command"
                     runCommand(string(data));
                 case "activate"
@@ -203,14 +153,16 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
                     moveTreeRow(data);
                 case "treeCommand"
                     treeCommand(data);
+                case "paneGallery"
+                    updatePaneGallery(data);
                 case "segmentationEdit"
                     editSegmentation(data);
                 case "render"
-                    render(data);
+                    renderer.render(data);
                 case "compositePrefetch"
-                    prefetchComposite(data);
+                    renderer.prefetch(data);
                 case "pixel"
-                    replyPixel(data);
+                    renderer.replyPixel(data);
                 case "inspect"
                     inspectImage(data.action);
                 case "inspectImage"
@@ -240,7 +192,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
                     if action == "read" && isfield(displayReads,domain) && displayReads.(domain).Key == readKey
                         result = displayReads.(domain).Result;
                     else
-                        result = oops.app.html.image.displayEditor(project,data,@readAuxiliaryPlane);
+                        result = oops.app.html.image.displayEditor(project,data,renderer.readAuxiliaryPlane);
 
                         if action == "read" && ~isempty(result)
                             displayReads.(domain) = struct('Key',readKey,'Result',result);
@@ -253,8 +205,8 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
                         result.Domain = string(data.domain);
 
                         if ismember(action,["limits","scale","mode","color","lut","adjust"])
-                            lastRender = [];
-                            cropBundle = [];
+                            renderer.invalidateReply();
+                            renderer.invalidateCrop(false);
                             result.LimitsChanged = true;
                             result.ImageID = string(data.image);
                             result.ChannelID = string(data.channel);
@@ -262,17 +214,17 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
                             result.AppearanceChanged = result.ModeChanged || ismember(action,["color","lut"]) || ...
                                 (action == "adjust" && (isfield(data.value,'Color') || isfield(data.value,'LUT')));
                             if result.Available && ~result.AppearanceChanged
-                                updateCompositeLimits(result);
+                                renderer.updateLimits(result);
                             end
                         end
-                        send("displayEditor",scalarText(result));
+                        send("displayEditor",oops.app.html.scalarText(result));
 
                         if result.Domain == "Intensity" && ...
                                 (action == "color" || (action == "adjust" && isfield(data.value,'Color')))
                             % Resolve the semantic channel used by this request.
                             channel = project.Channels.findByID(string(data.channel));
 
-                            if ~isempty(channel), send("channelAppearance",scalarText(collectionItems(channel,false))); end
+                            if ~isempty(channel), send("channelAppearance",oops.app.html.scalarText(collectionItems(channel,false))); end
                         end
 
                         if result.Domain == "Azimuth" && isfield(result,'AppearanceChanged') && result.AppearanceChanged
@@ -332,7 +284,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
             oops.Log.EXCEPTION(exception);
 
             if string(event.HTMLEventName) == "render"
-                response = emptyFrame(data);
+                response = oops.app.html.image.emptyFrame(data);
                 response.Message = string(exception.message);
                 send("frame",response);
             elseif name == "segmentationEdit"
@@ -345,18 +297,18 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
         end
     end
 
-    function publish(renderChanged,displayChanged,geometryChanged,refreshMeasurementPlots)
+    function publish(renderChanged,displayChanged,geometryChanged,refreshMeasurementPlots,navigationOnly)
     %PUBLISH Build the browser state snapshot and invalidate only the requested caches.
 
         if nargin < 2, displayChanged = renderChanged; end
         if nargin < 3, geometryChanged = renderChanged; end
         if nargin < 4, refreshMeasurementPlots = renderChanged; end
+        if nargin < 5, navigationOnly = false; end
         if refreshMeasurementPlots, measurementRevision = measurementRevision+1; end
         if displayChanged, displayRevision = displayRevision+1; end
         if renderChanged
             revision = revision+1;
-            frames = repmat(emptyPlane(),1,6);
-            lastRender = [];
+            renderer.invalidateFrames();
         end
 
         % Build a complete snapshot even when there is no open project. The browser can
@@ -366,24 +318,49 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
         % Resolve the settings object used by this operation.
         settings = currentSettings();
 
-        % Initialize the bridge fields before adding project-specific members. IDs are
-        % carried separately from their display names.
-        data = struct('Name',"No project",'HasProject',hasProject,'CanSave',false, ...
-            'Revision',revision,'Presets',presetCatalog, ...
-            'RecentProjects',{cellstr(recentProjects)}, ...
-            'Themes',themeItems,'ThemeID',settings.Theme.ThemeID, ...
-            'ThemeCustom',~isempty(fieldnames(settings.Theme.Overrides)), ...
-            'SourcePath',"",'Dirty',false,'Version',oops.Info.Version,'ImageCount',0,'HasImages',false,'ProjectObjectCount',0,'ProjectCheckedCount',0,'GroupObjectCount',0,'GroupCheckedCount',0, ...
-            'DisplayChannels',[],'AuxiliaryChannelIDs',strings(1,0), ...
-            'DisplayRevision',displayRevision,'PrimaryChannelID',"", ...
-            'Sources',sourceCatalog,'Groups',[],'GroupID',"", ...
-            'Images',[],'ImageID',"",'Objects',[],'ObjectID',"", ...
-            'Labels',[],'LabelID',"",'CheckedLabels',[],'Channels',[],'OrientationAvailable',false, ...
-            'PlotScopeRevision',plotScopeRevision,'MeasurementRevision',measurementRevision,'OrientationRevision',orientationRevision, ...
-            'PlotSettings',struct(),'PlotVariables',[], ...
-            'CheckedGroups',[],'CheckedImages',[],'CheckedObjects',[], ...
-            'Calibrations',[], ...
-            'GeometryRevision',geometryRevision,'ObjectRevision',objectRevision,'Location',"No active image");
+        % Navigation carries the active context, revisions, and rows for the active group
+        % and image. Catalogs and settings are sent only with a full workspace snapshot.
+        data = struct('NavigationOnly',navigationOnly,'Revision',revision, ...
+            'DisplayRevision',displayRevision,'GeometryRevision',geometryRevision, ...
+            'ObjectRevision',objectRevision,'PlotScopeRevision',plotScopeRevision, ...
+            'MeasurementRevision',measurementRevision,'OrientationRevision',orientationRevision, ...
+            'GroupID',"",'ImageID',"",'ObjectID',"",'PrimaryChannelID',"", ...
+            'Images',[],'Objects',[],'CheckedImages',[],'CheckedObjects',[], ...
+            'DisplayChannels',[],'OrientationAvailable',false,'Location',"No active image");
+
+        if ~navigationOnly
+            % Include the static catalogs and empty project fields on launch and full updates.
+            data.HasProject = hasProject;
+            data.ProjectID = "";
+            if hasProject, data.ProjectID = project.ID; end
+            data.Name = "No project";
+            data.CanSave = false;
+            data.Presets = presetCatalog;
+            data.RecentProjects = cellstr(recentProjects);
+            data.Themes = themeItems;
+            data.ThemeID = settings.Theme.ThemeID;
+            data.ThemeCustom = ~isempty(fieldnames(settings.Theme.Overrides));
+            data.SourcePath = "";
+            data.Dirty = false;
+            data.Version = oops.Info.Version;
+            data.ImageCount = 0;
+            data.HasImages = false;
+            data.ProjectObjectCount = 0;
+            data.ProjectCheckedCount = 0;
+            data.GroupObjectCount = 0;
+            data.GroupCheckedCount = 0;
+            data.Sources = sourceCatalog;
+            data.Groups = [];
+            data.Labels = [];
+            data.LabelID = "";
+            data.CheckedLabels = [];
+            data.Channels = [];
+            data.AuxiliaryChannelIDs = strings(1,0);
+            data.PlotSettings = struct();
+            data.PlotVariables = [];
+            data.CheckedGroups = [];
+            data.Calibrations = [];
+        end
         if ~hasProject
             fig.Name = "OOPS — No project";
             browser.Data = data;
@@ -416,32 +393,35 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
         activeGroup = counts.GroupIDs == project.ActiveGroupID;
         data.GroupObjectCount = sum(counts.Objects(activeGroup));
         data.GroupCheckedCount = sum(counts.Checked(activeGroup));
-        data.Groups = collectionItems(project.Groups,false);
-
-        for k = 1:numel(project.Groups)
-            data.Groups(k).CalibrationIDs = project.Groups(k).CalibrationIDs;
-        end
-
-        data.Calibrations = items(project.Calibrations);
-        data.Labels = collectionItems(project.Labels.labels(),true);
         data.LabelID = project.Labels.ActiveLabelID;
         data.CheckedLabels = project.Labels.SelectedLabelIDs;
-
-        % Send the stable measurement IDs and their readable labels for plot controls.
-        variables = oops.model.ObjectMeasurements.plottableNames(project);
-
-        % Collect the ordered names used to label or address the returned values.
-        names = oops.model.ObjectMeasurements.labels(variables,project);
-        data.PlotVariables = arrayfun(@(k) struct('ID',variables(k),'Name',names(k)),1:numel(variables));
-        data.PlotSettings = scalarText(workspaceSettings(settings));
         data.CheckedGroups = project.SelectedGroupIDs;
         data.DisplayChannels = items(displayChannels(project,image));
 
-        % Read the channel registry once for the channel tree and auxiliary component
-        % list.
-        definitions = project.Channels.Channels;
-        data.Channels = collectionItems(definitions,false);
-        data.AuxiliaryChannelIDs = [definitions([definitions.IsAuxiliary]).ID];
+        if ~navigationOnly
+            data.Groups = collectionItems(project.Groups,false);
+
+            for k = 1:numel(project.Groups)
+                data.Groups(k).CalibrationIDs = project.Groups(k).CalibrationIDs;
+            end
+
+            data.Calibrations = items(project.Calibrations);
+            data.Labels = collectionItems(project.Labels.labels(),true);
+
+            % Send the stable measurement IDs and their readable labels for plot controls.
+            variables = oops.model.ObjectMeasurements.plottableNames(project);
+
+            % Collect the ordered names used to label or address the returned values.
+            names = oops.model.ObjectMeasurements.labels(variables,project);
+            data.PlotVariables = arrayfun(@(k) struct('ID',variables(k),'Name',names(k)),1:numel(variables));
+            data.PlotSettings = oops.app.html.scalarText(workspaceSettings(settings));
+
+            % Read the channel registry once for the channel tree and auxiliary component
+            % list.
+            definitions = project.Channels.Channels;
+            data.Channels = collectionItems(definitions,false);
+            data.AuxiliaryChannelIDs = [definitions([definitions.IsAuxiliary]).ID];
+        end
 
         if ~isempty(group)
             data.GroupID = group.ID;
@@ -454,15 +434,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
         % resending masks and SVG paths.
         layerPatch = [];
 
-        if isempty(image) || image.ID ~= auxiliaryImageID
-            auxiliaryPlanes = auxiliaryPlanes([]);
-            auxiliaryImageID = "";
-        else
-            % Drop entries whose assignment was removed or replaced.
-            assignments = image.AuxiliaryChannels;
-            auxiliaryPlanes = auxiliaryPlanes(arrayfun(@(entry) isvalid(entry.Assignment) && ...
-                any(assignments == entry.Assignment),auxiliaryPlanes));
-        end
+        renderer.updateImage(image);
         if ~isempty(image)
             data.ImageID = image.ID;
             data.PrimaryChannelID = image.PrimaryChannelID;
@@ -479,7 +451,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
                 % Collect lightweight object records first. Boundary rings can be
                 % requested independently.
                 objects = oops.app.html.image.imageLayers(image,false);
-                imageMask = cacheMask(imageMask,image.ID,image.Mask);
+                imageMask = renderer.cacheMask(imageMask,image.ID,image.Mask);
                 geometryRevision = geometryRevision+1;
 
                 % Start an overlay patch identified by the parent image ID and geometry
@@ -504,20 +476,19 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
 
                 imageLayers.HasRings = false;
                 imageLayers.Revision = geometryRevision;
-                cropLayers = [];
+                renderer.clearCropLayers();
             end
         else
             imageLayers = [];
-            cropLayers = [];
+            renderer.clearCropLayers();
         end
 
-        if pinnedImage ~= "" && pinnedImage ~= data.ImageID, releaseObjectStack(); end
         if ~isempty(object)
             data.ObjectID = object.ID;
             data.Location = data.Location + " › " + object.Name;
         end
 
-        data.Segmentation = scalarText(segmentationSnapshot(settings.Segmentation,image));
+        data.Segmentation = oops.app.html.scalarText(segmentationSnapshot(settings.Segmentation,image));
         data.GeometryRevision = geometryRevision;
 
         % Publish the state before its layer patch so JavaScript knows which image and
@@ -547,14 +518,14 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
                 plotScopeRevision = plotScopeRevision+1;
 
                 if toggle
-                    project.setSelectedGroups(toggleID(project.SelectedGroupIDs,id));
+                    project.setSelectedGroups(oops.app.html.toggleID(project.SelectedGroupIDs,id));
                 else
                     project.setActiveGroup(id);
                     reconcile();
                 end
             case "label"
                 if toggle
-                    project.Labels.setSelectedByID(toggleID(project.Labels.SelectedLabelIDs,id));
+                    project.Labels.setSelectedByID(oops.app.html.toggleID(project.Labels.SelectedLabelIDs,id));
                 else
                     project.Labels.setActiveByID(id);
                 end
@@ -566,7 +537,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
                 group = project.ActiveGroup;
 
                 if toggle
-                    group.setSelectedImages(toggleID(group.SelectedImageIDs,id));
+                    group.setSelectedImages(oops.app.html.toggleID(group.SelectedImageIDs,id));
                 else
                     project.setActiveImage(id);
                     reconcile();
@@ -574,7 +545,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
             case "object"
                 if isempty(image) || (isfield(data,'image') && string(data.image) ~= image.ID), return; end
                 if toggle
-                    image.setSelectedObjects(toggleID(image.SelectedObjectIDs,id));
+                    image.setSelectedObjects(oops.app.html.toggleID(image.SelectedObjectIDs,id));
                 elseif id ~= image.ActiveObjectID
                     image.setActiveObject(id);
                 else
@@ -592,7 +563,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
 
         if ~isempty(image), newImageID = image.ID; end
         changed = oldImageID ~= newImageID;
-        publish(changed,changed,false,false);
+        publish(changed,changed,false,false,true);
     end
 
     function requestBoundaryGeometry(data)
@@ -607,7 +578,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
         imageLayers.HasRings = true;
         boundaryRevision = boundaryRevision+1;
         imageLayers.BoundaryRevision = boundaryRevision;
-        send("imageLayers",scalarText(struct('ImageID',imageLayers.ImageID, ...
+        send("imageLayers",oops.app.html.scalarText(struct('ImageID',imageLayers.ImageID, ...
             'Revision',geometryRevision,'HasRings',true, ...
             'BoundaryRevision',boundaryRevision,'Objects',imageLayers.Objects)));
     end
@@ -642,12 +613,12 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
                 imageLayers.Objects = records;
                 boundaryRevision = boundaryRevision+1;
                 imageLayers.BoundaryRevision = boundaryRevision;
-                send("boundaryColors",scalarText(struct('ImageID',imageLayers.ImageID, ...
+                send("boundaryColors",oops.app.html.scalarText(struct('ImageID',imageLayers.ImageID, ...
                     'Revision',geometryRevision,'BoundaryRevision',boundaryRevision,'Changes',{changes})));
             end
         end
 
-        lastRender = [];
+        renderer.invalidateReply();
         publish(false,false,false,true);
     end
 
@@ -659,8 +630,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
         if isempty(image), return; end
         if moved
             objectRevision = objectRevision+1;
-            cropBundle = [];
-            cropLayers = [];
+            renderer.invalidateCrop(true);
         end
 
         location = project.ActiveGroup.Name + " › " + image.Name;
@@ -677,7 +647,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
             data.ProjectCheckedCount = sum(counts.Checked);
             data.GroupCheckedCount = sum(counts.Checked(counts.GroupIDs == project.ActiveGroupID));
         end
-        send("objectState",scalarText(data));
+        send("objectState",oops.app.html.scalarText(data));
     end
 
     function reconcile()
@@ -732,7 +702,10 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
             case {"groups","labels","channels"}
                 kind = upper(extractBefore(id,2))+extractAfter(id,1);
 
-                if oops.app.project.manageProjectCollection(project,kind,@showCollectionDraft,@confirmCollectionDraft)
+                % Bind the editor to the current project and its modal callbacks.
+                ui = dialogUI();
+                edit = @(title,original,actions) oops.app.html.collectionDraft(title,original,actions,project,fig,ui);
+                if oops.app.project.manageProjectCollection(project,kind,edit,@confirmCollectionDraft)
                     reconcile();
                     publish(true);
                 end
@@ -745,12 +718,8 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
                 saveProject(false);
             case "saveAs"
                 saveProject(true);
-            case {"importPolarization","importCalibration"}
-                importStacks(id);
-            case "importAuxiliary"
-                importAuxiliary();
-            case "importMasks"
-                importMasks();
+            case {"importPolarization","importCalibration","importAuxiliary","importMasks"}
+                oops.app.html.importImages(id,project,fig,dialogUI());
             case "labelSelected"
                 labelSelected();
             case {"selectProperty","labelProperty","deleteProperty"}
@@ -759,9 +728,9 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
                 clusterObjects();
             case "summary"
                 [progress,cleaner] = browserProgress("Exporting summary tables"); %#ok<NASGU>
-                oops.export.Exporter.exportSummaryTables(project,Owner=fig,Progress=progress);
+                oops.app.export.summaryTables(project,Owner=fig,Progress=progress);
             case "images"
-                exportImages();
+                oops.app.export.images(project,fig,@prompt,@choose,@browserProgress);
             case "run"
                 runAnalysis(parts(2));
             case "objects"
@@ -792,8 +761,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
                 % Collect the project cache breakdown before adding the HTML controller’s
                 % auxiliary-plane cache usage.
                 status = oops.runtime.cacheStatus(project);
-                status.Summary.AuxiliaryPlaneMiB = sum(arrayfun(@(entry) ...
-                    oops.runtime.CacheManager.valueBytes(entry.Pixels),auxiliaryPlanes))/(1024^2);
+                status.Summary.AuxiliaryPlaneMiB = renderer.auxiliaryMiB();
                 runBrowserDialog("runtime","Runtime status",struct( ...
                     'Summary',status.Summary,'Cache',status.Cache,'Images',tablePayload(status.Images), ...
                     'Calibrations',tablePayload(status.Calibrations)),@(~,~) uiresume(fig));
@@ -831,7 +799,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
 
         % Always clear the handler and close this modal when the wait ends or throws.
         cleanup = onCleanup(@closeDialog);
-        send("openWorkspaceDialog",scalarText(struct('ID',id,'Kind',kind,'Title',title,'Payload',payload)));
+        send("openWorkspaceDialog",oops.app.html.scalarText(struct('ID',id,'Kind',kind,'Title',title,'Payload',payload)));
         uiwait(fig);
         clear cleanup
 
@@ -857,24 +825,14 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
     function updateBrowserProgress(title,message,fraction)
     %UPDATEBROWSERPROGRESS Send the operation title, current step, and optional completion fraction.
 
-        send("menuProgress",scalarText(struct('Title',title,'Message',message,'Fraction',fraction)));
+        send("menuProgress",oops.app.html.scalarText(struct('Title',title,'Message',message,'Fraction',fraction)));
         drawnow limitrate nocallbacks
     end
 
     function emitDialog(name,payload)
     %EMITDIALOG Send a reply only to the modal whose callback issued it.
 
-        send("workspaceDialogReply",scalarText(struct('ID',dialogID,'Event',name,'Payload',payload)));
-    end
-
-    function plan = reviewChannels(kind,inputs,targets,names,mappings,registry,averagePreview)
-    %REVIEWCHANNELS Pass the prepared channel mappings from MATLAB to the HTML import dialog.
-
-        send("menuProgress",[]);
-
-        % Collect the reviewed operations before modifying project data.
-        plan = oops.app.html.channelImportDialog(kind,inputs,targets,names,mappings,registry, ...
-            averagePreview,@runBrowserDialog,@emitDialog,@() uiresume(fig));
+        send("workspaceDialogReply",oops.app.html.scalarText(struct('ID',dialogID,'Event',name,'Payload',payload)));
     end
 
     function accepted = confirmCollectionDraft(message,canApply)
@@ -886,181 +844,6 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
             accepted = choose("Apply collection changes",message,["Cancel","Apply"]) == "Apply";
         else
             choose("Channels are in use",message,"Close");
-        end
-    end
-
-    function applied = showCollectionDraft(title,original,actions)
-    %SHOWCOLLECTIONDRAFT Keep edits local to the browser modal until Apply.
-
-        % Derive the collection kind from the dialog title and remove the plural suffix.
-        kind = extractAfter(title,"Edit ");
-        kind = extractBefore(kind,strlength(kind));
-
-        % Return false until the draft passes validation and its changes are committed.
-        applied = false;
-
-        % Use this flag to distinguish Apply from a canceled modal.
-        submit = false;
-
-        % Copy the collection snapshot. Only Apply commits changes to project handles.
-        draft = original;
-
-        % Create temporary row keys independent of the IDs users can edit in the draft.
-        keys = "row-" + string((1:height(draft)).');
-
-        % Keep checked row keys within the draft instead of changing the project selection.
-        checked = strings(0,1);
-
-        % Keep the currently highlighted editor row separate from its checkbox state.
-        active = "";
-
-        % Reopen the same draft after a failed validation or a declined confirmation.
-        while true
-            % Use this flag to distinguish Apply from a canceled modal.
-            submit = false;
-            runBrowserDialog("collection",title,struct('Kind',kind,'Draft',draftSnapshot()),@draftEvent);
-
-            if ~submit, return; end
-            try
-                applied = actions.Apply(original,draft);
-
-                if applied, return; end
-            catch exception
-                choose("Unable to apply changes",exception.message,"Close");
-            end
-        end
-
-        function snapshot = draftSnapshot()
-        %DRAFTSNAPSHOT Convert draft table rows into browser records with stable temporary keys.
-
-            rows = repmat(struct('ID',"",'EditID',"",'Name',"",'Color',"", ...
-                'Hotkey',"",'Protected',false,'CalibrationIDs',[]),height(draft),1);
-            for k = 1:height(draft)
-                rows(k).ID = keys(k);
-                rows(k).EditID = draft.ID(k);
-                rows(k).Name = draft.Name(k);
-                rows(k).Color = string(sprintf('#%02X%02X%02X',round(255*draft.Color(k,:))));
-                rows(k).Hotkey = draft.Hotkey(k);
-                rows(k).Protected = draft.Protected(k);
-
-                if kind == "group", rows(k).CalibrationIDs = draft.CalibrationIDs{k}; end
-            end
-
-            snapshot = struct('HasProject',true,'Items',rows,'Active',active,'Checked',checked, ...
-                'Calibrations',items(project.Calibrations));
-        end
-
-        function draftEvent(name,data)
-        %DRAFTEVENT Apply one browser action to the dialog-local draft table.
-
-            try
-                % Resolve the temporary row key to the current draft row after inserts and
-                % reorders.
-                index = [];
-
-                if isstruct(data) && isfield(data,'id'), index = find(keys == string(data.id),1); end
-                % Set this key when a new row should be scrolled into view and opened for editing.
-                revealed = "";
-
-                switch name
-                    case "cancelCollection"
-                        uiresume(fig);
-                        return;
-                    case "applyCollection"
-                        submit = true;
-                        uiresume(fig);
-                        return;
-                    case "treeCreate"
-                        draft = [draft; actions.New(draft)];
-                        revealed = matlabx.utils.text.uniqueID();
-                        keys(end+1,1) = revealed;
-                    case "activate"
-                        if isempty(index), return; end
-                        active = keys(index);
-                    case "toggle"
-                        if isempty(index), return; end
-                        checked = toggleID(checked,keys(index));
-                    case "treeEdit"
-                        if isempty(index), return; end
-                        draft.Name(index) = strtrim(string(data.value.Name));
-                        draft.Color(index,:) = reshape(double(data.value.Color),1,3);
-
-                        if kind == "label"
-                            if ~draft.Protected(index), draft.ID(index) = strtrim(string(data.value.ID)); end
-                            draft.Hotkey(index) = lower(strtrim(string(data.value.Hotkey)));
-                        elseif kind == "group"
-                            draft.CalibrationIDs{index} = reshape(string(data.value.CalibrationIDs),[],1);
-                        end
-                        emitDialog("treeEdited",struct('Request',data.request,'Error',''));
-                    case "treeMove"
-                        if isempty(index) || draft.Protected(index), return; end
-                        % Read the stable key of the row that should follow the dragged item.
-                        before = string(data.before);
-
-                        if before == keys(index), return; end
-                        % Build the current row order, then remove the dragged index before
-                        % finding its destination.
-                        order = (1:height(draft)).';
-                        order(index) = [];
-
-                        % Find the drop position in the shortened row list. A missing anchor means
-                        % append.
-                        anchor = find(keys(order) == before,1);
-
-                        if isempty(anchor), anchor = numel(order)+1; end
-                        if anchor == 1 && any(draft.Protected), return; end
-                        order = [order(1:anchor-1);index;order(anchor:end)];
-                        draft = draft(order,:);
-                        keys = keys(order);
-                    case "treeCommand"
-                        switch string(data.action)
-                            case "Select", checked = keys;
-                            case "Clear", checked = strings(0,1);
-                            case "Invert", checked = keys(~ismember(keys,checked));
-                            case "Delete", removeDraftRows(index);
-                            case "DeleteSelected", removeDraftRows(find(ismember(keys,checked)));
-                        end
-                    case "treeMergeLabels"
-                        % Resolve the checked keys to row indices before replacing them with the
-                        % merged entry.
-                        indices = find(ismember(keys,checked));
-
-                        if numel(indices) < 2 || any(draft.Protected(indices)), return; end
-                        % Build the merged label row with its original source IDs so Apply can
-                        % reassign objects.
-                        merged = actions.Merge(draft,indices);
-                        removeDraftRows(indices);
-                        draft = [draft;merged];
-                        revealed = matlabx.utils.text.uniqueID();
-                        keys(end+1,1) = revealed;
-                    otherwise
-                        return;
-                end
-                emitDialog("draft",draftSnapshot());
-
-                if revealed ~= ""
-                    emitDialog("treeCreated",struct('Kind',char(kind),'ID',char(revealed)));
-                end
-            catch exception
-                oops.Log.EXCEPTION(exception);
-
-                if name == "treeEdit"
-                    emitDialog("treeEdited",struct('Request',data.request,'Error',exception.message));
-                else
-                    emitDialog("status",exception.message);
-                end
-            end
-        end
-
-        function removeDraftRows(indices)
-        %REMOVEDRAFTROWS Remove editable draft rows and prune their active and checked keys.
-
-            indices(draft.Protected(indices)) = [];
-            checked = checked(~ismember(checked,keys(indices)));
-
-            if ismember(active,keys(indices)), active = ""; end
-            keys(indices) = [];
-            draft(indices,:) = [];
         end
     end
 
@@ -1171,7 +954,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
                     [progress,cleanup] = browserProgress("Updating group calibration");
                     oops.analysis.Analyzer.assignCalibrations(project,item,assigned,Progress=progress);
                     clear cleanup
-                    if ~isempty(project.ActiveGroup) && item == project.ActiveGroup, releaseObjectStack(); end
+                    if ~isempty(project.ActiveGroup) && item == project.ActiveGroup, renderer.releaseObjectStack(); end
                 end
                 item.setProperties(name,color);
             case "label"
@@ -1373,7 +1156,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
 
         switch kind
             case "group"
-                if ismember(project.ActiveGroupID,targets), releaseObjectStack(); end
+                if ismember(project.ActiveGroupID,targets), renderer.releaseObjectStack(); end
                 for group = reshape(members,1,[])
                     images = group.Images;
                     project.removeGroup(group);
@@ -1381,7 +1164,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
                     delete(group);
                 end
             case "image"
-                if ismember(project.ActiveGroup.ActiveImageID,targets), releaseObjectStack(); end
+                if ismember(project.ActiveGroup.ActiveImageID,targets), renderer.releaseObjectStack(); end
                 project.ActiveGroup.removeImages(members(:));
                 delete(members);
             case "label"
@@ -1500,103 +1283,6 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
         publish(true,false,true);
     end
 
-    function importStacks(command)
-    %IMPORTSTACKS Use the HTML review dialog for polarization inputs.
-
-        calibration = command == "importCalibration";
-
-        % Choose the heading displayed above the current dialog or plot.
-        title = "Select four-angle inputs";
-
-        if calibration, title = "Select calibration stacks"; end
-        [files,folder] = oops.app.window.withDialogFocus(fig,@matlabx.image.io.uigetimagefile,[],char(title), ...
-            char(project.Settings.IO.DefaultFolder),MultiSelect="on");
-        if isequal(files,0), return; end
-        project.Settings.IO.DefaultFolder = string(folder);
-
-        % Combine the picker’s folder and file names into a column of paths for the metadata
-        % reader.
-        files = fullfile(string(folder),reshape(string(files),[],1));
-        [~,names] = fileparts(files);
-        [progress,cleaner] = browserProgress(title);
-
-        % Collect one file-backed Image5D handle per input that passes four-angle validation.
-        inputs = matlabx.image.Image5D.empty(0,1);
-
-        % Collect the display names alongside successful inputs so their rows remain aligned if a
-        % file fails.
-        inputNames = strings(0,1);
-
-        for k = 1:numel(files)
-            oops.runtime.updateProgress(progress,"Opening " + names(k),(k-1)/numel(files));
-
-            try
-                % Open the input metadata and validate that it describes a four-angle stack.
-                input = oops.io.readInput(files(k));
-                inputs(end+1,1) = input; %#ok<AGROW>
-                inputNames(end+1,1) = names(k); %#ok<AGROW>
-            catch exception
-                oops.Log.EXCEPTION(exception);
-            end
-        end
-        clear cleaner;
-
-        if isempty(inputs), return; end
-        if calibration
-            checked = project.SelectedGroupIDs;
-
-            if isempty(checked), checked = project.ActiveGroupID; end
-            groups = items(project.Groups);
-            result = prompt("calibration-groups","Import calibration stacks",struct( ...
-                'Groups',groups,'Checked',{cellstr(checked)}));
-            if isempty(result), return; end
-            ids = strings(numel(inputs),1);
-
-            for k = 1:numel(inputs)
-                calibrationSource = project.addCalibration(inputs(k),inputNames(k));
-                ids(k) = calibrationSource.ID;
-            end
-
-            % Translate the checked group IDs returned by the calibration dialog to live group
-            % handles.
-            selected = project.Groups(ismember(oops.model.internal.ids(project.Groups),string(result.IDs)));
-
-            if ~isempty(selected)
-                [progress,assignment] = browserProgress("Assigning calibrations");
-                oops.analysis.Analyzer.assignCalibrations(project,selected(:),unique(ids,'stable'),Progress=progress);
-                clear assignment;
-            end
-            reconcile();
-            publish(true);
-            return;
-        end
-
-        [progress,preparation] = browserProgress("Preparing channel import");
-        [mappings,preview] = oops.app.channelImport.primaryImportMappings(inputs,inputNames,project.Channels,progress);
-        clear preparation;
-
-        % Collect the reviewed operations before modifying project data.
-        plan = reviewChannels("primary",inputs,[],inputNames,mappings,project.Channels,preview);
-
-        if isempty(plan), return; end
-        % Resolve the group that owns the requested images or settings.
-        group = project.ActiveGroup;
-
-        if isempty(group), group = project.addGroup("Group " + (numel(project.Groups)+1)); end
-        % Collect the channel definitions in the order consumed by the view or import plan.
-        channels = oops.model.ChannelDefinition.empty(0,1);
-
-        for k = 1:numel(plan)
-            channels(k,1) = project.Channels.findOrAdd(plan(k).ChannelName,plan(k).ChannelColor);
-        end
-
-        [progress,cleaner] = browserProgress("Preparing imported images"); %#ok<NASGU>
-        images = group.addImages(vertcat(plan.Input),string({plan.ImageName})',channels);
-        project.setActiveImage(images(1));
-        oops.analysis.Analyzer.correctImages(images,Progress=progress,RawAverages={plan.RawAverage});
-        publish(true);
-    end
-
     function setBoundaryState(data)
     %SETBOUNDARYSTATE Mirror the viewport's independent active and selected IDs.
 
@@ -1620,167 +1306,12 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
         if moved || selectionChanged, publishObjectState(moved,selectionChanged); end
     end
 
-    function cached = cacheMask(cached,id,mask)
-    %CACHEMASK Reuse alpha PNG bytes while geometry and mask pixels match.
+    function ui = dialogUI()
+    %DIALOGUI Supply application workflows with this workspace’s modal and update callbacks.
 
-        if cached.ID == id && isequal(cached.Mask,mask), return; end
-        maskToken = maskToken+1;
-        png = "";
-
-        if ~isempty(mask), png = matlabx.ui.html.encodeMask(mask); end
-        % Read the pane’s cached pixels and frame metadata before answering this request.
-        cached = struct('ID',id,'Mask',mask,'Payload', ...
-            struct('Key',maskToken,'PNG',png,'Size',[size(mask,2) size(mask,1)]));
-    end
-
-    function targets = importTargets()
-    %IMPORTTARGETS Resolve checked images in the active group with active fallback.
-
-        targets = imagesIn("Group");
-
-        if ~isempty(targets)
-            targets = targets(ismember(oops.model.internal.ids(targets),project.ActiveGroup.SelectedImageIDs));
-        end
-
-        if isempty(targets), targets = project.ActiveImage; end
-    end
-
-    function importAuxiliary()
-    %IMPORTAUXILIARY Pair auxiliary files with targets, commit assignments, and update measurements.
-
-        % Take the current batch targets before opening a picker so files are applied to the
-        % reviewed images.
-        targets = importTargets();
-
-        if isempty(targets), return; end
-        [names,folder] = oops.app.window.withDialogFocus(fig,@matlabx.image.io.uigetimagefile,[], ...
-            sprintf('Select %d auxiliary files',numel(targets)), ...
-            char(project.Settings.IO.DefaultFolder),MultiSelect="on");
-        if isequal(names,0), return; end
-        files = fullfile(string(folder),reshape(string(names),[],1));
-
-        if numel(files) ~= numel(targets)
-            error('oops:html:AuxiliaryFileCount','Select one auxiliary file per target image.');
-        end
-
-        [progress,preparation] = browserProgress("Preparing channel import");
-        [inputs,inputNames,mappings] = oops.app.channelImport.auxiliaryImportMappings(files,project.Channels,progress);
-        clear preparation;
-
-        % Collect the reviewed operations before modifying project data.
-        plan = reviewChannels("auxiliary",inputs,targets,inputNames,mappings,project.Channels,[]);
-
-        if isempty(plan), return; end
-        project.Settings.IO.DefaultFolder = string(folder);
-
-        % Record the channel IDs changed by the accepted plan so measurement only rereads those
-        % assignments.
-        channelIDs = strings(numel(plan),1);
-
-        % Keep the target handles in plan order to match each changed channel back to its image.
-        importedImages = [plan.Image];
-
-        for k = 1:numel(plan)
-            % Resolve the semantic channel used by this request.
-            channel = project.Channels.findOrAdd(plan(k).ChannelName,plan(k).ChannelColor);
-            plan(k).Image.addAuxiliaryChannel(channel.ID,plan(k).Input,plan(k).ComponentIndex);
-            channelIDs(k) = channel.ID;
-        end
-
-        for image = reshape(targets,1,[])
-            % Collect just the IDs imported or replaced on this particular image.
-            changed = channelIDs(importedImages == image);
-
-            if ~isempty(changed)
-                oops.analysis.Analyzer.measureAuxiliaryObjects(image,ChannelIDs=changed);
-            end
-        end
-        project.setActiveImage(plan(1).Image);
-        publish(true,true,false);
-    end
-
-    function pairing = matchMasks(targets,names)
-    %MATCHMASKS Review the one-to-one file assignment in the workspace.
-
-        pairing = [];
-
-        % Build the data structure for this specific HTML event or dialog.
-        payload = struct('Targets',{cellstr([targets.Name])},'Files',{cellstr(names)});
-        runBrowserDialog("mask-pairing","Match masks to images",payload,@accept);
-
-        function accept(name,data)
-        %ACCEPT Record the dialog reply and release the MATLAB wait when appropriate.
-
-            if name == "apply"
-                indices = double(data(:));
-
-                if ~isequal(sort(indices),(1:numel(names)).')
-                    emitDialog("status","Assign each mask file to one image.");
-                    return;
-                end
-
-                pairing = indices;
-            elseif name ~= "cancel"
-                return;
-            end
-            uiresume(fig);
-        end
-    end
-
-    function importMasks()
-    %IMPORTMASKS Match each mask file to a target image, validate it, and import the batch.
-
-        % Take the current batch targets before opening a picker so files are applied to the
-        % reviewed images.
-        targets = importTargets();
-
-        if isempty(targets), return; end
-        [names,folder] = oops.app.window.withDialogFocus(fig,@uigetfile,{'*.tif;*.tiff;*.png;*.bmp','Mask images'}, ...
-            sprintf('Select %d mask files',numel(targets)), ...
-            char(project.Settings.IO.DefaultFolder),MultiSelect="on");
-        if isequal(names,0), return; end
-        % Collect the ordered names used to label or address the returned values.
-        names = reshape(string(names),[],1);
-
-        if numel(names) ~= numel(targets)
-            error('oops:html:MaskFileCount','Select one mask file per target image.');
-        end
-        if numel(names) > 1
-            pairing = matchMasks(targets,names);
-
-            if isempty(pairing), return; end
-            names = names(pairing);
-        end
-
-        masks = cell(size(names));
-        sources = cell(size(names));
-
-        for k = 1:numel(names)
-            file = fullfile(string(folder),names(k));
-            values = oops.io.readMaskPlane(file);
-            input = targets(k).Input;
-
-            if ~isequal(size(values),[input.SizeY,input.SizeX])
-                error('oops:html:InvalidMask','Mask dimensions must match %s.',targets(k).Name);
-            end
-
-            masks{k} = values ~= 0;
-            sources{k} = struct('FilePath',file,'Connectivity',4, ...
-                'ForegroundRule',"Nonzero",'PixelClass',string(class(values)));
-        end
-        if any(arrayfun(@(image) ~isempty(image.Objects),targets))
-            reply = choose("Replace objects?", ...
-                "Importing masks replaces existing objects and their labels.",["Cancel","Import"]);
-            if reply ~= "Import", return; end
-        end
-
-        for k = 1:numel(targets)
-            oops.analysis.Analyzer.importMask(targets(k),masks{k},sources{k},project.Settings);
-        end
-
-        project.Settings.IO.DefaultFolder = string(folder);
-        reconcile();
-        publish(true);
+        ui = struct('progress',@browserProgress,'prompt',@prompt,'choose',@choose, ...
+            'openDialog',@runBrowserDialog,'emitDialog',@emitDialog, ...
+            'send',@send,'publish',@publish,'reconcile',@reconcile);
     end
 
     function result = prompt(kind,title,payload)
@@ -1978,40 +1509,6 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
         end
     end
 
-    function exportImages()
-    %EXPORTIMAGES Collect export recipes and a destination before running the image exporter.
-
-        types = ["average-intensity","mask","order","azimuth","auxiliary-individual","channels", ...
-            "intensity-weighted-order","intensity-weighted-azimuth","azimuth-order-intensity-hsv"];
-        labels = ["Average intensity","Mask","Order","Azimuth","Individual auxiliary channels","Channels", ...
-            "Intensity-weighted order","Intensity-weighted azimuth","Azimuth-order-intensity HSV"];
-        requested = prompt("image-export","Export images",struct( ...
-            'Names',{cellstr(types)},'Labels',{cellstr(labels)}));
-        if isempty(requested), return; end
-        % Collect the ordered rows for the current operation or reply.
-        rows = requested.Recipes(:);
-        recipes = table(string({rows.ImageType})',string({rows.Format})', ...
-            string({rows.Scaling})',string({rows.AutoMethod})', ...
-            VariableNames=["ImageType","Format","Scaling","AutoMethod"]);
-        recipes.ApplyMask = reshape(logical([rows.ApplyMask]),[],1);
-        options = struct('Recipes',recipes,'ImageFolders',requested.ImageFolders);
-
-        % Use the directory selected by the user for this file operation.
-        folder = oops.app.window.withDialogFocus(fig,@uigetdir,pwd,'Export images');
-
-        if isequal(folder,0), return; end
-        [progress,cleaner] = browserProgress("Exporting images"); %#ok<NASGU>
-        oops.export.Exporter.exportImages(project,string(folder),options, ...
-            ResolveCollision=@exportCollision,Progress=progress);
-    end
-
-    function action = exportCollision(count)
-    %EXPORTCOLLISION Resolve existing-file collisions before the export starts writing.
-
-        action = lower(choose("Existing export files", ...
-            sprintf('%d export destination(s) already exist.',count),["Cancel","Skip","Overwrite"]));
-    end
-
     function settings = currentSettings()
     %CURRENTSETTINGS Return project settings when a project is open, or the app defaults otherwise.
 
@@ -2111,415 +1608,18 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
     %APPLYTHEME Apply figure styling in MATLAB and send the HTML color roles to the browser.
 
         matlabx.ui.themes.applyWindow(fig,theme);
-        send("theme",scalarText(matlabx.ui.html.themeData(theme)));
+        send("theme",oops.app.html.scalarText(matlabx.ui.html.themeData(theme)));
     end
 
-    function updateCompositeLimits(result)
-    %UPDATECOMPOSITELIMITS Synchronize cached inputs when the browser handles the commit.
-
-        for k = 1:numel(frames)
-            if isempty(frames(k).CompositeInputs) || frames(k).Frame.LinkKey ~= result.ImageID, continue; end
-            if frames(k).Key ~= "Channels" && result.Domain == "Intensity" && ...
-                    result.ChannelID ~= project.ActiveImage.PrimaryChannelID, continue; end
-            parameters = compositeLimits(frames(k).CompositeInputs.Parameters, ...
-                result.Domain,result.ChannelID,result.Limits);
-            frames(k).CompositeInputs.Parameters = parameters;
-        end
-    end
-
-    function parameters = compositeLimits(parameters,domain,channel,limits)
-    %COMPOSITELIMITS Replace one display range in the cached parameters for a composite.
-
-        if isfield(parameters,'Channels')
-            if domain ~= "Intensity", return; end
-            for k = 1:numel(parameters.Channels)
-                if parameters.Channels{k}.ID == channel
-                    parameters.Channels{k}.Limits = limits;
-                end
-            end
-        elseif isfield(parameters,domain+"Limits") && ~isempty(parameters.(domain+"Limits"))
-            parameters.(domain+"Limits") = limits;
-        end
-    end
-
-    function prefetchComposite(request)
-    %PREFETCHCOMPOSITE Send one bounded block of the current pane's source planes.
-
-        reply = struct('Pane',request.pane,'Key',request.key,'Row',request.row);
-
-        % Resolve the parent image used to validate the request and locate its data.
-        image = project.ActiveImage;
-
-        % Read the pane’s cached pixels and frame metadata before answering this request.
-        cached = frames(request.pane);
-
-        % A scalar preview requests one plane. An RGB preview requests its three
-        % components. A composite uses its named source planes.
-        scalarPreview = isfield(cached.Frame,'ScalarPreview');
-        rasterPreview = isfield(cached.Frame,'RasterPreview') && cached.Frame.RasterPreview;
-
-        if request.revision == revision && ~isempty(image) && ...
-                (scalarPreview || rasterPreview || ~isempty(cached.CompositeInputs)) && ...
-                ismember(cached.Frame.LinkKey,[image.ID,"calibration:"+image.ID]) && ...
-                image.ID == string(request.image) && cached.Key == string(request.source) && ...
-                (~startsWith(cached.Key,"Crop") || ...
-                    (request.objectRevision == objectRevision && cached.ObjectRevision == objectRevision)) && ...
-                isequal(cached.Frame.Indices,reshape(double(request.indices),1,3))
-            if scalarPreview
-                % Collect the ordered names used to label or address the returned values.
-                names = {'Scalar'};
-            elseif rasterPreview
-                names = {'Red','Green','Blue'};
-            else
-                planes = cached.CompositeInputs.Planes;
-                names = fieldnames(planes);
-                names = names(~structfun(@isempty,planes));
-            end
-
-            % Read the full-resolution image dimensions rather than the dimensions of the
-            % displayed preview.
-            [width,height] = deal(cached.Frame.SourceSize(1),cached.Frame.SourceSize(2));
-
-            % Budget the unencoded payload using the class sent for each plane.
-            if rasterPreview
-                bytesPerPixel = 3;
-            elseif scalarPreview
-                sample = oops.app.html.image.scalarDisplaySamples(cached.Pixels(1),cached.Key);
-                info = whos('sample');
-                bytesPerPixel = info.bytes;
-            else
-                bytesPerPixel = 0;
-
-                for k = 1:numel(names)
-                    values = planes.(names{k});
-                    sample = oops.app.html.image.scalarDisplaySamples(values(1),cached.Key);
-                    info = whos('sample');
-                    bytesPerPixel = bytesPerPixel + info.bytes;
-                end
-            end
-
-            % Compute how many complete image rows fit in the raw payload budget.
-            rowsPerBlock = max(1,floor(256*1024/(bytesPerPixel*width)));
-
-            % Limit the last block to the rows that remain in the image.
-            rows = request.row:min(height,request.row+rowsPerBlock-1);
-
-            % Collect each named plane for just these rows before encoding it for the
-            % bridge.
-            block = struct();
-
-            for k = 1:numel(names)
-                % Read the stable property name or the display name required by this
-                % operation.
-                name = names{k};
-
-                if scalarPreview
-                    samples = oops.app.html.image.scalarDisplaySamples(cached.Pixels(rows,:),cached.Key);
-                elseif rasterPreview
-                    samples = im2uint8(cached.Pixels(rows,:,k));
-                else
-                    values = planes.(name);
-                    samples = oops.app.html.image.scalarDisplaySamples(values(rows,:),cached.Key);
-                end
-
-                block.(name) = samples;
-            end
-
-            reply.Planes = oops.app.html.image.renderedPlanes(block,revision);
-            reply.NextRow = rows(end)+1;
-            reply.Height = height;
-        end
-        send("compositePrefetch",scalarText(reply));
-    end
-
-    function render(request)
-    %RENDER Answer a pane request with the current plot, image frame, or temporary drag preview.
-
-        response = emptyFrame(request);
-
-        % The source ID distinguishes raw and derived images, object crops, and plots.
-        sourceID = string(request.source);
-
-        % Crop sources depend on the active object in addition to the active image.
-        crop = startsWith(sourceID,"Crop");
-
-        % Crops and single-object plots must match the current object revision.
-        objectSource = crop || ismember(sourceID,["IntensityFit","MidlineScan"]);
-
-        % Project-wide measurement plots use a separate revision from image content.
-        measurementPlot = ismember(sourceID,["Scatterplot","Swarmplot","PolarHistogram"]);
-
-        % Use the revision for the requested content when rejecting stale requests.
-        sourceRevision = revision;
-
-        if measurementPlot, sourceRevision = measurementRevision; end
-        if isempty(project) || request.revision ~= sourceRevision || ~ismember(request.pane,1:numel(frames)) || ...
-                (objectSource && request.objectRevision ~= objectRevision)
-            send("frame",response);
-            return;
-        end
-
-        % Look up the cached reply and plane used by the requesting viewport slot.
-        index = request.pane;
-
-        % Read the pane’s cached pixels and frame metadata before answering this request.
-        cached = frames(index);
-
-        % Compare the cached image, source, indices, and object revision before reusing
-        % samples.
-        samePlane = ~request.live && cached.Key == sourceID && cached.Token ~= 0 && ...
-            ~isempty(project.ActiveImage) && cached.Frame.LinkKey == project.ActiveImage.ID && ...
-            isequal(cached.Frame.Indices,reshape(double(request.indices),1,3)) && ...
-            (~crop || cached.ObjectRevision == objectRevision);
-        % A matching browser token confirms that the pane already holds this scalar plane.
-        request.reuseScalar = samePlane && ~request.composite && ...
-            isfield(request,'scalarToken') && cached.Token == request.scalarToken && ...
-            (isfield(cached.Frame,'ScalarLimits') || isfield(cached.Frame,'ScalarPreview'));
-        if request.reuseScalar, request.cachedPixels = cached.Pixels; end
-        request.fullComposite = isfield(request,'fullComposite') && request.fullComposite;
-
-        % Build a reusable key only for committed renders that send new data.
-        renderKey = "";
-
-        if ~request.live && ~request.reuseScalar
-            renderKey = string(jsonencode({sourceID,request.indices,request.composite, ...
-                revision,objectRevision,measurementRevision,plotScopeRevision,request.plotRevision,request.fullComposite}));
-            if ~isempty(lastRender) && lastRender.Key == renderKey
-                response = lastRender.Response;
-                response.Pane = index;
-                response.Request = request.request;
-
-                if lastRender.Pixels.Token ~= 0, frames(index) = lastRender.Pixels; end
-                send("frame",response);
-                return;
-            end
-        end
-
-        % A live drag updates a preview from cached data. The normal path below stores the
-        % committed frame and its metadata.
-        if request.live
-            cached = frames(index);
-
-            if isfield(request,'segmentation')
-                % Read the temporary algorithm parameter and the image ID being previewed.
-                preview = request.segmentation;
-
-                % Resolve the parent image used to validate the request and locate its data.
-                image = project.ActiveImage;
-
-                if sourceID == "Mask" && cached.Key == sourceID && cached.Token ~= 0 && ...
-                        ~isempty(image) && image.ID == string(preview.image) && ...
-                        project.Settings.Segmentation.Algorithm == string(preview.algorithm) && ...
-                        ~isempty(image.SegmentationParameters) && ...
-                        image.SegmentationParameters.Algorithm == string(preview.algorithm)
-                    definition = oops.analysis.segment.algorithms(string(preview.algorithm));
-                    parameter = definition.ParameterDefinitions;
-
-                    if ~isempty(definition.PreviewFcn) && any([parameter.Adjustable] & [parameter.Name] == string(preview.name))
-                        % Preview threshold and filtering without changing committed objects.
-                        oops.analysis.Analyzer.ensureSegmentationCache(image);
-
-                        % Copy the committed recipe with the drag value for this preview.
-                        recipe = image.SegmentationParameters.withParameter(string(preview.name),preview.value);
-
-                        % Recompute candidate foreground pixels from the retained
-                        % segmentation cache.
-                        candidate = definition.PreviewFcn(image.Results.Segmentation,recipe);
-
-                        % Apply the same object filtering used for a committed mask.
-                        mask = oops.analysis.segment.filter(candidate,image.Results.AverageIntensity,recipe);
-                        response = cached.Frame;
-                        response.Request = request.request;
-                        response = oops.app.html.image.encodeFrame(response,mask,cached.Map,[0 1],true);
-                    end
-                end
-                send("frame",response);
-                return;
-            end
-
-            % Convert the browser limit pair to a row for scaling the plane.
-            limits = reshape(double(request.limits),1,[]);
-
-            if cached.Token ~= 0 && cached.Key == sourceID && ...
-                    (~objectSource || cached.ObjectRevision == objectRevision) && ...
-                    isequal(cached.Frame.Indices,reshape(double(request.indices),1,[])) && ...
-                    numel(limits) == 2 && all(isfinite(limits)) && limits(1) < limits(2)
-                % Resolve the settings domain that owns this option.
-                domain = string(request.domain);
-
-                % Resolve the semantic channel used by this request.
-                channel = string(request.channel);
-                response = cached.Frame;
-                response.Request = request.request;
-
-                if ~isempty(cached.CompositeInputs) && cached.Frame.LinkKey == project.ActiveImage.ID && ...
-                        (sourceID ~= "Channels" || request.composite)
-                    % Copy the named planes and change only the display parameters
-                    % affected by the drag.
-                    inputs = cached.CompositeInputs;
-                    inputs.Parameters = compositeLimits(inputs.Parameters,domain,channel,limits);
-
-                    % Draw a capped RGB preview while the browser is still receiving full-
-                    % resolution samples.
-                    rgb = oops.render.compositeRGB(sourceID,inputs,256);
-                    response = oops.app.html.image.encodeFrame(response,rgb,[],[],false);
-                elseif ~isempty(cached.Map) && cached.Frame.DisplayDomain == domain && cached.Frame.DisplayChannel == channel
-                    response = oops.app.html.image.encodeFrame(response,cached.Pixels,cached.Map,limits,true);
-                end
-            end
-        elseif measurementPlot || ismember(sourceID,["IntensityFit","MidlineScan"])
-            % Supply a pinned corrected stack only when the intensity fit needs its four
-            % angles.
-            corrected = [];
-
-            if sourceID == "IntensityFit" && ~isempty(project.ActiveObject)
-                corrected = objectStack();
-            end
-
-            response.Plot = scalarText(oops.app.html.plot.plotSpec(project,sourceID,corrected,@readAuxiliaryPlane));
-            response.PlotKey = string(sourceRevision);
-
-            if isfield(request,'plotRevision'), response.PlotKey = response.PlotKey + ":" + request.plotRevision; end
-            if objectSource, response.PlotKey = response.PlotKey + ":" + objectRevision; end
-        else
-            % Pass a shared parent-coordinate crop bundle when drawing an object image.
-            bundle = [];
-
-            if crop && ~isempty(project.ActiveObject), bundle = prepareCrop(); end
-            [response,pixels,map,compositeInputs] = oops.app.html.image.imageFrame(project,sourceID,request,response,bundle,@readAuxiliaryPlane);
-
-            if ~isempty(pixels)
-                % Give the new frame its own token before storing samples for later hover
-                % or block requests.
-                token = token+1;
-                response.Token = token;
-
-                % Keep the reply metadata in the pane cache. Drop encoded copies of pixels
-                % that can be regenerated.
-                cachedFrame = response;
-                cachedFrame.PNG = "";
-
-                if isfield(cachedFrame,'ScalarPlane'), cachedFrame = rmfield(cachedFrame,'ScalarPlane'); end
-                frames(index) = struct('Token',token,'Pixels',pixels,'Map',map, ...
-                    'Key',sourceID,'ObjectRevision',objectRevision,'Frame',cachedFrame, ...
-                    'CompositeInputs',compositeInputs);
-            end
-        end
-
-        if renderKey ~= "" && (response.Token ~= 0 || ~isempty(response.Plot))
-            cached = emptyPlane();
-
-            if response.Token ~= 0, cached = frames(index); end
-            lastRender = struct('Key',renderKey,'Response',response,'Pixels',cached);
-        end
-        send("frame",response);
-    end
-
-    function pixels = readAuxiliaryPlane(assignment)
-    %READAUXILIARYPLANE Retain only assignments used by the visible Channels view.
-
-        if ~showingChannels
-            % Read the numeric plane needed for this render, crop, or pixel query.
-            pixels = assignment.getPlane();
-            return;
-        end
-
-        id = project.ActiveImage.ID;
-
-        if auxiliaryImageID ~= id
-            auxiliaryPlanes = auxiliaryPlanes([]);
-            auxiliaryImageID = id;
-        end
-
-        index = find(arrayfun(@(entry) isvalid(entry.Assignment) && entry.Assignment == assignment,auxiliaryPlanes),1);
-
-        if isempty(index)
-            pixels = assignment.getPlane();
-            auxiliaryPlanes(end+1) = struct('Assignment',assignment,'Pixels',pixels);
-        else
-            pixels = auxiliaryPlanes(index).Pixels;
-        end
-    end
-
-    function bundle = prepareCrop()
-    %PREPARECROP Share one aligned crop bundle across the displayed quadrants.
-
-        object = project.ActiveObject;
-        display = project.Settings.ObjectDisplay;
-        layerKey = string(geometryRevision) + ":" + object.ID + ":" + display.CropMargin + ":" + string(display.SquareCrop);
-        key = string(revision) + ":" + layerKey;
-
-        if isempty(cropBundle) || cropBundle.Key ~= key
-            [sources,info,mask,geometry] = oops.render.objectSources( ...
-                object,project.Settings,Corrected=objectStack());
-            cropBundle = struct('Key',key,'Sources',{sources},'Info',info,'Geometry',geometry);
-            oops.Log.DEBUG("Built object viewer crops for " + object.Name + ".");
-
-            if isempty(cropLayers) || cropLayers.Key ~= layerKey
-                cropMask = cacheMask(cropMask,layerKey,mask);
-                midline = "";
-
-                if oops.analysis.midline.hasUsableMidline(object.Midline)
-                    points = object.Midline-0.5;
-                    midline = string(sprintf('M%.5g %.5g%s',points(1,:),sprintf('L%.5g %.5g',points(2:end,:).')));
-                end
-
-                cropLayers = struct('Key',layerKey,'ImageID',object.Parent.ID,'ObjectID',object.ID, ...
-                    'GeometryRevision',geometryRevision,'ObjectRevision',objectRevision, ...
-                    'Mask',cropMask.Payload,'MidlinePath',midline);
-                send("cropLayers",scalarText(cropLayers));
-            end
-        end
-
-        bundle = cropBundle;
-    end
-
-    function corrected = objectStack()
-    %OBJECTSTACK Read the active image stack and pin it while object views need repeated crops.
-
-        image = project.ActiveImage;
-        ids = image.Parent.CalibrationIDs;
-        cache = project.CacheManager;
-        corrected = oops.analysis.Analyzer.correctedStack(image);
-
-        if showingObjectViews && ~cache.isCorrectedPinned(image.ID,ids)
-            cache.pinCorrected(image.ID,ids,corrected);
-            pinnedImage = image.ID;
-            pinnedCalibration = ids;
-        end
-    end
-
-    function releaseObjectStack()
-    %RELEASEOBJECTSTACK Release the corrected stack pinned for the previous object image.
-
-        if pinnedImage ~= "" && ~isempty(project) && ...
-                project.CacheManager.isCorrectedPinned(pinnedImage,pinnedCalibration)
-            project.CacheManager.releasePinnedCorrected();
-        end
-
-        pinnedImage = "";
-        pinnedCalibration = strings(0,1);
-    end
-
-    function replyPixel(request)
-    %REPLYPIXEL Read a pixel from the pane frame that requested the hover value.
-
-        if ~ismember(request.pane,1:numel(frames)), return; end
-        frame = frames(request.pane);
-        x = request.x;
-        y = request.y;
-
-        if frame.Token ~= request.token || isempty(frame.Pixels) || ...
-                x ~= fix(x) || y ~= fix(y) || x < 1 || y < 1 || ...
-                x > frame.Frame.SourceSize(1) || y > frame.Frame.SourceSize(2)
-            return;
-        end
-
-        % Map full-image coordinates onto the navigation preview if it was sampled.
-        extent = [size(frame.Pixels,2),size(frame.Pixels,1)];
-        sample = 1+round(([x y]-1).*(extent-1)./max(1,frame.Frame.SourceSize-1));
-        value = join(compose("%.6g",reshape(double(frame.Pixels(sample(2),sample(1),:)),[],1)),", ");
-        send("pixel",struct('Pane',request.pane,'Token',request.token,'X',x,'Y',y,'Value',value));
+    function [current,frameRevision,cropRevision,layerRevision,plotRevision,scopeRevision] = renderContext()
+    %RENDERCONTEXT Return the project and revisions used to validate frame requests.
+
+        current = project;
+        frameRevision = revision;
+        cropRevision = objectRevision;
+        layerRevision = geometryRevision;
+        plotRevision = measurementRevision;
+        scopeRevision = plotScopeRevision;
     end
 
     function requestOrientationField(data)
@@ -2543,7 +1643,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
 
         paths = oops.app.html.image.orientationPath(image,indices,project.Settings);
         style = project.Settings.AzimuthDisplay;
-        send("orientationField",scalarText(struct('Key',string(data.key),'Paths',{paths}, ...
+        send("orientationField",oops.app.html.scalarText(struct('Key',string(data.key),'Paths',{paths}, ...
             'Width',style.LineWidth,'Alpha',style.LineAlpha)));
     end
 
@@ -2567,7 +1667,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
             end
         catch exception
             oops.Log.EXCEPTION(exception);
-            send("plotSetting",scalarText(struct('Domain',domain,'Settings',options.toStruct(),'Rejected',true)));
+            send("plotSetting",oops.app.html.scalarText(struct('Domain',domain,'Settings',options.toStruct(),'Rejected',true)));
             return;
         end
 
@@ -2577,8 +1677,8 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
         elseif domain == "ObjectSelection"
             publish(false,false,false);
         else
-            lastRender = [];
-            send("plotSetting",scalarText(struct('Domain',domain,'Settings',options.toStruct())));
+            renderer.invalidateReply();
+            send("plotSetting",oops.app.html.scalarText(struct('Domain',domain,'Settings',options.toStruct())));
         end
     end
 
@@ -2676,43 +1776,89 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
 
         if isempty(values), return; end
         settings.fromStruct(values);
-        lastRender = [];
+        renderer.invalidateReply();
 
         if sourceID == "IntensityFit", domain = "ObjectIntensityProfile"; else, domain = "ObjectMidlineScan"; end
-        send("plotSetting",scalarText(struct('Domain',domain,'Settings',settings.toStruct())));
+        send("plotSetting",oops.app.html.scalarText(struct('Domain',domain,'Settings',settings.toStruct())));
 
         if show
             % Build the data and layout specification consumed by the Plotly host.
-            spec = oops.app.html.plot.plotSpec(project,sourceID,[],@readAuxiliaryPlane);
+            spec = oops.app.html.plot.plotSpec(project,sourceID,[],renderer.readAuxiliaryPlane);
             runBrowserDialog("plot-view",title+" — "+object.Name,spec,@(~,~) uiresume(fig));
         end
     end
 
     function openObjectGallery()
-    %OPENOBJECTGALLERY Browse fixed scopes while activation follows the open project.
+    %OPENOBJECTGALLERY Host the shared gallery in an in-window dialog.
 
-        % Capture the image, group, and project scopes on open. Activating a gallery tile can then
-        % change navigation without changing the collection being browsed.
-        scopes = struct('Image',imagesIn("Image"),'Group',imagesIn("Group"), ...
-            'Project',imagesIn("Project"));
+        [scope,handle] = gallerySession(@emitDialog);
+        runBrowserDialog("object-gallery","Object gallery",struct('Scope',scope),@receive);
+
+        function receive(action,data)
+            if action == "cancel"
+                uiresume(fig);
+            else
+                previousImage = project.ActiveImage;
+                previousGroup = project.ActiveGroupID;
+                handle(action,data);
+                if action == "activate"
+                    emitDialog("navigation",struct( ...
+                        'ImageChanged',~isequal(previousImage,project.ActiveImage), ...
+                        'GroupChanged',previousGroup ~= project.ActiveGroupID));
+                end
+            end
+        end
+    end
+
+    function updatePaneGallery(data)
+    %UPDATEPANEGALLERY Route requests only to the current gallery mount.
+
+        sessionID = data.session;
+        action = string(data.action);
+
+        if action == "open"
+            [scope,handle] = gallerySession(@emit);
+            paneGallery = struct('ID',sessionID,'Handle',handle);
+            emit("open",struct('Scope',scope));
+        elseif ~isempty(paneGallery) && paneGallery.ID == sessionID
+            if action == "close"
+                paneGallery = [];
+            else
+                paneGallery.Handle(action,data.payload);
+            end
+        end
+
+        function emit(name,payload)
+            send("paneGallery",oops.app.html.scalarText(struct( ...
+                'Session',sessionID,'Event',name,'Payload',payload)));
+        end
+    end
+
+    function [scope,handle] = gallerySession(emit)
+    %GALLERYSESSION Share scope, pagination, and selection rules between both gallery hosts.
+
+        % Use the current image and group to choose the initial scope. Page requests
+        % resolve the scope again so they follow subsequent navigation.
+        image = project.ActiveImage;
+        groupImages = imagesIn("Group");
         % Keep the handles for all thumbnail batches already sent to the dialog.
         shownObjects = oops.model.Object.empty(0,1);
 
         % Resolve the model scope associated with this browser action.
         scope = "Image";
 
-        if isempty(scopes.Image) || isempty(scopes.Image.Objects), scope = "Group"; end
-        if scope == "Group" && ~any(arrayfun(@(image) ~isempty(image.Objects),scopes.Group))
+        if isempty(image) || isempty(image.Objects), scope = "Group"; end
+        if scope == "Group" && ~any(arrayfun(@(image) ~isempty(image.Objects),groupImages))
             scope = "Project";
         end
-        runBrowserDialog("object-gallery","Object gallery",struct('Scope',scope),@galleryEvent);
+        handle = @galleryEvent;
+        order = [];
+        orderKey = "";
 
         function galleryEvent(action,data)
         %GALLERYEVENT Supply a thumbnail batch or update the model for a gallery interaction.
 
             switch action
-                case "cancel"
-                    uiresume(fig);
                 case "page"
                     source = string(data.source);
                     scopeID = string(data.scope);
@@ -2722,25 +1868,44 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
                         return;
                     end
                     try
+                        images = imagesIn(scopeID);
+                        images = images(isvalid(images));
+                        groupBy = "None";
+                        if isfield(data,'groupBy'), groupBy = string(data.groupBy); end
+                        valid = groupBy == "None" || groupBy == "Label" || ...
+                            (groupBy == "Group" && scopeID == "Project") || ...
+                            (groupBy == "Image" && scopeID ~= "Image");
+                        if ~valid, return; end
+
+                        key = scopeID + ":" + groupBy;
+                        reset = isempty(order) || key ~= orderKey || ...
+                            (isfield(data,'reset') && data.reset);
+                        if reset
+                            order = oops.app.html.image.objectGalleryOrder(images,project,groupBy,scopeID);
+                            orderKey = key;
+                        end
+
                         [page,pageObjects] = oops.app.html.image.objectGalleryPage( ...
-                            scopes.(scopeID),project,source,data.page);
-                        if page.Page == 1
+                            images,project,source,data.page,order);
+                        if reset, page.Sections = order.Sections; end
+                        if reset || (isfield(data,'jump') && data.jump)
                             shownObjects = pageObjects;
-                        else
+                        elseif ~isfield(data,'refresh') || ~data.refresh
                             shownObjects = [shownObjects;pageObjects];
                         end
 
                         page.Request = data.request;
-                        emitDialog("page",page);
+                        emit("page",page);
                     catch exception
                         oops.Log.EXCEPTION(exception);
-                        emitDialog("pageError",struct('Request',data.request,'Message',exception.message));
+                        emit("pageError",struct('Request',data.request,'Message',exception.message));
                     end
                 case {"activate","check"}
                     % Resolve the object model handle so later edits use its stable ID.
+                    shownObjects = shownObjects(isvalid(shownObjects));
                     object = oops.model.internal.resolve(shownObjects,string(data.id));
 
-                    if isempty(object), return; end
+                    if isempty(object) || ~isvalid(object), return; end
                     % Resolve the parent image used to validate the request and locate its
                     % data.
                     image = object.Parent;
@@ -2769,7 +1934,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
                     activeID = "";
 
                     if ~isempty(project.ActiveObject), activeID = project.ActiveObject.ID; end
-                    emitDialog("state",struct('ActiveID',activeID,'ID',object.ID, ...
+                    emit("state",struct('ActiveID',activeID,'ID',object.ID, ...
                         'Checked',ismember(object.ID,image.SelectedObjectIDs)));
             end
         end
@@ -2831,7 +1996,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
 
             data.(names(k)) = nodes;
         end
-        send("summaries",scalarText(data));
+        send("summaries",oops.app.html.scalarText(data));
     end
 
     function labelObjects(data)
@@ -2996,7 +2161,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
 
         if section == "metadata", value = metadata; else, value = properties; end
         nodes = oops.app.html.inspectorNodes(value);
-        send("inspector",scalarText(struct('Title',title,'Nodes',{nodes})));
+        send("inspector",oops.app.html.scalarText(struct('Title',title,'Nodes',{nodes})));
     end
 
     function openRecentProject(index)
@@ -3172,20 +2337,16 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
     function replaceProject(next)
     %REPLACEPROJECT Release outgoing state, listen to the new project, and publish its initial views.
 
-        releaseObjectStack();
+        renderer.reset();
+        paneGallery = [];
         displayReads = struct();
-        auxiliaryPlanes = auxiliaryPlanes([]);
-        auxiliaryImageID = "";
         imageLayers = [];
-        cropLayers = [];
-        cropBundle = [];
 
         if ownsProject, delete(project); end
         project = next;
         watchProjectState();
         ownsProject = true;
-        imageMask = emptyMask();
-        cropMask = emptyMask();
+        imageMask = oops.app.html.image.emptyMask();
         reconcile();
 
         % Resolve the settings object used by this operation.
@@ -3248,7 +2409,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
     function release(~,~)
     %RELEASE Detach listeners, release cached planes, and delete session-owned model handles.
 
-        releaseObjectStack();
+        renderer.releaseObjectStack();
         delete(subscription);
         delete(projectListeners);
         delete(appSettings);
@@ -3335,28 +2496,6 @@ function value = statusCell(value)
     end
 end
 
-function value = scalarText(value)
-%SCALARTEXT Preserve scalar strings in nested uihtml event data.
-
-    if isstring(value) && isscalar(value)
-        value = char(value);
-    elseif isstruct(value) && isscalar(value)
-        for name = string(fieldnames(value)).'
-            value.(name) = scalarText(value.(name));
-        end
-    elseif iscell(value)
-        value = cellfun(@scalarText,value,'UniformOutput',false);
-    end
-end
-
-function data = emptyFrame(request)
-%EMPTYFRAME Initialize the reply envelope before resolving a requested image or plot.
-
-    data = struct('Pane',request.pane,'Request',request.request,'Message',"",'Title',"", ...
-        'PNG',"",'Counts',[1 1 1],'Indices',[1 1 1],'Token',0, ...
-        'SourceSize',[],'Origin',[0 0],'LinkKey',"",'Plot',[],'PlotKey',"");
-end
-
 function out = items(values)
 %ITEMS Extract the stable IDs and display names needed by a list.
 
@@ -3393,16 +2532,6 @@ function data = workspaceSettings(settings)
         'ActiveColor','ActiveLineWidth','ShowActiveWhenSelected'});
 end
 
-function ids = toggleID(ids,id)
-%TOGGLEID Toggle a stable ID in the checked list while preserving existing order.
-
-    if ismember(id,ids)
-        ids(ids == id) = [];
-    else
-        ids(end+1,1) = id;
-    end
-end
-
 function out = presets()
 %PRESETS Convert view definitions to browser layout IDs and ordered pane sources.
 
@@ -3426,9 +2555,9 @@ function out = sources()
 
     images = oops.render.imageSources();
     ids = ["IntensityFit","MidlineScan","Scatterplot","Swarmplot","PolarHistogram", ...
-        "CropCorrected","CropOrder","CropMask","CropAzimuth"];
+        "CropCorrected","CropOrder","CropMask","CropAzimuth","ObjectGallery"];
     labels = ["Intensity fit","Midline scan","Scatterplot","Swarmplot","Polar histogram", ...
-        "Object corrected","Object order","Object mask","Object azimuth"];
+        "Object corrected","Object order","Object mask","Object azimuth","Object gallery"];
     out = [images,struct('ID',cellstr(ids),'Label',cellstr(labels))];
 end
 
@@ -3449,18 +2578,6 @@ function channels = displayChannels(project,image)
     ids = reshape(oops.model.internal.ids(channels),[],1);
     primary = reshape([channels.IsPrimary],[],1);
     channels = channels(primary | ismember(ids,auxiliaryIDs));
-end
-
-function plane = emptyPlane()
-%EMPTYPLANE Initialize one pane cache before it has a frame or source pixels.
-
-    plane = struct('Token',0,'Pixels',[],'Map',[],'Key',"",'ObjectRevision',0,'Frame',[],'CompositeInputs',[]);
-end
-
-function value = emptyMask()
-%EMPTYMASK Initialize the mask cache before it has an owner or encoded pixels.
-
-    value = struct('ID',"",'Mask',[],'Payload',[]);
 end
 
 function data = segmentationSnapshot(settings,image)

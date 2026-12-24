@@ -13,7 +13,7 @@ function [ids,count] = filterObjectIDs(images,filters)
 
         for filter = reshape(filters,1,[])
             % One measurement value per object for the property in the current filter.
-            values = oops.app.objects.objectValues(objects,string(filter.Property));
+            values = oops.analysis.objectValues(objects,string(filter.Property));
 
             % Compare the measurement column to the filter threshold to produce the next logical mask.
             switch string(filter.Operator)

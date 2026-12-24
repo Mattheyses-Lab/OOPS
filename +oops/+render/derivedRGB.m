@@ -56,7 +56,6 @@ end
 function rgb = applyMap(values,map)
 %APPLYMAP Convert unit scalar values to an RGB image through a lookup table.
 
-indices = 1+round(values.*(size(map,1)-1));
-indices = min(max(indices,1),size(map,1));
+indices = oops.render.displayIndices(values,[],size(map,1));
 rgb = reshape(map(indices(:),:),size(values,1),size(values,2),3);
 end

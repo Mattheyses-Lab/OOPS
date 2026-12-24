@@ -1,3 +1,7 @@
+% Object-Oriented Polarization Software (OOPS)
+% Copyright (C) 2026 William Dean
+% SPDX-License-Identifier: GPL-3.0-or-later
+
 function values = objectValues(members,property)
 %OBJECTVALUES Read scalar object and auxiliary measurements uniformly.
 

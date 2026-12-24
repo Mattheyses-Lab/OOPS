@@ -19,21 +19,21 @@ switch type
     case "average-intensity"
         values = oops.analysis.Analyzer.ensureAverageIntensity(image);
         limits = primaryLimits(image,scaling,autoMethod);
-        map = primaryMap(image,settings);
+        map = oops.render.channelMap(image.PrimaryChannel,settings.Display.IntensityColorMode);
         rgb = applyMap(values,limits,map);
     case "mask"
-        rgb = applyMap(image.Mask,[0 1],domainMap(settings,"Mask"));
+        rgb = applyMap(image.Mask,[0 1],oops.render.domainMap(settings,"Mask"));
     case "order"
         limits = orderLimits(image,scaling,autoMethod);
-        rgb = applyMap(image.Order,limits,domainMap(settings,"Order"));
+        rgb = applyMap(image.Order,limits,oops.render.domainMap(settings,"Order"));
     case "azimuth"
         % Axial orientation is always mapped over one 180-degree cycle.
         axial = mod(image.Azimuth,pi)./pi;
-        rgb = applyMap(axial,[0 1],domainMap(settings,"Azimuth"));
+        rgb = applyMap(axial,[0 1],oops.render.domainMap(settings,"Azimuth"));
     case "auxiliary"
         values = assignment.getPlane();
         limits = auxiliaryLimits(assignment,values,scaling,autoMethod);
-        rgb = applyMap(values,limits,channelMap(channel,settings));
+        rgb = applyMap(values,limits,oops.render.channelMap(channel,settings.Display.IntensityColorMode));
     case "channels"
         project = image.Parent.Parent;
         definitions = project.Channels.Channels;
@@ -119,46 +119,7 @@ if any(~isfinite(limits)) || limits(2) <= limits(1)
 end
 end
 
-function map = primaryMap(image,settings)
-if isempty(image.PrimaryChannel)
-    map = gray(256);
-elseif settings.Display.IntensityColorMode == "luts"
-    map = matlabx.colors.maps.Registry.map( ...
-        image.PrimaryChannel.Colormap,image.PrimaryChannel.ColormapCategory);
-else
-    map = colorRamp(image.PrimaryChannel.Color);
-end
-end
-
-function map = channelMap(channel,settings)
-if settings.Display.IntensityColorMode == "luts"
-    map = matlabx.colors.maps.Registry.map(channel.Colormap,channel.ColormapCategory);
-else
-    map = colorRamp(channel.Color);
-end
-end
-
-function map = domainMap(settings,domain)
-if settings.Display.(domain+"ColorMode") == "luts"
-    if domain == "Azimuth"
-        map = oops.render.azimuthImageColormap(settings.Colormaps);
-    else
-        map = oops.render.colormap(settings.Colormaps,domain);
-    end
-else
-    map = colorRamp(settings.Colormaps.(domain+"Color"));
-end
-end
-
-function map = colorRamp(color)
-[~,rgb] = matlabx.image.normalizeComponentColor(color);
-map = linspace(0,1,256)'.*rgb;
-end
-
 function rgb = applyMap(values,limits,map)
-scaled = (double(values)-limits(1))./(limits(2)-limits(1));
-scaled(~isfinite(scaled)) = 0;
-scaled = min(max(scaled,0),1);
-indices = 1+round(scaled.*(size(map,1)-1));
+indices = oops.render.displayIndices(values,limits,size(map,1));
 rgb = reshape(map(indices(:),:),size(values,1),size(values,2),3);
 end

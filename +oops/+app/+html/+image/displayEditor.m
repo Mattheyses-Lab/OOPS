@@ -58,8 +58,7 @@ function result = displayEditor(project,request,readAuxiliaryPlane)
         style = request.value;
 
         if string(style.Mode) == "colors"
-            [~,rgb] = matlabx.image.normalizeComponentColor(string(style.Color));
-            map = linspace(0,1,256).'*rgb;
+            map = oops.render.colorRamp(string(style.Color));
         elseif domain == "Azimuth"
             % Resolve the cyclic azimuth LUT through a temporary configuration so the current
             % project map is preserved.
