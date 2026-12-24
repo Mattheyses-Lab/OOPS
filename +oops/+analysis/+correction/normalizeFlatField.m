@@ -25,6 +25,7 @@ end
 
 % Preserve relative sensitivity between analyzer angles by using one scale.
 average = total/numel(stacks);
+% Largest mean response over all pixels and angles, used as the common divisor.
 peak = max(average,[],'all');
 
 if peak <= 0

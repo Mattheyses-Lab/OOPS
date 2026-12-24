@@ -251,7 +251,7 @@ end
 function validateChannels(image,assignments)
 classes = strings(numel(assignments)+1,1);
 sizes = zeros(numel(assignments)+1,2);
-[~,primaryClass] = oops.analysis.detectorRange(image.Input);
+[~,primaryClass] = oops.io.detectorRange(image.Input);
 classes(1) = primaryClass;
 sizes(1,:) = [image.Input.SizeY image.Input.SizeX];
 for k = 1:numel(assignments)

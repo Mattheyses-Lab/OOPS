@@ -13,7 +13,7 @@ arguments
 end
 
 % Storage class shared by the four polarization input planes.
-[~,className] = oops.analysis.detectorRange(image.Input);
+[~,className] = oops.io.detectorRange(image.Input);
 
 if startsWith(className,"uint") || startsWith(className,"int") || className == "logical"
     values = round(values);

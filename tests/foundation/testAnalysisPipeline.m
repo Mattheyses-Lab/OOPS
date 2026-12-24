@@ -84,8 +84,8 @@ legacyFlat = legacyAverage/max(legacyAverage,[],'all');
 raw = reshape(101:108,1,2,4);
 legacyCorrected = raw./legacyFlat;
 
-actualFlat = oops.analysis.normalizeCalibration(calibrations);
-actualCorrected = oops.analysis.flatFieldCorrection(raw,actualFlat);
+actualFlat = oops.analysis.correction.buildCalibration(calibrations);
+actualCorrected = oops.analysis.correction.apply(raw,actualFlat);
 
 t.verifyEqual(actualFlat,legacyFlat);
 t.verifyEqual(actualCorrected,legacyCorrected);
@@ -107,7 +107,7 @@ oops.analysis.Analyzer.assignCalibrations(p,g,cal.ID);
 analytical = oops.analysis.Analyzer.correctedStack(image);
 t.verifyClass(analytical,'double');
 t.verifyEqual(analytical(1,1,:),repmat(100000,1,1,4));
-[limits,className] = oops.analysis.detectorRange(image.Input);
+[limits,className] = oops.io.detectorRange(image.Input);
 t.verifyEqual(className,"uint16");
 t.verifyEqual(limits,[0 65535]);
 

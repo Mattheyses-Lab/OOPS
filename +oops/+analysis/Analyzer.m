@@ -22,13 +22,15 @@ classdef Analyzer
         function corrected = flatField(stack,calibration)
         %FLATFIELD Delegate the numerical correction algorithm.
 
-            corrected = oops.analysis.flatFieldCorrection(stack,calibration);
+            corrected = oops.analysis.correction.apply(stack,calibration);
         end
 
         function [order,azimuth] = orderOrientation(stack)
         %ORDERORIENTATION Delegate four-angle FPM analysis.
 
-            [order,azimuth] = oops.analysis.fpm(stack);
+            result = oops.analysis.polarization.analyze(stack);
+            order = result.Order;
+            azimuth = result.Azimuth;
         end
 
         function [mask,lists,diagnostics] = segment(average,settings)
@@ -81,7 +83,7 @@ classdef Analyzer
                 item = oops.model.internal.resolve(project.Calibrations,ids(k));
                 oops.runtime.updateProgress(opts.Progress, ...
                     sprintf('Calibration %d/%d: %s\nReading flat-field input...',k,numel(ids),item.Name),[]);
-                stacks{k} = oops.analysis.readStack(item.Input);
+                stacks{k} = oops.io.readStack(item.Input);
 
                 if k > 1 && ~isequal(size(stacks{k}),size(stacks{1}))
                     error('oops:analysis:CalibrationSizeMismatch','Calibration stacks must have identical dimensions.');
@@ -90,7 +92,7 @@ classdef Analyzer
             end
 
             oops.runtime.updateProgress(opts.Progress,"Computing flat field...",[]);
-            flat = oops.analysis.normalizeCalibration(stacks);
+            flat = oops.analysis.correction.buildCalibration(stacks);
             project.CacheManager.putCalibration(ids,flat);
             oops.Log.INFO("Flat-field computation complete.");
         end
@@ -276,7 +278,7 @@ classdef Analyzer
             end
 
             if isempty(ids)
-                corrected = oops.analysis.readStack(image.Input);
+                corrected = oops.io.readStack(image.Input);
                 image.Parent.Parent.CacheManager.putCorrected(image.ID,ids,corrected);
                 return;
             end
@@ -291,7 +293,7 @@ classdef Analyzer
             oops.analysis.Analyzer.validateCalibrationSize(image,flat);
 
             % Raw detector frames promoted by readStack before numerical correction.
-            stack = oops.analysis.readStack(image.Input);
+            stack = oops.io.readStack(image.Input);
             corrected = oops.analysis.Analyzer.flatField(stack,flat);
             oops.analysis.Analyzer.warnOutsideDetectorRange(image,corrected);
             image.Parent.Parent.CacheManager.putCorrected(image.ID,ids,corrected);
@@ -577,7 +579,7 @@ classdef Analyzer
         %WARNOUTSIDEDETECTORRANGE Report finite corrected values beyond input range.
 
             % Integer detector range inferred from the four raw input planes.
-            [limits,className] = oops.analysis.detectorRange(image.Input);
+            [limits,className] = oops.io.detectorRange(image.Input);
 
             if isempty(limits)
                 return;
@@ -615,7 +617,7 @@ classdef Analyzer
                 oops.Log.WARN("No calibration assigned to " + image.Parent.Name + "; analyzing raw input for " + image.Name + ".");
 
                 % Numeric input used for analysis, selected from raw or current corrected data.
-                stack = oops.analysis.readStack(image.Input);
+                stack = oops.io.readStack(image.Input);
 
                 if ~image.CorrectionProvenance.matchesAssignments(strings(0,1))
                     image.setCorrectionResults(mean(stack,3),strings(0,1));

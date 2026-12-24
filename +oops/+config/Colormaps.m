@@ -236,9 +236,9 @@ classdef Colormaps < handle
     methods (Access=private)
 
         function setColor(obj,name,value)
-        %SETCOLOR Normalize an ImageAxes component color before storage.
+        %SETCOLOR Normalize a component color before storage.
 
-            value = string(matlabx.ui.axes.ImageAxes.canonicalComponentColorName(value));
+            value = matlabx.image.normalizeComponentColor(value);
             obj.setValue(name,value);
         end
 

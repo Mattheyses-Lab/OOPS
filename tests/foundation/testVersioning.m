@@ -3,13 +3,13 @@
 % SPDX-License-Identifier: GPL-3.0-or-later
 
 function tests = testVersioning
-%TESTVERSIONING Verify independent generations, migration scope, and safe persistence.
+%TESTVERSIONING Verify independent generations, schema validation, and safe persistence.
 tests = functiontests(localfunctions);
 end
 function setupOnce(t)
 root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
 t.applyFixture(matlab.unittest.fixtures.PathFixture(root));
-oops.setup.run(BioFormats=false); logger = oops.Log.get(); logger.PrintToCommandWindow = false;
+oops.setup.setupSearchPath(); oops.setup.matlabx(BioFormats=false); logger = oops.Log.get(); logger.PrintToCommandWindow = false;
 end
 function setup(t)
 folder = tempname; mkdir(folder); t.TestData.Folder = folder;
@@ -40,57 +40,45 @@ t.verifyEqual(oops.Info.Version,"2.0.0");
 p = oops.model.Project(); projectCleaner = onCleanup(@() delete(p));
 t.verifyEqual(p.Version,oops.Info.Version); t.verifyEqual(p.SchemaVersion,oops.Info.ProjectSchemaVersion);
 end
-function testSchemaPreservesIntentAndFillsMissingFields(t)
-S = oldSnapshot(); S = rmfield(S,'View');
-S.Display = rmfield(S.Display,'AutoScaleDisplayOrder');
-[S,migrated] = oops.config.Settings.migrate(S);
-t.verifyTrue(migrated); t.verifyEqual(S.Segmentation.MinimumArea,42);
-t.verifyFalse(S.Display.KeepAutoDisplayIntensity); t.verifyTrue(S.Display.KeepAutoDisplayOrder);
-t.verifyEqual(string(S.SettingsSchemaVersion),oops.Info.SettingsSchemaVersion);
-t.verifyEqual(string(S.FactoryDefaultsVersion),"0.3.0");
-t.verifyEqual(string(S.View.LeftSource),"Input");
-s = oops.config.Settings(); cleaner = onCleanup(@() delete(s)); s.fromStruct(S);
-t.verifyEqual(s.Segmentation.MinimumArea,42); t.verifyFalse(s.Display.KeepAutoDisplayIntensity);
+function testRecognizedFieldsAndConstructorDefaults(t)
+s = oops.config.Settings(); cleaner = onCleanup(@() delete(s));
+S = struct('SettingsSchemaVersion',oops.Info.SettingsSchemaVersion, ...
+    'Segmentation',struct('MinimumArea',42,'RetiredSetting',true), ...
+    'Display',struct('RetiredToggle',true), ...
+    'Theme',struct('ThemeID',"midnight"),'RetiredDomain',struct('Value',1));
+s.fromStruct(S);
+t.verifyEqual(s.Segmentation.MinimumArea,42);
+t.verifyEqual(s.Display.KeepAutoDisplayIntensity,false);
+t.verifyEqual(s.Theme.ThemeID,"midnight");
+t.verifyEqual(s.Theme.Overrides,struct());
 end
-function testMissingVersionFieldsAndOldColormapCategory(t)
-S = struct('Colormaps',struct('Intensity','gray','Order','parula','Azimuth','hsv','Category','MATLAB'));
-[S,migrated] = oops.config.Settings.migrate(S);
-t.verifyTrue(migrated); t.verifyFalse(isfield(S.Colormaps,'Category'));
-t.verifyEqual(string(S.Colormaps.IntensityCategory),"MATLAB");
-t.verifyEqual(string(S.Colormaps.OrderCategory),"MATLAB");
-t.verifyEqual(string(S.FactoryDefaultsVersion),"0.0.0");
-end
-function testFactoryDefaultsAreSeparateAndIdempotent(t)
-S = oldSnapshot(); [schema,~] = oops.config.Settings.migrate(S);
-[factory,migrated] = oops.config.Settings.migrate(S,ApplyFactoryDefaults=true);
-defaults = oops.config.Settings(); cleaner = onCleanup(@() delete(defaults));
-t.verifyTrue(migrated); t.verifyEqual(schema.Segmentation.MinimumArea,42);
-t.verifyEqual(factory.Segmentation.MinimumArea,defaults.Segmentation.MinimumArea);
-t.verifyTrue(factory.Display.KeepAutoDisplayIntensity);
-t.verifyEqual(string(factory.IO.DefaultFolder),"images/μ");
-t.verifyEqual(string(factory.FactoryDefaultsVersion),oops.Info.FactoryDefaultsVersion);
-[again,changed] = oops.config.Settings.migrate(factory,ApplyFactoryDefaults=true);
-t.verifyFalse(changed); t.verifyEqual(again,factory);
-end
-function testLoadPersistsMigrationAndBacksUpDefaults(t)
-file = fullfile(t.TestData.Folder,'settings.json'); original = jsonencode(oldSnapshot());
-write(file,original); s = oops.config.Settings.load(file); cleaner = onCleanup(@() delete(s));
-saved = jsondecode(fileread(file));
-t.verifyEqual(string(saved.SettingsSchemaVersion),oops.Info.SettingsSchemaVersion);
-t.verifyEqual(string(saved.FactoryDefaultsVersion),oops.Info.FactoryDefaultsVersion);
-t.verifyEqual(s.IO.DefaultFolder,"images/μ");
-backup = string(file)+".before-"+oops.Info.FactoryDefaultsVersion+".bak";
-t.verifyEqual(fileread(backup),original);
-s.Segmentation.MinimumArea = 77; s.save(file);
+function testLoadDoesNotRewriteSettings(t)
+file = fullfile(t.TestData.Folder,'settings.json');
+S = struct('SettingsSchemaVersion',oops.Info.SettingsSchemaVersion, ...
+    'FactoryDefaultsVersion',"0.3.0",'Segmentation',struct('MinimumArea',42));
+original = jsonencode(S);
+write(file,original);
+s = oops.config.Settings.load(file); cleaner = onCleanup(@() delete(s));
+t.verifyEqual(s.Segmentation.MinimumArea,42);
+t.verifyEqual(fileread(file),original);
+t.verifyEmpty(dir(fullfile(t.TestData.Folder,'*.bak')));
+s.Segmentation.MinimumArea = 77;
+s.save(file);
 again = oops.config.Settings.load(file); otherCleaner = onCleanup(@() delete(again));
-t.verifyEqual(again.Segmentation.MinimumArea,77);
-t.verifyEqual(fileread(backup),original,'Later loads must not overwrite the original backup.');
+t.verifyEqual(again.toStruct(),s.toStruct());
+end
+function testMissingAndOlderSchemasAreRejected(t)
+s = oops.config.Settings(); cleaner = onCleanup(@() delete(s));
+t.verifyError(@() s.fromStruct(struct()),'oops:config:IncompatibleSchema');
+S = s.toStruct();
+S.SettingsSchemaVersion = "1.9.0";
+t.verifyError(@() s.fromStruct(S),'oops:config:IncompatibleSchema');
 end
 function testFutureSchemaCannotRewriteAFile(t)
 s = oops.config.Settings(); cleaner = onCleanup(@() delete(s)); S = s.toStruct();
 S.SettingsSchemaVersion = '9.0.0'; file = fullfile(t.TestData.Folder,'future.json');
 original = jsonencode(S); write(file,original);
-t.verifyError(@() oops.config.Settings.load(file),'oops:config:NewerSchema');
+t.verifyError(@() oops.config.Settings.load(file),'oops:config:IncompatibleSchema');
 t.verifyEqual(fileread(file),original);
 end
 function testFutureFactoryDefaultsCannotRewriteAppSettings(t)
@@ -101,17 +89,6 @@ t.verifyError(@() oops.config.Settings.load(file),'oops:config:NewerFactoryDefau
 t.verifyEqual(fileread(file),original);
 % Embedded snapshots keep their explicit values regardless of factory generation.
 s.fromStruct(S); t.verifyEqual(s.Segmentation.MinimumArea,S.Segmentation.MinimumArea);
-end
-function S = oldSnapshot()
-s = oops.config.Settings(); cleaner = onCleanup(@() delete(s));
-s.Segmentation.MinimumArea = 42; s.Display.KeepAutoDisplayIntensity = false;
-s.IO.DefaultFolder = "images/μ"; S = s.toStruct();
-S.Display.AutoScaleDisplayIntensity = S.Display.KeepAutoDisplayIntensity;
-S.Display.AutoScaleDisplayOrder = S.Display.KeepAutoDisplayOrder;
-S.Display = rmfield(S.Display,{'KeepAutoDisplayIntensity','KeepAutoDisplayOrder', ...
-    'LockDisplayIntensity','LockDisplayOrder', ...
-    'LockedDisplayRangeIntensity','LockedDisplayRangeOrder'});
-S.Version = '0.3.0'; S.SettingsSchemaVersion = '0.3.0'; S.FactoryDefaultsVersion = '0.3.0';
 end
 function write(file,contents)
 fid = fopen(file,'w','n','UTF-8'); cleaner = onCleanup(@() fclose(fid)); fprintf(fid,'%s',contents);

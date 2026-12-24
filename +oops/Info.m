@@ -11,19 +11,16 @@ classdef Info
         MainFigureTag (1,:) char = 'oops.main'
 
         % Bump only when launch must repeat setup, dependency initialization,
-        % UI calibration, or installation/settings migration checks.
+        % or installation checks.
         RequiredSetupVersion (1,1) string = "2.0.0"
 
-        % Shape/meaning of settings snapshots. Schema migration preserves user
-        % values and applies equally to app settings and project snapshots.
+        % Shape and meaning of app settings and embedded project settings.
         SettingsSchemaVersion (1,1) string = "2.0.0"
 
-        % Intentional updates to app-level defaults during development. These
-        % updates never reset settings passed to a project through fromStruct.
+        % Generation of the application constructor defaults.
         FactoryDefaultsVersion (1,1) string = "2.0.0"
 
-        % Project layout is independent of release/default generations. Project
-        % file serialization will use this marker when persistence is added.
+        % Saved project layout, independent of settings and release versions.
         ProjectSchemaVersion (1,1) string = "2.0.0"
     end
 end

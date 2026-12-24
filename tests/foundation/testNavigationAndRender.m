@@ -91,7 +91,7 @@ image = p.Groups(1).Images(1); s = p.Settings;
 t.verifyEqual(data,image.Input); t.verifyTrue(info.Available);
 [data,info] = oops.render.source(image,"Corrected",s);
 t.verifyTrue(info.Available); t.verifyEqual(data.NumComponents,4);
-stack = oops.analysis.readStack(image.Input);
+stack = oops.io.readStack(image.Input);
 t.verifyEqual(data.getPlane(4,1,1),stack(:,:,4));
 [data,info] = oops.render.source(image,"Order",s);
 t.verifyEmpty(data); t.verifyFalse(info.Available);
@@ -105,7 +105,7 @@ p = oops.model.Project(); cleaner = onCleanup(@() delete(p));
 group = p.addGroup("Time series");
 raw = reshape(1:(10*12*4),10,12,1,1,4);
 image = group.addImage(matlabx.image.Image5D.fromComponents(raw),"Image");
-values = oops.analysis.readStack(image.Input);
+values = oops.io.readStack(image.Input);
 values = values(2:6,3:9,:);
 
 data = oops.render.polarizationStack(image,values);
@@ -155,29 +155,13 @@ for name = ["IntensityWeightedOrder","IntensityWeightedAzimuth", ...
 end
 end
 
-function testViewSourcesKeepStableIDsSeparateFromLabels(t)
-%TESTVIEWSOURCESKEEPSTABLEIDSSEPARATEFROMLABELS Persist IDs and present labels.
-
-view = oops.config.View();
-cleaner = onCleanup(@() delete(view)); %#ok<NASGU>
-view.LeftSource = "AverageIntensity";
-view.RightSource = "AzimuthOrderIntensityHSV";
-
-snapshot = view.toStruct();
-t.verifyEqual(snapshot.LeftSource,"AverageIntensity");
-t.verifyEqual(snapshot.RightSource,"AzimuthOrderIntensityHSV");
-t.verifyEqual(oops.config.View.sourceLabels(snapshot.LeftSource), ...
-    "Average intensity");
-t.verifyEqual(oops.config.View.sourceLabels(snapshot.RightSource), ...
-    "Azimuth–order–intensity HSV");
-t.verifyError(@() assignLeftSource(view,"Average intensity"), ...
-    'oops:config:InvalidViewSource');
-end
-
-function assignLeftSource(view,value)
-%ASSIGNLEFTSOURCE Exercise the dependent-property setter from a function handle.
-
-view.LeftSource = value;
+function testImageSourcesKeepStableIDsSeparateFromLabels(t)
+definitions = oops.render.imageSources();
+ids = string({definitions.ID});
+labels = string({definitions.Label});
+t.verifyEqual(numel(unique(ids)),numel(ids));
+t.verifyEqual(labels(ids == "AverageIntensity"),"Average intensity");
+t.verifyEqual(labels(ids == "AzimuthOrderIntensityHSV"),"Azimuth–order–intensity HSV");
 end
 
 function p = project()

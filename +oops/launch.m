@@ -2,44 +2,24 @@
 % Copyright (C) 2026 William Dean
 % SPDX-License-Identifier: GPL-3.0-or-later
 
-function gui = launch(opts)
-%LAUNCH Open OOPS, or focus the existing main window like DesmoSTORM.
-% With an output, return the controller for programmatic work with its project.
+function fig = launch(opts)
+%LAUNCH Open the OOPS workspace or focus the existing main window.
+% Provide Project or File to start with specific project data.
 
-arguments
-    opts.Visible (1,1) matlab.lang.OnOffSwitchState = 'on'
-end
-try
+    arguments
+        opts.Project oops.model.Project = oops.model.Project.empty()
+        opts.File (1,1) string = ""
+        opts.Visible (1,1) matlab.lang.OnOffSwitchState = "on"
+    end
 
-    if oops.app.hasMainFigure()
-        oops.app.focusMainFigure();
-
-        % Existing main figure, if one is already registered.
-        fig = oops.app.getMainFigure();
-
-        % Controller for the newly launched application window.
-        gui = fig.UserData;
+    fig = oops.app.window.getMainFigure();
+    if ~isempty(fig)
+        if ~isempty(opts.Project) || opts.File ~= ""
+            error('oops:app:AlreadyOpen','Close the current workspace before launching another project.');
+        end
+        oops.app.window.focusMainFigure();
         return;
     end
 
-    oops.setup.setupSearchPath();
-
-    % Setup generation stored in preferences for this MATLAB installation.
-    current = oops.Preferences.get("SetupVersion","0.0.0");
-
-    if oops.Version.compare(current,oops.Info.RequiredSetupVersion) < 0
-        oops.setup.run(UI=true);
-        % Mark only successful setup; a failed migration is retried next launch.
-        oops.Preferences.set("SetupVersion",oops.Info.RequiredSetupVersion);
-    else
-        % MATLAB paths and the Java class path are session-local. Restore them
-        % even when a previous session completed the required setup generation.
-        oops.setup.matlabx(UI=true);
-    end
-
-    gui = oops.app.GUI(Visible=opts.Visible);
-catch ME
-    oops.Log.EXCEPTION(ME);
-    rethrow(ME);
-end
+    fig = oops.app.html.launch(Project=opts.Project,File=opts.File,Visible=opts.Visible);
 end

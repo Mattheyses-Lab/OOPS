@@ -5,8 +5,11 @@ function [planes,parameters] = derivedVisualizationInputs(image,sourceID,setting
     if isempty(intensityLimits)
         intensityLimits = oops.render.displayLimits(image,"Intensity",settings);
     end
+    % Full-resolution source arrays used by both the MATLAB and browser renderers.
+    % Fill only the order and azimuth inputs that the requested composite consumes.
     planes = struct('Intensity',oops.analysis.Analyzer.ensureAverageIntensity(image), ...
         'Order',[],'Azimuth',[]);
+    % Display limits and optional RGB lookup table passed separately from the source pixels.
     parameters = struct('IntensityLimits',intensityLimits, ...
         'OrderLimits',[],'Map',[]);
     if sourceID ~= "IntensityWeightedAzimuth"
@@ -29,6 +32,7 @@ function map = displayMap(settings,domain)
 if settings.Display.(domain+"ColorMode") == "luts"
     map = oops.render.colormap(settings.Colormaps,domain);
 else
+    % Unit RGB triplet for the channel color. Multiply it by a linear ramp from black.
     [~,rgb] = matlabx.image.normalizeComponentColor( ...
         settings.Colormaps.(domain+"Color"));
     map = linspace(0,1,256)'.*rgb;

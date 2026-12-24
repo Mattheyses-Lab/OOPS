@@ -11,7 +11,7 @@ arguments
 end
 
 % Integer detector bounds are empty when the source uses floating-point storage.
-[limits,~] = oops.analysis.detectorRange(image.Input);
+[limits,~] = oops.io.detectorRange(image.Input);
 
 if isempty(limits)
     return;

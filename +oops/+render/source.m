@@ -3,7 +3,7 @@
 % SPDX-License-Identifier: GPL-3.0-or-later
 
 function [data,info] = source(image,sourceID,settings,opts)
-%SOURCE Wrap numerical sources for ImageAxes/exports without changing model data.
+%SOURCE Wrap numerical sources for display and export without changing model data.
 % Azimuth remains scalar degrees with a cyclic LUT so inspection reports angles.
 
 arguments
@@ -21,11 +21,12 @@ if ~isempty(image)
     imageLabel = image.Name;
 end
 
-if ~ismember(sourceID,oops.config.View.sources())
+definitions = oops.render.imageSources();
+index = find(strcmp({definitions.ID},sourceID),1);
+if isempty(index)
     error('oops:render:UnknownSource','Unknown image source: %s',sourceID);
 end
-
-label = oops.config.View.sourceLabels(sourceID);
+label = string(definitions(index).Label);
 oops.Log.DEBUG("Resolving display source '" + sourceID + "' for image '" + imageLabel + "'.");
 traceGuard = onCleanup(@() logSourceTiming(sourceID,imageLabel,started)); %#ok<NASGU>
 
@@ -159,7 +160,7 @@ try
         % Limit integer display copies to their representable detector range.
         % The percentile-derived limits otherwise remain unchanged.
         if ismember(sourceID,["Corrected","AverageIntensity"])
-            [detectorLimits,~] = oops.analysis.detectorRange(image.Input);
+            [detectorLimits,~] = oops.io.detectorRange(image.Input);
 
             if ~isempty(detectorLimits)
                 info.CLim = [max(info.CLim(1),detectorLimits(1)) ...
@@ -365,7 +366,7 @@ function [data,info] = channels(image,settings,readPlane)
 
     data = matlabx.image.Image5D.fromComponents(planes,Names=names);
 
-    % ImageAxes initializes exact composite colors from component metadata.
+    % Composite display uses the configured component colors.
     for k = 1:count
         data.Components(k).Color = metadataColors{k};
     end

@@ -5,6 +5,7 @@
 function result = fourAngleStokes(stack,~)
 %FOURANGLESTOKES Calculate modulation order and axial azimuth from four planes.
 
+% Stack is Y-by-X-by-4 with the third dimension ordered 0°, 45°, 90°, 135°.
 validateattributes(stack,{'double'},{'real'});
 
 if any(stack < 0,'all')
@@ -20,12 +21,14 @@ s0 = sum(stack,3)/2;
 
 % Linear-polarization Stokes parameters for the two orthogonal angle pairs.
 s1 = stack(:,:,1)-stack(:,:,3);
+% Difference between the 45° and 135° intensities. S1 above uses 0° and 90°.
 s2 = stack(:,:,2)-stack(:,:,4);
 
 % Pixels with four finite intensities and a positive total signal.
 valid = all(isfinite(stack),3) & s0 > 0;
 
 % Normalized components are NaN wherever polarization is undefined.
+% One array per orthogonal component, containing S1/S0 and S2/S0 at valid pixels.
 normalizedS1 = nan(size(s0));
 normalizedS2 = normalizedS1;
 normalizedS1(valid) = s1(valid)./s0(valid);
@@ -36,6 +39,7 @@ order = min(max(hypot(normalizedS1,normalizedS2),0),1);
 order(~valid) = NaN;
 
 % Axial angle obtained by halving the modulation phase.
+% Angles are in radians. Leave the orientation undefined where modulation is zero.
 azimuth = .5*atan2(normalizedS2,normalizedS1);
 azimuth(order == 0) = NaN;
 

@@ -12,7 +12,9 @@ arguments
         oops.analysis.correction.Parameters()
 end
 
+% Catalog entry containing the function handles used by this correction recipe.
 definition = oops.analysis.correction.algorithms(parameters.Algorithm);
+% Corrected intensities with the same pixel and angle positions as the raw stack.
 corrected = definition.RunFcn(stack,model,parameters.Values);
 validateattributes(corrected,{'double'}, ...
     {'real','size',size(stack)});

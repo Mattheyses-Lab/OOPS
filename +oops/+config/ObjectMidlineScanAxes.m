@@ -31,27 +31,49 @@ classdef ObjectMidlineScanAxes < handle
     end
 
     properties (Dependent)
+        % RGB override for the outer plot canvas, empty for the renderer default.
         BackgroundColor
+        % RGB override for the surface behind the plot data, empty for the renderer default.
         AxesColor
+        % RGB override for axes lines and text, empty for the renderer default.
         ForegroundColor
+        % Font family used for the axes text.
         FontName
+        % Unit for the tick, label, and title font sizes.
         FontUnits
+        % Font size for tick labels.
         FontSize
+        % Explicit font size for axis labels.
         LabelFontSize
+        % Explicit font size for the plot title.
         TitleFontSize
+        % Whether the plot title is displayed.
         TitleVisible
+        % Whether grid lines are requested.
         GridVisible
+        % Whether an outline is drawn around the plot area.
         BoxVisible
+        % Stroke width for the axis lines.
         AxisLineWidth
+        % Pair of tick-length settings in the axes property format.
         TickLength
+        % Direction of tick marks relative to each axes line.
         TickDirection
+        % Manual [minimum maximum] range for X, empty for automatic limits.
         XLimits
+        % Manual [minimum maximum] range for primary Y, empty for automatic limits.
         YLimits
+        % Manual [minimum maximum] range for secondary Y, empty for automatic limits.
         RightYLimits
+        % RGB override for the primary Y axis, empty to inherit the foreground color.
         LeftYColor
+        % RGB override for the secondary Y axis, empty to inherit the foreground color.
         RightYColor
+        % Spacing between X ticks in axis units, empty for automatic spacing.
         XTickInterval
+        % Spacing between primary Y ticks in axis units, empty for automatic spacing.
         YTickInterval
+        % Explicit legend visibility or the plot renderer’s default policy.
         LegendVisible
     end
 

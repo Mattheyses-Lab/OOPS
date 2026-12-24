@@ -11,6 +11,7 @@ arguments
         oops.analysis.correction.Parameters()
 end
 
+% Catalog entry containing the function handles used by this correction recipe.
 definition = oops.analysis.correction.algorithms(parameters.Algorithm);
 
 if isempty(definition.BuildFcn)
@@ -18,5 +19,6 @@ if isempty(definition.BuildFcn)
     return;
 end
 
+% Prepared calibration data passed to the recipe’s correction function for each image.
 model = definition.BuildFcn(stacks,parameters.Values);
 end

@@ -4,5 +4,5 @@
 
 function fig = OOPS()
 %OOPS Open the OOPS HTML workspace.
-    fig = oops.app.html.launch();
+    fig = oops.launch();
 end

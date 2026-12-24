@@ -10,11 +10,15 @@ function reference = sourceReference(input,projectFolder)
         error('oops:project:MemorySource','Project files require file-backed image inputs.');
     end
 
+    % Absolute path to the backing image file.
     path = string(input.Source.FilePath);
+    % Directory entry supplying the filename, byte count, and modification timestamp.
     info = dir(path);
+    % Path relative to the project folder, recorded for sources inside that folder.
     relative = "";
 
     if projectFolder ~= ""
+        % Project folder with its ending separator, so similarly named sibling folders do not match.
         prefix = string(projectFolder) + filesep;
 
         if startsWith(path,prefix)
@@ -23,6 +27,7 @@ function reference = sourceReference(input,projectFolder)
 
     end
 
+    % Metadata saved in the project for reopening or locating this image series.
     reference = struct( ...
         'AbsolutePath',path, ...
         'RelativePath',relative, ...

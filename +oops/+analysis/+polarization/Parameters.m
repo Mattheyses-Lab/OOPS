@@ -20,19 +20,24 @@ classdef Parameters
                 values (1,1) struct = struct()
             end
 
+            % Catalog entry for the selected algorithm, including its parameter definitions.
             definition = oops.analysis.polarization.algorithms(algorithm);
+            % Names of the fields accepted in the supplied values struct.
             allowed = strings(0,1);
+            % Parameter struct passed to the calculation, filled with defaults and then overrides.
             resolved = struct();
 
             if ~isempty(definition.ParameterDefinitions)
                 allowed = [definition.ParameterDefinitions.Name]';
 
                 for k = 1:numel(definition.ParameterDefinitions)
+                    % Definition of the field whose default is copied into the recipe.
                     parameter = definition.ParameterDefinitions(k);
                     resolved.(parameter.Name) = parameter.Default;
                 end
             end
 
+            % Field names present in the caller’s overrides. Reject unknown names before copying them.
             supplied = string(fieldnames(values));
 
             if any(~ismember(supplied,allowed))

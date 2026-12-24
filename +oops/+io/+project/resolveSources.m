@@ -8,15 +8,20 @@ function resolved = resolveSources(snapshot,projectFolder,searchRoot,opts)
         opts.Progress = []
     end
 
+    % Resolved paths indexed like the project snapshot, plus the list of relinked sources.
     resolved = struct( ...
         'Calibrations',strings(numel(snapshot.Calibrations),1), ...
         'Images',{cell(numel(snapshot.Groups),1)}, ...
         'AuxiliaryChannels',{cell(numel(snapshot.Groups),1)}, ...
         'Relinked',struct('Kind',{},'OriginalPath',{},'ResolvedPath',{}));
+    % Descriptions of missing or ambiguous sources collected for a single preflight error.
     problems = strings(0,1);
+    % Table of directory entries shared by all lookups when a relocation folder is provided.
     searchIndex = struct.empty(0,1);
 
+    % Number of primary image sources to check.
     imageCount = 0;
+    % Number of auxiliary assignments to check, counting each reference separately.
     auxiliaryCount = 0;
 
     for g = 1:numel(snapshot.Groups)
@@ -32,7 +37,9 @@ function resolved = resolveSources(snapshot,projectFolder,searchRoot,opts)
         end
     end
 
+    % Total source references across calibrations, images, and auxiliary assignments.
     sourceCount = numel(snapshot.Calibrations) + imageCount + auxiliaryCount;
+    % Current source ordinal for progress messages.
     sourceIndex = 0;
     oops.Log.DEBUG(sprintf( ...
         "Preflighting %d project sources (%d calibrations, %d images, %d auxiliary channels).", ...
@@ -53,7 +60,9 @@ function resolved = resolveSources(snapshot,projectFolder,searchRoot,opts)
     for k = 1:numel(snapshot.Calibrations)
         sourceIndex = sourceIndex+1;
         reportResolutionProgress(opts.Progress,"calibration",sourceIndex,sourceCount);
+        % Saved source metadata for the current calibration, including its original path.
         reference = snapshot.Calibrations(k).Source;
+        % Resolved path, resolution outcome, and candidate paths used when reporting ambiguity.
         [path,status,candidates] = oops.io.project.resolveSource( ...
             reference,projectFolder,searchRoot,searchIndex);
         resolved.Calibrations(k) = path;
@@ -68,6 +77,7 @@ function resolved = resolveSources(snapshot,projectFolder,searchRoot,opts)
     end
 
     for g = 1:numel(snapshot.Groups)
+        % Saved image records for this group, in the order used by the output path arrays.
         images = snapshot.Groups(g).Images;
         resolved.Images{g} = strings(numel(images),1);
         resolved.AuxiliaryChannels{g} = cell(numel(images),1);
@@ -87,6 +97,7 @@ function resolved = resolveSources(snapshot,projectFolder,searchRoot,opts)
                     "Image",reference.AbsolutePath,path); %#ok<AGROW>
             end
 
+            % Saved auxiliary records for the current image. Each assignment has its own source reference.
             assignments = struct.empty(0,1);
 
             if isfield(images(k),'AuxiliaryChannels')
@@ -120,6 +131,7 @@ function resolved = resolveSources(snapshot,projectFolder,searchRoot,opts)
         oops.Log.DEBUG(sprintf( ...
             "Source preflight failed with %d unresolved or ambiguous references.", ...
             numel(problems)));
+        % Leading failure descriptions displayed in the error. The message also reports the remaining count.
         shown = problems(1:min(12,numel(problems)));
         message = string(numel(problems)) + " project source(s) could not be resolved:" + ...
             newline + newline + join(shown,newline);
@@ -145,11 +157,13 @@ function reportResolutionProgress(progress,kind,index,count)
 %REPORTRESOLUTIONPROGRESS Report source preflight without exposing path details.
 
 if count == 0
+    % End of the source-preflight portion of the overall project load progress.
     value = .4;
 else
     value = .1+.3*(index/count);
 end
 
+% Progress text giving the kind and ordinal of the current source.
 message = "Checking " + kind + " source " + string(index) + ...
     " of " + string(count) + "...";
 oops.runtime.updateProgress(progress,message,value);

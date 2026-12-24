@@ -194,9 +194,9 @@ stored by name instead of serializing legacy helper objects.
 Subsettings emit domain events and `Changed`; the root forwards both with
 `Domain`, `Name`, `OldValue`, and `NewValue`, matching DesmoSTORM. Save app defaults
 with `settings.save()`, load with `oops.config.Settings.load()`, and reset with
-`oops.config.Settings.restore()`. Projects currently hold settings in memory;
-project-file persistence is deferred. The single `oops.app.GUI` controller owns
-UI listeners and settings-change callbacks.
+`oops.config.Settings.restore()`. Project files store their own settings
+snapshot. `oops.app.html.launch` builds the main window and loads its HTML.
+`oops.app.html.controller` owns the active session, UI listeners, and callbacks.
 
 Logging uses a session facade over `matlabx.logging.Logger`, independently of
 project settings. Command-window output starts lazily with the first log message.
@@ -214,10 +214,10 @@ Use `WriteFile=false` for a command-window-only session, or specify
 `LogFile="path/to/session.log"`. `oops.Log.configure(matlabx.config.Logging(...))`
 changes session policy. Normal command-window output begins at INFO; file output
 includes DEBUG messages and exception details. The underlying logger can accept
-the controller's textarea UI sink. Runtime operation boundaries log caught exceptions and rethrow
+the workspace log as a UI sink. Runtime operation boundaries log caught exceptions and rethrow
 them to preserve identifiers and stacks; validation helpers use explicit errors
 rather than assertions. Method headers document these APIs in the DesmoSTORM
-style. Legacy code and the vendored dependency retain their existing conventions.
+style. Vendored dependencies retain their existing conventions.
 
 Run the foundation checks with:
 
@@ -226,142 +226,29 @@ results = runtests("tests/foundation");
 assertSuccess(results);
 ```
 
-### First UI pass
+### HTML workspace
 
-From the repository root, launch the new application with:
+Run `OOPS` or `oops.launch()` from MATLAB. A second launch focuses the current
+workspace. To open a saved file or use an existing model, close that workspace
+first and pass `File` or `Project` to `oops.launch`.
 
-```matlab
-ui = oops.launch(); % the output is optional; a second call focuses this window
-```
+The HTML package keeps browser assets in `assets/`, image viewport adapters in
+`+image`, and plot adapters in `+plot`.
 
-The left matlabx accordion begins with Groups, Images, and Objects. Highlight a
-node to make it active; check boxes to build an independent batch selection.
-Active/selected state is owned by the model as IDs. Projects remember their
-active group, groups their active image, and images their active object, so
-switching parents restores the previous child. Batch selections also survive
-navigation. Project save/load remains deferred.
+The project explorer separates active items from checked batch selections.
+Use **File** to import polarization, calibration, auxiliary, and mask images.
+Use **Run** for object detection and polarization analysis. The **View** menu
+provides image, plot, and object workspaces, and **Objects → Object gallery**
+opens a scrollable browser for object crops.
 
-Create groups through the Groups tree context menu. Node menus delete exactly
-the context-clicked group/image/object; separate commands delete checked sets.
-Import images through File > Load images. Individual object display is deferred.
-The two ImageAxes reuse their graphics as the View dropdowns change sources:
-Input, Calibration, Corrected, Average intensity, Mask, Order, and Azimuth. Defaults are Input on the
-left and Corrected on the right. Viewer panel interiors follow the available
-width plus calibrated ImageAxes title chrome; the viewer area does not scroll.
-The log panel spans both viewers below them.
-
-View menu presets set both accordion dropdowns together: Files shows Input and
-Calibration; Mask, Order, and Azimuth show Average intensity on the left and the
-corresponding result on the right. Average intensity uses corrected frames when
-available and otherwise raw input. Preset definitions in `oops.app.viewPresets`
-contain panel content descriptions, with graphics owned by the controller.
-
-Both viewers include Mask, Overlays, Polygon, and RectangleSelect tools. Committed
-image masks are supplied to matching-size sources and can be toggled independently
-in each viewer. Each object has one polygon, keyed by its model ID, with exact
-exterior pixel-edge boundaries. Geometry comes from
-`oops.geometry.objectBoundary`, using the original OOPS eight-connected,
-`noholes` tracing on each object's own crop. Segmentation connectivity continues
-to define object membership; hole rendering and complex corner contacts are
-deferred. Clicking
-activates an object; shift-click or rectangle selection changes its independent
-batch selection. Viewer state, tree highlights/checks, and model IDs stay in sync.
-Deleting a polygon or using the Objects tree deletion menu removes the object and
-its mask pixels. `image.removeObjects(ids)` exposes the same operation without UI;
-surviving IDs and measurements are preserved. Rerunning segmentation creates a
-new object collection. Navigation/selection updates reuse existing polygons. Polygon deletion requests
-are committed as one model batch before overlays change. Both viewers reconcile
-through `removeMany`; surviving tree nodes, menus, polygons, and model listeners
-are retained. Deletion refreshes the mask source and viewer masks without reading
-intensity stacks or recalculating display-limit controls.
-
-The Display Limits accordion has separate project-wide automatic scaling toggles
-for Intensity and Order. User ranges live on each image and survive toggling auto
-scaling. One intensity range is shared by all four angles and the Input/Corrected
-and Average intensity sources. Automatic intensity scaling uses their combined finite values; automatic
-ranges use the 1st/99th percentiles with a nondegenerate fallback. Calibration,
-Mask, and Azimuth retain their fixed ranges. Slider dragging previews limits;
-release stores them and turns off automatic scaling only for that domain.
-Programmatically, use `image.setDisplayRange("Intensity", [low high])` or
-`image.setDisplayRange("Order", [low high])`. These values are model state;
-project-file save/load remains deferred.
-
-Mask controls follow processing order: strategy/connectivity, strategy-specific
-adjustment, then **Object filtering** (minimum area, maximum objects, border width).
-The Puncta threshold slider uses one thumb in [0,1] on the normalized enhanced
-image. It appears only for Puncta; run segmentation before adjusting it. Dragging
-previews the final mask without changing object membership, and release commits
-an image-local manual threshold. Reset to automatic restores Otsu. The maximum
-object count never changes the threshold: after size/border filtering, retain
-the brightest N components by mean corrected input intensity (raw input when
-uncalibrated). Zero disables the count limit; ties follow component order.
-
-`oops.analysis.segment.strategies` is the small strategy catalog: names/labels,
-algorithm and optional preview functions, and parameter names/defaults/ranges/
-adjustability. An empty parameter default requests automatic determination.
-Algorithms are separate ordinary functions. Each analyzed image stores one
-`oops.analysis.segment.Parameters` value in `image.SegmentationParameters`.
-It captures strategy, common filters, applied values, automatic values, explicit
-automatic/manual provenance, and candidate/retained counts. Project setting edits
-affect subsequent runs without rewriting existing recipes. Upstream correction
-clears the recipe with its obsolete mask. The analyzer's `adjustSegmentation`
-method is also accessible without a GUI.
-
-The Colormap accordion uses an Intensity/Order/Azimuth dropdown and a tree of
-matlabx registry categories/maps. Each domain retains its own name/category.
-`settings.Colormaps.setMap(domain, name, category)` commits both together.
-Azimuth uses the legacy OOPS circularization bridge. Its ImageAxes data remains
-scalar degrees in [0,180), allowing pixel inspection; stored `image.Azimuth`
-remains radians, counterclockwise from image X. `oops.render.source` prepares
-these display/export sources without changing model results. Calibration view
-shows the normalized mean of the parent group's assigned calibration stacks.
-
-Physical X/Y size and units come from each input's OME metadata and are retained
-in `image.PixelSize` (`X`, `Y`, `UnitX`, `UnitY`); missing axes use 1 px. Distance
-and area measurements remain in pixels internally. There is no project-wide
-Analysis/pixel-size setting. Object Display and Local Background settings remain
-available programmatically but have no user-facing accordion items.
-
-Check the target groups before File > Load calibration stacks for selected
-groups. Files are registered once at the project level and groups reference
-registry IDs. The supplied set replaces each checked group's assignment, and
-correction runs automatically. Reimporting the same file/series reuses its
-registry entry. Stack geometry is validated before assignments change. New
-images added to an already calibrated group are corrected automatically.
-Correction averages calibration replicates and normalizes using a single maximum
-across all four planes, preserving relative polarization response as in legacy
-OOPS. Zero calibration values produce NaN corrected samples. A new correction
-invalidates dependent masks, objects, and FPM results.
-
-The Analysis menu runs segmentation and order/orientation statistics. Targets
-are checked images across the project, otherwise all images of checked groups,
-otherwise the active image. Segmentation uses the configured strategy and 4/8
-connectivity (default 4). Puncta retains opening/median/Otsu enhancement and the
-area, border, and object-count controls. Filaments uses ridge enhancement and
-long-line openings; the legacy branch/midline machinery is deferred. FPM uses
-orthogonal intensity differences normalized by half the total intensity, with
-order clipped to [0,1]. Zero-total/invalid pixels have NaN order and azimuth;
-zero-modulation pixels have zero order and undefined azimuth. Missing calibration
-logs a warning and processing proceeds with raw planes.
-
-The Analyzer delegates algorithms to the analysis package, commits results, and
-updates scalar object morphology, intensity/background, order, and axial angle
-summaries. `Mask` is stored directly; `Corrected`, `Order`, and `Azimuth` expose
-numeric arrays in `image.Results` without duplicating storage. Object geometry
-remains defined by the mask partition. Processing settings configure the next
-explicit run. Optional progress accepts a dialog or `(message, fraction)` callback.
-Plots, annotations, and reference images remain deferred.
-Save/load app defaults through the Settings menu or the existing settings API.
-
-The controller accepts an existing project, and importing is also accessible
-without the file chooser:
+To construct a project without the file chooser:
 
 ```matlab
 oops.setup.run();
 project = oops.model.Project("Experiment");
-ui = oops.app.GUI(Project=project); % close the existing window first
-ui.addGroup("Condition A");
-images = ui.addFiles(["replicate1.tif", "replicate2.tif"]);
+group = project.addGroup("Condition A");
+images = group.addImage(oops.io.readInput("replicate1.tif"),"Replicate 1");
+fig = oops.launch(Project=project);
 ```
 
 Headless processing uses the same facade:
@@ -380,8 +267,8 @@ performs preflight and correction itself.
 
 The default UI launch creates a timestamped file log under `logs/`. Closing the
 UI detaches its sink and closes its owned logger. A supplied project survives UI
-closure. `oops.app.hasMainFigure()`, `getMainFigure()`, and `focusMainFigure()`
-provide the same convenience as DesmoSTORM.
+closure. Window helpers such as `getMainFigure()` and `focusMainFigure()`
+live in `oops.app.window`.
 
 Version control is centralized in `oops.Info`; this development release is
 `2.0.0`. The counters are intentionally independent:
@@ -396,18 +283,14 @@ Version control is centralized in `oops.Info`; this development release is
 
 `oops.Version.compare` compares numeric major/minor/patch components; `2.0` and
 `2.0.0` compare equally. New projects carry application and project-schema
-metadata. Project-file save/load remains deferred.
+metadata.
 
 Settings snapshots include application, schema, and factory-default markers.
-`Settings.fromStruct` applies schema migration while preserving stored values.
-`Settings.load` additionally applies versioned factory-default changes to app
-JSON files and saves successful migrations. The first 2.0 defaults generation
-refreshes tunable defaults while retaining `IO.DefaultFolder`, matching
-DesmoSTORM. The original JSON is retained as
-`settings.json.before-2.0.0.bak` before the refresh. Unsupported newer settings
-schemas/default generations fail without rewriting the file. Future migrations
-belong in the separate schema/default stages in `Settings`; an app-version bump
-alone does not reset settings.
+OOPS accepts the current settings schema for both app and project settings.
+It loads recognized fields through their validated setters. Omitted fields
+keep their constructor defaults when a fresh settings object is loaded.
+Loading an existing app settings file leaves it intact. Use
+`oops.config.Settings.restore()` to explicitly replace app defaults.
 
 Launch compares the stored `SetupVersion` preference with
 `Info.RequiredSetupVersion` and records the marker after successful setup.

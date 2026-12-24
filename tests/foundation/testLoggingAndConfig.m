@@ -115,15 +115,15 @@ expected = ["Segmentation","LocalBackground","Colormaps","Palettes", ...
     "PolarHistogram","ScatterPlot","SwarmPlot","Clustering"];
 t.verifyTrue(all(ismember(expected,s.domains())));
 s.Segmentation.Algorithm = "Filaments/1";
-s.Display.BackgroundColor = [0.1 0.2 0.3];
+s.Display.OrderColorMode = "colors";
 s.ObjectDisplay.CropMargin = 8;
 s.Clustering.VariableList = ["Area","OrderMean"];
-s.GUIStyle.fromSavedStruct(struct('ThemeID',"midnight",'Overrides', ...
-    struct('LogBackgroundColor',[.05 .06 .07])));
+s.Theme.fromStruct(struct('ThemeID',"midnight",'Overrides', ...
+    struct('SurfaceColor',[.05 .06 .07])));
 s.Palettes.advance("Group");
 snapshot = s.toStruct();
-t.verifyEqual(snapshot.GUIStyle.ThemeID,"midnight");
-t.verifyEqual(fieldnames(snapshot.GUIStyle.Overrides),{'LogBackgroundColor'});
+t.verifyEqual(snapshot.Theme.ThemeID,"midnight");
+t.verifyEqual(fieldnames(snapshot.Theme.Overrides),{'SurfaceColor'});
 loaded = oops.config.Settings();
 loaded.fromStruct(jsondecode(jsonencode(snapshot)));
 t.verifyEqual(loaded.toStruct(),snapshot);
@@ -141,12 +141,12 @@ end
 function testConfigValidationLogsAndPreservesValue(t)
 s = oops.config.Settings();
 try
-    s.Display.BackgroundColor = [2 0 0];
-    t.assertFail('Invalid RGB color was accepted.');
+    s.Display.OrderColorMode = "invalid";
+    t.assertFail('Invalid color mode was accepted.');
 catch ME
     t.verifyNotEqual(ME.identifier,'matlab.unittest:AssertionFailed');
 end
-t.verifyEqual(s.Display.BackgroundColor,[0 0 0]);
+t.verifyEqual(s.Display.OrderColorMode,"luts");
 entries = oops.Log.asTable();
 t.verifyEqual(entries.level(end),"ERROR");
 end

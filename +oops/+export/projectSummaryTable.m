@@ -4,8 +4,11 @@
 
 function T = projectSummaryTable(project)
 %PROJECTSUMMARYTABLE Build one-row project identity and count summary.
+% Group handles in project order. Their images supply all counts below.
 groups = project.Groups;
+% Number of images across all groups, regardless of active or checked state.
 imageCount = sum(arrayfun(@(group) numel(group.Images),groups));
+% Running totals for segmented objects and imported auxiliary assignments.
 objectCount = 0; auxiliaryCount = 0;
 for group = reshape(groups,1,[])
     objectCount = objectCount+sum(arrayfun(@(image) numel(image.Objects),group.Images));

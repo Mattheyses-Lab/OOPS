@@ -6,9 +6,13 @@ classdef (ConstructOnLoad) ChangeEvent < event.EventData
     %CHANGEEVENT Same payload shape as DesmoSTORM settings events.
 
     properties (SetAccess=private)
+        % Name of the settings domain that owns the changed property.
         Domain (1,1) string
+        % Name of the changed property within that domain.
         Name (1,1) string
+        % Property value before the change.
         OldValue
+        % Property value after the change.
         NewValue
     end
 

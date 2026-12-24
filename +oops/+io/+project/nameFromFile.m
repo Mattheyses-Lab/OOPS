@@ -2,6 +2,7 @@ function name = nameFromFile(file)
 %NAMEFROMFILE Derive a project name from its saved filename.
 
     file = string(file);
+    % Filename stem and outer extension. Strip the inner .oops suffix for project MAT files.
     [~,stem,extension] = fileparts(file);
     stem = string(stem);
 

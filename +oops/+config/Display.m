@@ -24,13 +24,6 @@ classdef Display < handle
         OrderColorMode_ (1,1) string {mustBeMember(OrderColorMode_,["colors","luts"])} = "luts"
         AzimuthColorMode_ (1,1) string {mustBeMember(AzimuthColorMode_,["colors","luts"])} = "luts"
         MaskColorMode_ (1,1) string {mustBeMember(MaskColorMode_,["colors","luts"])} = "luts"
-        Theme_ (1,1) string = "Dark"
-        BackgroundColor_ (1,3) double {mustBeFinite,mustBeInRange(BackgroundColor_,0,1)} = [0.0 0.0 0.0]
-        ForegroundColor_ (1,3) double {mustBeFinite,mustBeInRange(ForegroundColor_,0,1)} = [1.0 1.0 1.0]
-        HighlightColor_ (1,3) double {mustBeFinite,mustBeInRange(HighlightColor_,0,1)} = [1.0 1.0 1.0]
-        FontSize_ (1,1) double {mustBeFinite,mustBeInteger,mustBePositive} = 11
-        FontName_ (1,1) string = "Consolas"
-        PlotFontName_ (1,1) string = "Arial"
     end
 
     properties (Dependent)
@@ -47,16 +40,6 @@ classdef Display < handle
         AzimuthColorMode
         MaskColorMode
 
-        % Deprecated aliases retained while older callers move to Keep Auto.
-        AutoScaleDisplayIntensity
-        AutoScaleDisplayOrder
-        Theme
-        BackgroundColor
-        ForegroundColor
-        HighlightColor
-        FontSize
-        FontName
-        PlotFontName
     end
 
     events
@@ -171,117 +154,6 @@ classdef Display < handle
         function v = get.MaskColorMode(obj), v = obj.MaskColorMode_; end
         function set.MaskColorMode(obj,v), obj.setValue("MaskColorMode",string(v)); end
 
-        function v = get.AutoScaleDisplayIntensity(obj)
-        %GET.AUTOSCALEDISPLAYINTENSITY Return the legacy alias for Keep Auto.
-
-            v = obj.KeepAutoDisplayIntensity;
-        end
-
-        function set.AutoScaleDisplayIntensity(obj,v)
-        %SET.AUTOSCALEDISPLAYINTENSITY Forward the legacy alias to Keep Auto.
-
-            obj.KeepAutoDisplayIntensity = v;
-        end
-
-        function v = get.AutoScaleDisplayOrder(obj)
-        %GET.AUTOSCALEDISPLAYORDER Return the legacy alias for Keep Auto.
-
-            v = obj.KeepAutoDisplayOrder;
-        end
-
-        function set.AutoScaleDisplayOrder(obj,v)
-        %SET.AUTOSCALEDISPLAYORDER Forward the legacy alias to Keep Auto.
-
-            obj.KeepAutoDisplayOrder = v;
-        end
-
-        function v = get.Theme(obj)
-        %GET.THEME Return the stored Theme setting.
-
-            v = obj.Theme_;
-        end
-
-        function set.Theme(obj,v)
-        %SET.THEME Validate, store, and notify a Display setting change.
-
-            obj.setValue("Theme",v);
-        end
-
-        function v = get.BackgroundColor(obj)
-        %GET.BACKGROUNDCOLOR Return the stored BackgroundColor setting.
-
-            v = obj.BackgroundColor_;
-        end
-
-        function set.BackgroundColor(obj,v)
-        %SET.BACKGROUNDCOLOR Validate, store, and notify a Display setting change.
-
-            v = reshape(v,1,[]); % JSON decodes vector fields as columns.
-            obj.setValue("BackgroundColor",v);
-        end
-
-        function v = get.ForegroundColor(obj)
-        %GET.FOREGROUNDCOLOR Return the stored ForegroundColor setting.
-
-            v = obj.ForegroundColor_;
-        end
-
-        function set.ForegroundColor(obj,v)
-        %SET.FOREGROUNDCOLOR Validate, store, and notify a Display setting change.
-
-            v = reshape(v,1,[]); % JSON decodes vector fields as columns.
-            obj.setValue("ForegroundColor",v);
-        end
-
-        function v = get.HighlightColor(obj)
-        %GET.HIGHLIGHTCOLOR Return the stored HighlightColor setting.
-
-            v = obj.HighlightColor_;
-        end
-
-        function set.HighlightColor(obj,v)
-        %SET.HIGHLIGHTCOLOR Validate, store, and notify a Display setting change.
-
-            v = reshape(v,1,[]); % JSON decodes vector fields as columns.
-            obj.setValue("HighlightColor",v);
-        end
-
-        function v = get.FontSize(obj)
-        %GET.FONTSIZE Return the stored FontSize setting.
-
-            v = obj.FontSize_;
-        end
-
-        function set.FontSize(obj,v)
-        %SET.FONTSIZE Validate, store, and notify a Display setting change.
-
-            obj.setValue("FontSize",v);
-        end
-
-        function v = get.FontName(obj)
-        %GET.FONTNAME Return the stored FontName setting.
-
-            v = obj.FontName_;
-        end
-
-        function set.FontName(obj,v)
-        %SET.FONTNAME Validate, store, and notify a Display setting change.
-
-            obj.setValue("FontName",v);
-        end
-
-        function v = get.PlotFontName(obj)
-        %GET.PLOTFONTNAME Return the stored PlotFontName setting.
-
-            v = obj.PlotFontName_;
-        end
-
-        function set.PlotFontName(obj,v)
-        %SET.PLOTFONTNAME Validate, store, and notify a Display setting change.
-
-            obj.setValue("PlotFontName",v);
-        end
-
         function S = toStruct(obj)
         %TOSTRUCT Serialize values without listeners or graphics objects.
 
@@ -298,14 +170,7 @@ classdef Display < handle
                 'IntensityColorMode',obj.IntensityColorMode, ...
                 'OrderColorMode',obj.OrderColorMode, ...
                 'AzimuthColorMode',obj.AzimuthColorMode, ...
-                'MaskColorMode',obj.MaskColorMode, ...
-                'Theme',obj.Theme, ...
-                'BackgroundColor',obj.BackgroundColor, ...
-                'ForegroundColor',obj.ForegroundColor, ...
-                'HighlightColor',obj.HighlightColor, ...
-                'FontSize',obj.FontSize, ...
-                'FontName',obj.FontName, ...
-                'PlotFontName',obj.PlotFontName);
+                'MaskColorMode',obj.MaskColorMode);
         end
 
         function fromStruct(obj,S)

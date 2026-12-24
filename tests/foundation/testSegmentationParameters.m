@@ -116,13 +116,13 @@ t.verifyEqual(b.CLim,a.CLim);
 t.verifyEqual(average.CLim,b.CLim);
 t.verifyEqual(im.IntensityDisplayRange,[20 50]);
 t.verifyEqual(im.OrderDisplayRange,[.2 .8]);
-p.Settings.Display.AutoScaleDisplayIntensity = false;
+p.Settings.Display.KeepAutoDisplayIntensity = false;
 [~,a] = oops.render.source(im,"Input",p.Settings); t.verifyEqual(a.CLim,[20 50]);
 [~,b] = oops.render.source(im,"Corrected",p.Settings); t.verifyEqual(b.CLim,[20 50]);
-p.Settings.Display.AutoScaleDisplayOrder = false;
+p.Settings.Display.KeepAutoDisplayOrder = false;
 [~,a] = oops.render.source(im,"Order",p.Settings); t.verifyEqual(a.CLim,[.2 .8]);
 S = p.Settings.toStruct(); copy = oops.config.Settings(); copy.fromStruct(S);
-t.verifyFalse(copy.Display.AutoScaleDisplayOrder); t.verifyFalse(copy.Display.AutoScaleDisplayIntensity);
+t.verifyFalse(copy.Display.KeepAutoDisplayOrder); t.verifyFalse(copy.Display.KeepAutoDisplayIntensity);
 end
 
 function testOrderAutoScalingMethods(t)

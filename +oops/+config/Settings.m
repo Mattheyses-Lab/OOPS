@@ -8,7 +8,6 @@ classdef Settings < handle
 % DesmoSTORM. Child handles are read-only so subscriptions cannot go stale.
 
     properties (SetAccess=private)
-        View oops.config.View
         Segmentation oops.config.Segmentation
         LocalBackground oops.config.LocalBackground
         Display oops.config.Display
@@ -38,7 +37,6 @@ classdef Settings < handle
 
     events
         Changed
-        ViewChanged
         SegmentationChanged
         LocalBackgroundChanged
         DisplayChanged
@@ -67,7 +65,6 @@ classdef Settings < handle
         function obj = Settings()
         %SETTINGS Construct typed subsettings and forward their change events.
 
-            obj.View = oops.config.View();
             obj.Segmentation = oops.config.Segmentation();
             obj.LocalBackground = oops.config.LocalBackground();
             obj.Display = oops.config.Display();
@@ -134,8 +131,12 @@ classdef Settings < handle
         %FROMSTRUCT Apply available domains; omitted domains retain defaults.
 
             try
-                % Project snapshots get schema migration, never factory resets.
-                [S,~] = oops.config.Settings.migrate(S,ApplyFactoryDefaults=false);
+                validateattributes(S,{'struct'},{'scalar'});
+                if ~isfield(S,'SettingsSchemaVersion') || ...
+                        oops.Version.compare(S.SettingsSchemaVersion,oops.Info.SettingsSchemaVersion) ~= 0
+                    error('oops:config:IncompatibleSchema', ...
+                        'Settings must use schema %s.',oops.Info.SettingsSchemaVersion);
+                end
 
                 % Apply each saved domain to its existing typed settings object.
                 for domain = obj.domains()
@@ -212,8 +213,7 @@ classdef Settings < handle
         function names = domains()
         %DOMAINS List subsettings participating in events and persistence.
 
-            names = ["View" ...
-                "Segmentation" ...
+            names = ["Segmentation" ...
                 "LocalBackground" ...
                 "Display" ...
                 "IO" ...
@@ -256,70 +256,18 @@ classdef Settings < handle
 
                 if isfile(file)
 
-                    % Original JSON snapshot retained while migration constructs an updated version.
                     saved = jsondecode(fileread(file));
-
-                    % Migrated snapshot and flag indicating whether it needs writing back to disk.
-                    [S,migrated] = oops.config.Settings.migrate(saved,ApplyFactoryDefaults=true);
-                    obj.fromStruct(S);
-
-                    if migrated
-                        % Keep the original file before an opinionated default refresh.
-                        % A migration error never overwrites the source file.
-
-                        % Previous factory-default generation, initially unknown for older
-                        % snapshots.
-                        previous = "0.0.0";
-
-                        if isfield(saved,'FactoryDefaultsVersion') && ~isempty(saved.FactoryDefaultsVersion)
-                            previous = string(saved.FactoryDefaultsVersion);
-                        end
-
-                        if oops.Version.compare(previous,oops.Info.FactoryDefaultsVersion) < 0
-
-                            % Backup path retaining the original defaults before a generation
-                            % refresh.
-                            backup = string(file)+".before-"+oops.Info.FactoryDefaultsVersion+".bak";
-
-                            if ~isfile(backup)
-                                copyfile(file,backup);
-                            end
-
-                        end
-
-                        obj.save(file);
+                    if isfield(saved,'FactoryDefaultsVersion') && ...
+                            oops.Version.compare(saved.FactoryDefaultsVersion,oops.Info.FactoryDefaultsVersion) > 0
+                        error('oops:config:NewerFactoryDefaults', ...
+                            'Factory defaults %s are newer than supported defaults %s.', ...
+                            string(saved.FactoryDefaultsVersion),oops.Info.FactoryDefaultsVersion);
                     end
+                    obj.fromStruct(saved);
 
                     oops.Log.INFO("Loaded settings: " + string(file));
                 else
                     obj.save(file);
-                end
-
-            catch ME
-                oops.Log.EXCEPTION(ME);
-                rethrow(ME);
-            end
-        end
-
-        function [S,migrated] = migrate(S,opts)
-        %MIGRATE Upgrade schemas and optionally apply versioned app-default changes.
-        % Factory defaults are opt-in here and enabled by load for app JSON files.
-
-            arguments
-                S
-                opts.ApplyFactoryDefaults (1,1) logical = false
-            end
-            try
-                validateattributes(S,{'struct'},{'scalar'});
-
-                % Schema-upgraded snapshot and flag indicating a structural change.
-                [S,migrated] = oops.config.Settings.migrateSchema_(S);
-
-                if opts.ApplyFactoryDefaults
-
-                    % Factory-updated snapshot and flag indicating a defaults-generation change.
-                    [S,changed] = oops.config.Settings.migrateFactoryDefaults_(S);
-                    migrated = migrated || changed;
                 end
 
             catch ME
@@ -338,190 +286,6 @@ classdef Settings < handle
             % Fresh factory settings tree used to overwrite the app defaults file.
             obj = oops.config.Settings();
             obj.save(file);
-        end
-
-    end
-
-    methods (Static, Access=private)
-
-        function [S,migrated] = migrateSchema_(S)
-        %MIGRATESCHEMA_ Fill missing fields without resetting stored user values.
-
-            % Untouched input snapshot used to detect any migration changes.
-            original = S;
-
-            if ~isfield(S,'Version') || isempty(S.Version)
-                S.Version = '0.0.0';
-            end
-
-            if ~isfield(S,'SettingsSchemaVersion') || isempty(S.SettingsSchemaVersion)
-                S.SettingsSchemaVersion = S.Version;
-            end
-
-            if ~isfield(S,'FactoryDefaultsVersion') || isempty(S.FactoryDefaultsVersion)
-                S.FactoryDefaultsVersion = '0.0.0';
-            end
-
-            % Schema version stored in the supplied snapshot.
-            old = string(S.SettingsSchemaVersion);
-
-            % Schema version supported by the current OOPS application.
-            target = oops.Info.SettingsSchemaVersion;
-
-            if oops.Version.compare(old,target) > 0
-                error('oops:config:NewerSchema', ...
-                    'Settings schema %s is newer than supported schema %s.',old,target);
-            end
-
-            % Validate metadata even if this stage does not interpret defaults.
-            oops.Version.compare(S.Version,oops.Info.Version);
-            oops.Version.compare(S.FactoryDefaultsVersion,oops.Info.FactoryDefaultsVersion);
-
-            % Temporary factory settings used to fill missing domains and fields.
-            defaults = oops.config.Settings();
-
-            % Cleanup guard releasing that temporary settings tree.
-            cleaner = onCleanup(@() delete(defaults));
-
-            % Create any missing settings domains before migrating their fields.
-            for domain = defaults.domains()
-
-                if ~isfield(S,domain) || isempty(S.(domain))
-                    S.(domain) = struct();
-                end
-
-                validateattributes(S.(domain),{'struct'},{'scalar'});
-            end
-
-            if oops.Version.compare(old,"2.0.0") < 0
-                % Development snapshots once used one colormap category for all
-                % domains. Preserve valid name/category pairs when splitting it.
-
-                % Saved colormap settings being migrated to independent domain categories.
-                maps = S.Colormaps;
-
-                % Preserve valid map/category pairs for each independently configured domain.
-                for domain = ["Intensity","Order","Azimuth"]
-
-                    % Per-domain colormap category field introduced by the 2.0 schema.
-                    category = domain+"Category";
-
-                    if ~isfield(maps,category) && isfield(maps,'Category') && ...
-                            isfield(maps,domain) && matlabx.colors.maps.Registry.has(maps.(domain),maps.Category)
-                        maps.(category) = maps.Category;
-                    end
-
-                end
-
-                if isfield(maps,'Category')
-                    maps = rmfield(maps,'Category');
-                end
-
-                S.Colormaps = maps;
-
-                if isfield(S,'Analysis')
-                    S = rmfield(S,'Analysis');
-                end
-
-            end
-
-            % Early 2.0 snapshots used one persistent auto-scale flag per
-            % domain. Preserve those choices as the new Keep Auto policy.
-            for domain = ["Intensity","Order"]
-
-                oldName = "AutoScaleDisplay"+domain;
-                newName = "KeepAutoDisplay"+domain;
-
-                if isfield(S.Display,oldName) && ~isfield(S.Display,newName)
-                    S.Display.(newName) = S.Display.(oldName);
-                end
-
-                if isfield(S.Display,oldName)
-                    S.Display = rmfield(S.Display,oldName);
-                end
-
-            end
-
-            % Domains currently contain scalar structs of settings fields. Add
-            % newly introduced fields, including independent order auto-scaling.
-
-            % Read factory values for each settings domain.
-            for domain = defaults.domains()
-
-                % Factory values for the current settings domain, used only for missing fields.
-                values = defaults.(domain).toStruct();
-
-                % Fill only fields missing from the saved domain.
-                for name = string(fieldnames(values))'
-
-                    if ~isfield(S.(domain),name)
-                        S.(domain).(name) = values.(name);
-                    end
-
-                end
-
-            end
-
-            S.Version = char(oops.Info.Version);
-            S.SettingsSchemaVersion = char(target);
-
-            % Whether the upgraded snapshot differs from the original supplied struct.
-            migrated = ~isequaln(S,original);
-
-            if oops.Version.compare(old,target) < 0
-                oops.Log.INFO(sprintf('Migrating settings schema from %s to %s.',old,target));
-            end
-
-        end
-
-        function [S,migrated] = migrateFactoryDefaults_(S)
-        %MIGRATEFACTORYDEFAULTS_ Apply intentional changes only to app settings.
-        % Add explicit generation blocks here when FactoryDefaultsVersion changes;
-        % simply releasing an application patch must not reset user preferences.
-
-            % Change flag, initially false until a factory-default update is applied.
-            migrated = false;
-
-            % Factory-default generation recorded in the saved settings.
-            old = string(S.FactoryDefaultsVersion);
-
-            % Factory-default generation required by this application version.
-            target = oops.Info.FactoryDefaultsVersion;
-
-            % Version ordering used to skip current/newer defaults or apply an update.
-            comparison = oops.Version.compare(old,target);
-
-            if comparison > 0
-                error('oops:config:NewerFactoryDefaults', ...
-                    'Factory-default generation %s is newer than supported generation %s.',old,target);
-            elseif comparison == 0
-                return;
-            end
-
-            if oops.Version.compare(old,"2.0.0") < 0
-                % First 2.0 generation follows DesmoSTORM: refresh tunable defaults
-                % while retaining the user's machine-specific import folder.
-
-                % User's import directory retained across the factory-default refresh.
-                folder = S.IO.DefaultFolder;
-
-                % Temporary settings tree supplying the refreshed tunable defaults.
-                defaults = oops.config.Settings();
-
-                % Cleanup guard releasing that temporary settings tree.
-                cleaner = onCleanup(@() delete(defaults));
-
-                % Replace tunable settings domains with this factory generation's defaults.
-                for domain = defaults.domains()
-                    S.(domain) = defaults.(domain).toStruct();
-                end
-
-                S.IO.DefaultFolder = folder;
-            end
-
-            S.FactoryDefaultsVersion = char(target);
-            migrated = true;
-            oops.Log.WARN(sprintf('Updating app settings factory defaults from %s to %s.',old,target));
         end
 
     end

@@ -900,7 +900,7 @@ classdef Image < handle
         function values = intensityDisplayCopy(obj,values)
         %INTENSITYDISPLAYCOPY Match detector-class display quantization for statistics.
 
-            [~,className] = oops.analysis.detectorRange(obj.Input);
+            [~,className] = oops.io.detectorRange(obj.Input);
 
             if startsWith(className,"uint") || startsWith(className,"int") || ...
                     className == "logical"
