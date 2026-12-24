@@ -20,10 +20,8 @@ function setupSearchPath()
                 'The bundled matlabx subtree is missing: %s',dependency);
         end
 
-        % Legacy midline tracing uses John D'Errico's bundled interparc
-        % implementation. Keep the third-party function in lib rather than
-        % copying it into the application package.
-        interpolation = fullfile(root,'lib','interparc');
+        % The midline tracer uses John D'Errico's bundled interpolation helper.
+        interpolation = oops.Paths.external('interparc');
 
         addpath(root,dependency,interpolation);
     catch ME

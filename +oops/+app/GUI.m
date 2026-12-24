@@ -966,7 +966,6 @@ classdef GUI < handle
             end
             obj.MenuUI.ImportMasks.Enable = matlab.lang.OnOffSwitchState(hasTargets);
             obj.MenuUI.AuxiliaryChannels.Enable = matlab.lang.OnOffSwitchState(hasTargets);
-            obj.MenuUI.TiledOverview.Enable = matlab.lang.OnOffSwitchState(hasObjects);
             obj.MenuUI.ClusterObjects.Enable = matlab.lang.OnOffSwitchState(hasObjects);
             obj.MenuUI.IntensityMontage.Enable = matlab.lang.OnOffSwitchState(~isempty(active));
             obj.MenuUI.Plot.Enable = matlab.lang.OnOffSwitchState(~isempty(active));
@@ -2819,10 +2818,8 @@ classdef GUI < handle
                 'Separator','on','MenuSelectedFcn', ...
                 @(~,~) obj.runCallback(@() obj.clusterObjects()));
 
-            obj.MenuUI.TiledOverview = uimenu(objects,'Text','Tiled overview...','Separator','on', ...
-                'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.openObjectImageView("Overview")));
             obj.MenuUI.IntensityMontage = uimenu(objects,'Text','Intensity montage...', ...
-                'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.openObjectImageView("Montage")));
+                'MenuSelectedFcn',@(~,~) obj.runCallback(@() obj.openObjectMontage()));
 
             plots = uimenu(obj.Fig,'Text','Plot');
             obj.MenuUI.Plot = plots;
@@ -7102,11 +7099,11 @@ classdef GUI < handle
 
         end
 
-        function openObjectImageView(obj,kind)
+        function openObjectMontage(obj)
             if isempty(obj.Project)
                 error('oops:app:NoProject','Open a project first.');
             end
-            oops.app.openObjectImageView(obj.Project,kind,obj.Fig);
+            oops.app.openObjectMontage(obj.Project,obj.Fig);
         end
 
         function openObjectPlot(obj,kind)

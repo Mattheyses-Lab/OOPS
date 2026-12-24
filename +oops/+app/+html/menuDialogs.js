@@ -357,11 +357,6 @@ function mountWorkspaceMenuDialog(dialog,kind,title,payload,bus,component) {
                 }));
             });
         } else {
-            const groups = array(payload.Groups);
-            if (groups.length > 1) {
-                const group = labeled(body,"Show",select(groups,groups.map((_,i)=>i+1)));
-                group.addEventListener("change",()=>send("group",Number(group.value)));
-            }
             body.append(view);
             const viewport = ownWorkspaceControl(dialog,createImageViewport(view,undefined,undefined,undefined,
                 {...output,hiddenContextActions:["draw","select"]}));
@@ -386,7 +381,6 @@ function mountWorkspaceMenuDialog(dialog,kind,title,payload,bus,component) {
                 viewport.setLayer("tile-dividers",svg);
             }
             requestAnimationFrame(()=>{ if (dialog.open) show(payload); });
-            bus.addEventListener("image",event=>show(event.Data));
         }
     } else if (kind === "theme") {
         const {panes} = createWorkspaceDialogTabs(body,["General","Surfaces","Controls","Text & icons"]);

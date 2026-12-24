@@ -602,7 +602,7 @@ function fig = launch(options)
             case "gallery"
                 openObjectGallery();
             case "montage"
-                objectImageView("Montage");
+                openIntensityMontage();
             case {"theme","styles"}
                 editTheme(parts);
             case "saveDefaults"
@@ -2097,46 +2097,22 @@ function fig = launch(options)
         end
     end
 
-    function objectImageView(kind)
+    function openIntensityMontage()
         methods = ["Data range","Light contrast","Medium contrast","Strong contrast","Zero to max"];
-        fields = {choiceField("Scaling","Scaling method",methods), ...
+        fields = {choiceField("Stack","Stack",["Corrected","Raw","Pixel-normalized"]), ...
+            choiceField("Scaling","Scaling method",methods), ...
             choiceField("Appearance","Coloring",["Current LUT","Tint"]), ...
             menuField("Tint","Tint color",[1 1 1])};
-        if kind == "Montage"
-            title = "Intensity montage";
-            fields = [{choiceField("Stack","Stack",["Corrected","Raw","Pixel-normalized"])},fields];
-        else
-            title = "Tiled overview";
-            fields = [{choiceField("GroupBy","Group by",["Label","Image","Group"]), ...
-                choiceField("Domain","Tile source",["Average intensity","Order","Azimuth","Mask"]), ...
-                choiceField("Scope","Scaling scope",["Shared","Per tile"])},fields, ...
-                {menuField("Square","Square output",true),menuField("Columns","Tiles per row",6)}];
-        end
-        values = prompt("form",title,struct('Fields',{fields},'Action',"Show"));
+        values = prompt("form","Intensity montage",struct('Fields',{fields},'Action',"Show"));
         if isempty(values), return; end
-        oops.app.openObjectImageView(project,kind,fig,values,@presentObjectImage);
+        oops.app.openObjectMontage(project,fig,values,@presentMontage);
     end
 
-    function presentObjectImage(title,pixels,dividers,groups,renderGroup,map,limits,~,~)
-    %PRESENTOBJECTIMAGE Show the existing tiled scalar data in a shared HTML viewport.
+    function presentMontage(title,pixels,dividers,map,limits,~,~)
         payload = imageViewPayload(pixels,dividers,map,limits,title);
-        payload.Groups = cellstr(string(groups));
-        if ~isempty(project.ActiveImage)
-            scale = project.ActiveImage.PixelSize;
-            payload.Calibration = struct('Value',scale.X,'Unit',scale.UnitX);
-        end
-        runBrowserDialog("image-view",title,payload,@changeTileGroup);
-
-        function changeTileGroup(event,index)
-            if event == "group" && ~isempty(renderGroup)
-                [pixels,dividers] = renderGroup(index);
-                next = imageViewPayload(pixels,dividers,map,limits,string(groups(index)));
-                if isfield(payload,'Calibration'), next.Calibration = payload.Calibration; end
-                emitDialog("image",next);
-            else
-                uiresume(fig);
-            end
-        end
+        scale = project.ActiveImage.PixelSize;
+        payload.Calibration = struct('Value',scale.X,'Unit',scale.UnitX);
+        runBrowserDialog("image-view",title,payload,@(~,~) uiresume(fig));
     end
 
     function sendSummaries(requested)

@@ -15,11 +15,8 @@ arguments
     Options.BoundarySmoothing {mustBeA(Options.BoundarySmoothing,'logical')} = true
     Options.MidlineInterpolation {mustBeA(Options.MidlineInterpolation,'logical')} = true
     Options.MidlineSmoothing {mustBeA(Options.MidlineSmoothing,'logical')} = true
-    Options.DisplayResults {mustBeA(Options.DisplayResults,'logical')} = false
 end
 
-% store the original input image
-Iorig = I;
 
 % midline interpolation resolution
 midline_interp_res = 0.1;
@@ -32,8 +29,6 @@ boundaries = bwboundaries(I,8);
 boundariesx = boundaries{1}(:,2);
 boundariesy = boundaries{1}(:,1);
 
-orig_boundariesx = boundariesx;
-orig_boundariesy = boundariesy;
 
 % if too few boundary points, return [NaN NaN]
 if length(boundariesx)<4
@@ -78,9 +73,6 @@ if Options.BoundaryInterpolation
     boundariesy = newPoints(:,2);
 end
 
-% save the interpolated boundaries for plotting
-interp_boundariesx = boundariesx;
-interp_boundariesy = boundariesy;
 
 %% smooth out the boundary
 
@@ -105,8 +97,6 @@ if Options.BoundarySmoothing
     boundariesy = newPoints(:,2);
 end
 
-smooth_boundariesx = boundariesx;
-smooth_boundariesy = boundariesy;
 
 %% Delaunay triangulation and Voronoi tesselation to find edges
 
@@ -310,91 +300,4 @@ if Options.MidlineSmoothing && curveLength > 1
     % rebuild the midline by concatenating x and y
     Midline = [xPoints, yPoints];
 end
-
-
-%% Plot the results
-
-if Options.DisplayResults
-    % show the original input image
-    hImg = imshow2(Iorig);
-    hold on
-    alphaData = ones(size(I));
-    alphaData(I) = 0.5;
-    hImg.AlphaData = alphaData;
-    % plot the voronoi tesselation, store the returned handles (2x1: [points, edges])
-    hVoronoi = voronoi(x,y);
-    % set some properties
-    hVoronoi(1).Marker = 'none';
-    hVoronoi(2).LineWidth = 2;
-    hVoronoi(2).Color = [0.0745 0.6235 1];
-
-
-
-
-    % % plot all the *finite* edges found as solid blue lines
-    % for i = 1:size(edge,1)
-    %     v1idx = edge(i,1);
-    %     v2idx = edge(i,2);
-    %     v1 = V(v1idx,:);
-    %     v2 = V(v2idx,:);
-    %     plot([v1(1,1) v2(1,1)],[v1(1,2) v2(1,2)],...
-    %         'LineStyle','-',...
-    %         'Color',[0.0745 0.6235 1],...
-    %         'LineWidth',2,...
-    %         'DisplayName','');
-    % end
-
-    % plot the edges found within the object as solid red lines
-    for i = 1:size(edges,1)
-        v1idx = edges(i,1);
-        v2idx = edges(i,2);
-        v1 = v_inobj(v1idx,:);
-        v2 = v_inobj(v2idx,:);
-        plot([v1(1,1) v2(1,1)],[v1(1,2) v2(1,2)],'LineStyle','-','Color',[1 0 0],'LineWidth',2,'Marker','none');
-    end
-
-    % plot the original boundary
-    p1 = plot(orig_boundariesx,orig_boundariesy,...
-        'LineStyle','-',...
-        'LineWidth',2,...
-        'Color',[1 0 1],...
-        'Marker','o',...
-        'MarkerFaceColor',[0 0 0],...
-        'MarkerEdgeColor',[0 0 0],...
-        'DisplayName','8-connected boundary');
-    % % plot the boundaries after interpolation
-    % p2 = plot(interp_boundariesx,interp_boundariesy,...
-    %     'LineStyle','--',...
-    %     'LineWidth',2,...
-    %     'Color',[1 0 0],...
-    %     'Marker','none',...
-    %     'DisplayName','Interpolated boundary');
-    % plot the boundaries after smoothing
-    p3 = plot(smooth_boundariesx,smooth_boundariesy,...
-        'LineStyle','-',...
-        'LineWidth',2,...
-        'Color',[1 1 0],...
-        'Marker','o',...
-        'MarkerFaceColor',[0 0 0],...
-        'MarkerEdgeColor',[0 0 0],...
-        'DisplayName','Smooth boundary');
-    % plot the midline as a dotted black line
-    p4 = plot(Midline(:,1),Midline(:,2),...
-        'LineStyle',':',...
-        'LineWidth',3,...
-        'Color',[0 0 0],...
-        'Marker','none',...
-        'DisplayName','Midline');
-    % plot the endpoint coordinates as red stars
-    p5 = plot([endNode1(1,1) endNode2(1,1)],[endNode1(1,2) endNode2(1,2)],...
-        'Marker','pentagram',...
-        'MarkerSize',15,...
-        'LineStyle','none',...
-        'MarkerFaceColor',[1 0 0],...
-        'DisplayName','Endpoint nodes');
-
-    hold off
-    legend([p1 p3 p4 p5])
 end
-
-end % end of main function
