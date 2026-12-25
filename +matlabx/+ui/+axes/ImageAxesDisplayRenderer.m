@@ -170,13 +170,13 @@ classdef ImageAxesDisplayRenderer
                     for i = 1:n
                         colors(i,:) = componentDisplay(i).Color;
                     end
-                    I = matlabx.image.compose.mergeChannelsRGB_add(data, clims, colors);
+                    I = matlabx.image.compose.blendAdditive(data, clims, colors);
 
                 case 'luts'
                     % LUT mode maps each channel through its stored DisplayMap before
                     % merging.
                     maps = {componentDisplay.DisplayMap};
-                    I = matlabx.image.compose.mergeChannelsRGB_LUT(data, clims, maps);
+                    I = matlabx.image.compose.blendAdditive(data, clims, maps);
             end
         end
 
