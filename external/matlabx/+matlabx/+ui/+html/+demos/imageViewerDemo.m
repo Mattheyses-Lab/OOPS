@@ -1,12 +1,15 @@
 function fig = imageViewerDemo(files,options)
 %IMAGEVIEWERDEMO Explore an HTML-backed image viewer in a MATLAB figure.
-%   FIG = IMAGEVIEWERDEMO() opens MATLAB's rice.png with a threshold mask.
+%   FIG = IMAGEVIEWERDEMO() lists bundled MATLAB sample images and opens
+%   rice.png with a threshold mask.
 %   Use File > Open Images to load more files. FIG = IMAGEVIEWERDEMO(FILES)
 %   opens the supplied paths instead. Use File > Save Image As to write
 %   the selected image to PNG. The plot shows the selected image's source
 %   intensity histogram or generated data in polar, scatter, and violin
 %   plots. Display adjustments affect only the image preview.
 %   Theme accepts a MATLABX theme, registry ID, or theme override struct.
+%   RenderingMode selects the initial image rendering mode. Change it
+%   interactively through Settings > Image rendering.
 
 % matlabx - MATLAB utilities for app building, image display, and analysis.
 % Copyright (C) 2026 William Dean
@@ -27,22 +30,29 @@ function fig = imageViewerDemo(files,options)
     arguments
         files string = strings(0,1)
         options.Theme = []
+        options.RenderingMode (1,1) string {mustBeMember(options.RenderingMode, ...
+            ["matlab-direct","browser-direct","browser-progressive"])} = "matlab-direct"
     end
 
     % Retain the file list and the PNG bytes for the current selection.
     % Remember the bundled image path so its mask also loads on reselection.
-    ricePath = fullfile(string(matlabroot),"toolbox","images","imdata","rice.png");
+    demoFolder = fullfile(string(matlabroot),"toolbox","images","imdata");
+    ricePath = fullfile(demoFolder,"rice.png");
     paths = strings(0,1);
     selected = 0;
+    renderingMode = options.RenderingMode;
     png = uint8([]);
+    deferredSave = [];
     fileImage = [];
     fileLimits = {};
     fileAlpha = [];
-    filePreviews = struct('Key',{},'PNG',{},'Colorbar',{},'Histogram',{},'DisplayHistogram',{},'Limits',{},'Reduced',{});
+    filePreviews = struct('Key',{},'PNG',{},'Colorbar',{},'Histogram',{},'DisplayHistogram',{},'Limits',{},'Reduced',{},'Map',{});
     fileFrame = struct('Token',0,'Pixels',[]);
     % Cache one frame per workspace pane.
     paneFrames = repmat(fileFrame,1,8);
     frameToken = 0;
+    % Keep one progressive source per pane for bounded row requests.
+    sampleSources = cell(1,8);
 
     % Subscribe to the active logger without changing its configured sinks.
     logger = matlabx.Log.get();
@@ -58,14 +68,23 @@ function fig = imageViewerDemo(files,options)
         theme = matlabx.ui.themes.resolve(fig,options.Theme);
         matlabx.ui.themes.applyWindow(fig,theme);
     end
-    source = viewerMarkup(string(fig.Theme.BaseColorStyle),theme);
+    source = viewerMarkup(string(fig.Theme.BaseColorStyle),theme,renderingMode);
     viewer = uihtml(layout,HTMLSource=source,HTMLEventReceivedFcn=@handleEvent);
     subscription = addlistener(logger,'EntryAdded',@appendLogEntry);
     fig.DeleteFcn = @(~,~) closeViewer();
     publish(emptyFileState());
 
-    if isempty(files) && isfile(ricePath)
-        addImages(ricePath);
+    if isempty(files)
+        % Include larger scalar images for mode comparisons and a mix of
+        % RGB and indexed examples. Only read pixels when a file is selected.
+        names = ["rice.png","riceblurred.png","cameraman.tif","pout.tif", ...
+            "coins.png","liftingbody.png","printedtext.png","circuit.tif", ...
+            "cell.tif","tire.tif","AT3_1m4_01.tif","moon.tif","autumn.tif", ...
+            "coloredChips.png","fabric.png","football.jpg","onion.png", ...
+            "pears.png","saturn.png","trees.tif"];
+        bundled = fullfile(demoFolder,names);
+        bundled = bundled(isfile(bundled));
+        if ~isempty(bundled), addImages(bundled); end
     elseif ~isempty(files)
         addImages(files);
     end
@@ -98,6 +117,9 @@ function fig = imageViewerDemo(files,options)
             case "previewStatus"
                 % Retain the browser result for diagnosing preview issues.
                 setappdata(component,'PreviewStatus',event.HTMLEventData);
+            case "renderStage"
+                % Expose the last presentation stage for demo diagnostics.
+                setappdata(component,'RenderStage',event.HTMLEventData);
             case "plotSelection"
                 % Keep the latest selected point indices and their pane available.
                 selection = event.HTMLEventData;
@@ -113,6 +135,10 @@ function fig = imageViewerDemo(files,options)
                 sampleLog();
             case "filePlane"
                 sendFilePlane(component,event.HTMLEventData);
+            case "rendererMode"
+                renderingMode = string(event.HTMLEventData);
+            case "sampleBlock"
+                sendSampleBlock(component,event.HTMLEventData);
             case "pixelValue"
                 sendPixelValue(component,event.HTMLEventData);
             case "lutPreviews"
@@ -159,6 +185,8 @@ function fig = imageViewerDemo(files,options)
         fileImage = [];
         fileLimits = {};
         fileAlpha = [];
+        sampleSources(:) = {[]};
+        deferredSave = [];
         filePreviews = filePreviews([]);
         fileFrame.Pixels = [];
         data = emptyFileState();
@@ -179,9 +207,19 @@ function fig = imageViewerDemo(files,options)
             else
                 % Keep native RGB and alpha available for ordinary image files.
                 [pixels,map,fileAlpha] = imread(path);
-                if ~isempty(map), pixels = ind2rgb(pixels,map); end
-                fileImage = matlabx.image.Image5D.fromComponents({pixels});
                 metadata = imfinfo(path);
+                if ~isempty(map)
+                    pixels = ind2rgb(pixels,map);
+                    % Indexed TIFF pages can each have a different palette.
+                    if numel(metadata) > 1 && all([metadata.Width] == size(pixels,2)) && ...
+                            all([metadata.Height] == size(pixels,1))
+                        for z = 2:numel(metadata)
+                            [indices,palette] = imread(path,z);
+                            pixels(:,:,:,z) = ind2rgb(indices,palette);
+                        end
+                    end
+                end
+                fileImage = matlabx.image.Image5D.fromComponents({pixels});
                 calibration = pixelCalibration(metadata(1));
                 % Read file precision before any palette or preview conversion.
                 bitDepth = sourceBitDepth(metadata(1),'BitDepth');
@@ -190,8 +228,16 @@ function fig = imageViewerDemo(files,options)
             data.PlaneCounts = [fileImage.NumComponents,fileImage.SizeZ,fileImage.SizeT];
             data.Channels = channelRecords(fileImage,bitDepth,useBioFormats);
             data.CanComposite = canComposite();
-            [raw,preview] = readFilePreview([1 1 1],struct());
+            initialDisplay = struct();
+            firstPlane = fileImage.getPlane(1,1,1);
+            if renderingMode == "browser-progressive" && isempty(fileAlpha)
+                initialDisplay.previewPurpose = "navigation";
+            end
+            [raw,preview] = readFilePreview([1 1 1],initialDisplay,firstPlane);
             png = preview.PNG;
+            if preview.Reduced
+                deferredSave = struct('Indices',[1 1 1],'Display',struct());
+            end
             if path == ricePath
                 % A global intensity cutoff leaves foreground rice pixels visible.
                 data.MaskPNG = matlabx.ui.html.encodeMask(raw > mean(raw(:)));
@@ -230,22 +276,70 @@ function fig = imageViewerDemo(files,options)
             return
         end
         try
-            [raw,preview] = readFilePreview(request.indices,request.display);
-            if isfield(request,'composite') && request.composite && canComposite()
-                preview.PNG = readCompositePNG(request.indices,request.components,raw,preview);
-                % The composite has no single intensity scale. Keep the focused
-                % channel's histogram and source pixel values for inspection.
+            browserMode = string(request.renderer);
+            wantsComposite = isfield(request,'composite') && request.composite && canComposite();
+            display = request.display;
+            % Native alpha remains in the PNG path. Opaque images can be rendered in the browser.
+            raw = fileImage.getPlane(request.indices(1),request.indices(2),request.indices(3));
+            browser = browserMode ~= "matlab-direct" && isempty(fileAlpha);
+            display.skipPNG = browser && browserMode == "browser-direct";
+            if browser && browserMode == "browser-progressive"
+                if ~display.live
+                    display.previewPurpose = "navigation";
+                elseif wantsComposite || ~ismatrix(raw)
+                    display.previewPurpose = "composite-drag";
+                end
+            end
+            [raw,preview] = readFilePreview(request.indices,display,raw);
+            if wantsComposite
+                [preview.PNG,planes,channels] = readCompositePNG(request.indices,request.components,raw,preview,~display.skipPNG);
                 preview.Colorbar = [];
                 response.Composite = true;
             end
             response.Limits = preview.Limits;
-            if ~preview.Reduced, png = preview.PNG; end
-            response.PNG = matlab.net.base64encode(preview.PNG);
+            if ~preview.Reduced && ~display.skipPNG
+                png = preview.PNG;
+                deferredSave = [];
+            elseif browser && ~request.display.live
+                % Encode a full-size save only if the user requests one.
+                deferredSave = struct('Indices',request.indices,'Display',request.display, ...
+                    'Composite',wantsComposite,'Components',request.components);
+            end
+            if ~browser || browserMode ~= "browser-direct"
+                response.PNG = matlab.net.base64encode(preview.PNG);
+            end
             response.SourceSize = [size(raw,2),size(raw,1)];
             response.Token = rememberFrame(raw,request.pane);
             response.Colorbar = preview.Colorbar;
             response.Histogram = preview.Histogram;
             response.DisplayHistogram = preview.DisplayHistogram;
+            if browser
+                sourceKey = string(request.sampleKey);
+                cached = sampleSources{request.pane};
+                if wantsComposite
+                    kind = "composite";
+                    response.BrowserParameters = struct('channels',channels,'focused',"C"+request.indices(1));
+                elseif ismatrix(raw)
+                    kind = "scalar";
+                    planes = struct('Scalar',raw);
+                    response.LUT = preview.Map;
+                else
+                    kind = "rgb";
+                    % Use the same byte conversion as MATLAB's PNG writer.
+                    rgb = im2uint8(raw);
+                    planes = struct('Red',rgb(:,:,1),'Green',rgb(:,:,2),'Blue',rgb(:,:,3));
+                end
+                response.BrowserKind = kind;
+                response.PlaneNames = string(fieldnames(planes)).';
+                if isempty(cached) || cached.Key ~= sourceKey
+                    cached = struct('Key',sourceKey,'Source',matlabx.ui.html.image5DSamples(planes));
+                    sampleSources{request.pane} = cached;
+                end
+                if browserMode == "browser-direct" && ~request.hasSamples
+                    response.BrowserPlanes = cached.Source.encode();
+                end
+            end
+
         catch exception
             response.Message = "Could not display file plane: " + exception.message;
             logger.error(exception,Source="HTML viewer");
@@ -253,16 +347,36 @@ function fig = imageViewerDemo(files,options)
         sendEventToHTMLSource(component,"filePlane",response);
     end
 
-    function [raw,preview] = readFilePreview(indices,display)
+    function sendSampleBlock(component,request)
+    %SENDSAMPLEBLOCK Deliver rows only for the cached source requested by this pane.
+        reply = struct('ID',request.id);
+        cached = sampleSources{request.pane};
+        if ~isempty(cached) && request.file == selected && cached.Key == string(request.key)
+            block = cached.Source.block(request.row,request.names);
+            reply.Planes = block.planes;
+            reply.NextRow = block.nextRow;
+        end
+        sendEventToHTMLSource(component,"sampleBlock",reply);
+    end
+
+    function [raw,preview] = readFilePreview(indices,display,raw)
     %READFILEPREVIEW Render one plane with a cache keyed by its display settings.
         indices = reshape(indices,1,[]);
         c = indices(1);
-        raw = fileImage.getPlane(c,indices(2),indices(3));
+        if nargin < 3, raw = fileImage.getPlane(c,indices(2),indices(3)); end
         [limits,mode,color,category,lutName] = componentStyle(c,raw,display);
         % Limit live drag previews to 512 pixels along their longest side.
-        sourceSize = [size(raw,1),size(raw,2)];
-        reduced = isfield(display,'live') && display.live && max(sourceSize) > 512;
-        key = {indices,limits,mode,color,category,lutName,reduced};
+        purpose = "";
+        if isfield(display,'previewPurpose')
+            purpose = string(display.previewPurpose);
+        elseif isfield(display,'live') && display.live
+            purpose = "scalar-drag";
+        end
+        pixels = raw;
+        if purpose ~= "", pixels = matlabx.ui.html.image5DPreview(raw,purpose); end
+        reduced = size(pixels,1) ~= size(raw,1) || size(pixels,2) ~= size(raw,2);
+        encode = ~isfield(display,'skipPNG') || ~display.skipPNG;
+        key = {indices,limits,mode,color,category,lutName,encode,size(pixels,1),size(pixels,2)};
         match = find(arrayfun(@(entry) isequal(entry.Key,key),filePreviews),1);
         if ~isempty(match)
             preview = filePreviews(match);
@@ -274,18 +388,11 @@ function fig = imageViewerDemo(files,options)
         % Scalar previews carry palette indices, while the source retains its precision.
         colorbar = [];
         map = [];
-        pixels = raw;
         alpha = fileAlpha;
-        if reduced
-            previewSize = max(1,round(sourceSize*512/max(sourceSize)));
-            rows = round(linspace(1,sourceSize(1),previewSize(1)));
-            columns = round(linspace(1,sourceSize(2),previewSize(2)));
-            pixels = raw(rows,columns,:);
-            if ~isempty(alpha), alpha = alpha(rows,columns); end
-        end
+        if reduced && ~isempty(alpha), alpha = matlabx.ui.html.image5DPreview(alpha,purpose); end
         if ismatrix(raw)
             map = componentMap(mode,color,category,lutName);
-            pixels = displayBytes(pixels,limits);
+            if encode, pixels = displayBytes(pixels,limits); end
             colorbar = colorbarStyle(map,limits);
         end
         % Reuse statistics when display limits change on the same source plane.
@@ -301,8 +408,10 @@ function fig = imageViewerDemo(files,options)
             domain = planeLimits(raw);
             histogram = struct('Domain',domain,'Counts',histcounts(double(raw),linspace(domain(1),domain(2),65)));
         end
-        preview = struct('Key',{key},'PNG',encodePNG(pixels,alpha,map), ...
-            'Colorbar',colorbar,'Histogram',plotHistogram,'DisplayHistogram',histogram,'Limits',limits,'Reduced',reduced);
+        bytes = uint8([]);
+        if encode, bytes = encodePNG(pixels,alpha,map); end
+        preview = struct('Key',{key},'PNG',bytes, ...
+            'Colorbar',colorbar,'Histogram',plotHistogram,'DisplayHistogram',histogram,'Limits',limits,'Reduced',reduced,'Map',map);
         % Bound cache memory even when a file has large individual planes.
         filePreviews(end+1) = preview;
         while numel(filePreviews) > 1 && (numel(filePreviews) > 8 || sum(arrayfun(@(entry) numel(entry.PNG),filePreviews)) > 16*1024^2)
@@ -315,32 +424,36 @@ function fig = imageViewerDemo(files,options)
         tf = fileImage.CanMergeComponents && fileImage.MultiComponentKind == "scalar";
     end
 
-    function bytes = readCompositePNG(indices,components,raw,preview)
+    function [bytes,named,channels] = readCompositePNG(indices,components,raw,preview,encode)
     %READCOMPOSITEPNG Render current Z/T using each component's display settings.
+        if nargin < 5, encode = true; end
         count = fileImage.NumComponents;
         % Store one plane, display range, and map per scalar component.
         planes = cell(1,count);
         limits = zeros(count,2);
         maps = cell(1,count);
-        % Use the same sampling grid for every component during contrast drags.
-        rows = 1:size(raw,1);
-        columns = 1:size(raw,2);
-        if preview.Reduced
-            shape = [size(raw,1),size(raw,2)];
-            reducedShape = max(1,round(shape*512/max(shape)));
-            rows = round(linspace(1,shape(1),reducedShape(1)));
-            columns = round(linspace(1,shape(2),reducedShape(2)));
-        end
+        % The scalar preview records the common sampled grid in its cache key.
+        shape = [size(raw,1),size(raw,2)];
+        rows = round(linspace(1,shape(1),preview.Key{end-1}));
+        columns = round(linspace(1,shape(2),preview.Key{end}));
+        named = struct();
+        channels = repmat(struct('name',"",'limits',[],'map',[]),1,count);
         for c = 1:count
             plane = raw;
             if c ~= indices(1), plane = fileImage.getPlane(c,indices(2),indices(3)); end
             [limits(c,:),mode,color,category,lutName] = componentStyle(c,plane,components(c));
-            planes{c} = plane(rows,columns);
+            if encode, planes{c} = plane(rows,columns); end
             maps{c} = componentMap(mode,color,category,lutName);
+            name = "C"+c;
+            named.(name) = plane;
+            channels(c) = struct('name',name,'limits',limits(c,:),'map',maps{c});
         end
         % Add each mapped RGB layer in display space, then encode it once.
-        rgb = matlabx.image.compose.mergeChannelsRGB_LUT(planes,limits,maps);
-        bytes = encodePNG(im2uint8(rgb),[],[]);
+        bytes = uint8([]);
+        if encode
+            rgb = matlabx.image.compose.blendAdditive(planes,limits,maps);
+            bytes = encodePNG(im2uint8(rgb),[],[]);
+        end
     end
 
     function [limits,mode,color,category,lutName] = componentStyle(c,raw,display)
@@ -418,6 +531,15 @@ function fig = imageViewerDemo(files,options)
     function saveImage()
     %SAVEIMAGE Write the selected PNG at its original size.
         if isempty(png), return; end
+        outputPNG = png;
+        if ~isempty(deferredSave)
+            [raw,preview] = readFilePreview(deferredSave.Indices,deferredSave.Display);
+            if isfield(deferredSave,'Composite') && deferredSave.Composite
+                outputPNG = readCompositePNG(deferredSave.Indices,deferredSave.Components,raw,preview);
+            else
+                outputPNG = preview.PNG;
+            end
+        end
         % Suggest the source basename with a PNG extension.
         [folder,name] = fileparts(paths(selected));
         [file,outputFolder] = uiputfile('*.png','Save Image As',fullfile(folder,name + ".png"));
@@ -428,7 +550,7 @@ function fig = imageViewerDemo(files,options)
             [fid,message] = fopen(output,'wb');
             assert(fid > 0,'%s',message);
             cleanup = onCleanup(@() fclose(fid));
-            assert(fwrite(fid,png,'uint8') == numel(png),'Could not write the complete PNG.');
+            assert(fwrite(fid,outputPNG,'uint8') == numel(outputPNG),'Could not write the complete PNG.');
         catch exception
             logger.error(exception,Source="HTML viewer");
             uialert(fig,exception.message,'Could Not Save Image');
@@ -487,8 +609,9 @@ function tf = needsBioFormats(path)
             end
             description = "";
             if isfield(info,'ImageDescription'), description = string(info(1).ImageDescription); end
-            tf = numel(info) > 1 || contains(description,"<OME") || ...
-                any(endsWith(lower(path),[".ome.tif",".ome.tiff"]));
+            isOME = contains(description,"<OME") || any(endsWith(lower(path),[".ome.tif",".ome.tiff"]));
+            indexed = all(strcmp({info.ColorType},'indexed'));
+            tf = isOME || (numel(info) > 1 && ~indexed);
         otherwise
             tf = ~ismember(lower(extension),[".png",".jpg",".jpeg",".bmp",".gif"]);
     end
@@ -733,7 +856,7 @@ function png = encodePNG(pixels,alpha,map)
     png = readBytes(temporary);
 end
 
-function source = viewerMarkup(colorScheme,theme)
+function source = viewerMarkup(colorScheme,theme,renderingMode)
 %VIEWERMARKUP Supply app markup, callbacks and chart adapters to the shared bundle.
     % Resolve the demo assets relative to this package.
     folder = fileparts(mfilename('fullpath'));
@@ -749,7 +872,8 @@ function source = viewerMarkup(colorScheme,theme)
             'Appearance',matlabx.ui.html.themeData(preset));
     end
     scripts = strings(1,5);
-    scripts(1) = "const imageViewerThemeMenu = " + string(jsonencode(themeOptions)) + ";";
+    scripts(1) = "const imageViewerThemeMenu = " + string(jsonencode(themeOptions)) + ";" + newline + ...
+        "const imageViewerRenderingMode = " + string(jsonencode(renderingMode)) + ";";
     files = ["imageViewerPlotData.js","imageViewerPlot.js","imageViewerLog.js","imageViewer.js"];
     for i = 1:numel(files)
         scripts(i+1) = string(fileread(fullfile(folder,files(i))));

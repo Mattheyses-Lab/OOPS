@@ -1,5 +1,24 @@
-function RGB = mergeChannelsRGB_add(Icell, clim, colors)
-%MERGECHANNELSRGB_ADD  Additive merge of grayscale channels into RGB using distinct colors per channel.
+function rgb = mergeChannelsRGB_add(planes,limits,colors)
+%MERGECHANNELSRGB_ADD Compatibility wrapper for matlabx.image.compose.blendAdditive.
+%
+%   Syntax
+%       rgb = matlabx.image.compose.mergeChannelsRGB_add(planes, limits, colors)
+%
+%   Inputs
+%       planes - Cell array of aligned scalar images.
+%       limits - N-by-2 display limits, one row per plane.
+%       colors - RGB tints, one row per plane. May be omitted for default colors.
+%
+%   Outputs
+%       rgb - M-by-N-by-3 double RGB image.
+%
+%   Example
+%       rgb = matlabx.image.compose.blendAdditive(planes, limits, colors);
+%
+%   Notes
+%       Use the compose blend function shown above for new code.
+%
+%   See also BLENDADDITIVE
 
 % matlabx - MATLAB utilities for app building, image display, and analysis.
 % Copyright (C) 2026 William Dean
@@ -15,37 +34,8 @@ function RGB = mergeChannelsRGB_add(Icell, clim, colors)
 % details.
 %
 % You should have received a copy of the GNU General Public License along
-% with this program; if not, see <https://www.gnu.org/licenses/>.
+% with this program. If not, see <https://www.gnu.org/licenses/>.
 
-    N = numel(Icell);
-    assert(size(clim,1) == N && size(clim,2) == 2, 'clim must be Nx2.');
-
-    if nargin < 3 || isempty(colors)
-        base = [1 0 0; 0 1 0; 0 0 1; 1 0 1];  % R,G,B,M
-        colors = base(1:N, :);
-    end
-    assert(size(colors,1) == N && size(colors,2) == 3, 'colors must be Nx3.');
-
-    sz = size(Icell{1});
-    RGB = zeros([sz 3], 'double');
-
-
-    for k = 1:N
-        Ik = double(Icell{k});
-        lo = clim(k,1); hi = clim(k,2);
-        denom = hi - lo;
-
-        if denom <= 0
-            a = zeros(sz, 'double');
-        else
-            a = (Ik - lo) ./ denom;
-            a = min(max(a, 0), 1);
-        end
-
-        RGB(:,:,1) = RGB(:,:,1) + a * colors(k,1);
-        RGB(:,:,2) = RGB(:,:,2) + a * colors(k,2);
-        RGB(:,:,3) = RGB(:,:,3) + a * colors(k,3);
-    end
-
-    RGB = min(RGB, 1);
+    if nargin < 3, colors = []; end
+    rgb = matlabx.image.compose.blendAdditive(planes,limits,colors);
 end

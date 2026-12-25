@@ -942,13 +942,19 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
 
     function requestPlane() {
         if (signal.aborted) return;
+        cancelPresentation();
+        planePending = true;
+        clearPixel();
+        onPlaneChange(coordinates.slice(),{ composite });
+    }
+
+    // Stop preparation while retaining the last installed image and mask.
+    function cancelPresentation() {
         ++sourceRevision;
         cancelLoad();
         cancelLoad = () => {};
         cancelRenderRequest();
-        planePending = true;
-        clearPixel();
-        onPlaneChange(coordinates.slice(),{ composite });
+        planePending = false;
     }
 
     function setComposite(enabled, notify = true) {
@@ -1281,10 +1287,11 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
 
     function showRenderedPlanes(data, nextMask, revision) {
         if (signal.aborted) return "stale";
-        const { sourceKey, sourceSize, planes, parameters, render, readPixel, ...metadata } = data;
-        if (typeof sourceKey !== "string" || !sourceKey || typeof render !== "function" ||
+        const { sourceKey, sourceSize, planes, parameters, render, readPixel, blend, ...metadata } = data;
+        if (typeof sourceKey !== "string" || !sourceKey || (blend === undefined && typeof render !== "function") ||
+            (blend !== undefined && render !== undefined) ||
             (readPixel !== undefined && typeof readPixel !== "function")) {
-            throw new TypeError("A rendered source requires a sourceKey and a synchronous render callback.");
+            throw new TypeError("A rendered source requires a sourceKey and either a blend or a synchronous render callback.");
         }
         const [width,height] = validatedPlaneSize(sourceSize);
         const previous = renderedPlanes?.sourceKey === sourceKey &&
@@ -1292,7 +1299,11 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         const { cache,named } = decodeRenderedPlanes(planes,width,height,previous);
         revision ??= ++sourceRevision;
         const next = prepareCanvasFrame(width,height);
-        const state = { sourceKey, width,height, cache, planes:named, render, readPixel, parameters, nextParameters:parameters };
+        const painter = blend === undefined ? render :
+            previous && renderedPlanes.blend === blend ? renderedPlanes.render : createImage5DBlend(blend);
+        const reader = readPixel ?? (blend === undefined ? undefined : image5DBlendReadout);
+        const state = { sourceKey,width,height,cache,planes:named,blend,render:painter,readPixel:reader,
+            parameters,nextParameters:parameters };
         renderPlanePixels(state,next,parameters);
         if (revision !== sourceRevision || signal.aborted) return "stale";
         next.context.putImageData(next.bitmap,0,0);
@@ -1335,7 +1346,9 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
     function readRenderedPixel() {
         const [x,y] = pixel;
         const { planes,parameters,width,height,readPixel } = renderedPlanes;
-        const value = readPixel?.({ planes,parameters,width,height,x,y,index:(y-1)*width+x-1 });
+        const index = (y-1)*width+x-1;
+        const samples = Object.fromEntries(Object.entries(planes).map(([name,values]) => [name,values[index]]));
+        const value = readPixel?.({ samples,planes,parameters,width,height,x,y,index });
         sample = value == null ? undefined : { X:x,Y:y,Value:value };
         updateBottomInfo();
     }
@@ -1531,7 +1544,7 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
             return group;
         },
         get image() { return surface; },
-        scroll, coordinates, updateNavigation, showFrame, showImage, showScalarPlane, setScalarDisplay, showRenderedPlanes, setRenderParameters, refreshSize, roi,
+        scroll, coordinates, updateNavigation, cancelPresentation, showFrame, showImage, showScalarPlane, setScalarDisplay, showRenderedPlanes, setRenderParameters, refreshSize, roi,
         setChannel(c) { setCoordinate(0,c); },
         showPixel(result) {
             if (requestedPixel?.token !== result.Token || requestedPixel.x !== result.X || requestedPixel.y !== result.Y) return;

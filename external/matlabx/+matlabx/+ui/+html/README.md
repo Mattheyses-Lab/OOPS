@@ -10,7 +10,8 @@ fig = matlabx.ui.html.demos.imageViewerDemo();
 fig = matlabx.ui.html.demos.imageViewerDemo("data.tif",Theme="midnight");
 ```
 
-The default demo opens MATLAB's `rice.png` with a threshold mask enabled.
+The default demo lists bundled MATLAB sample images and opens `rice.png`
+with a threshold mask enabled.
 Toggle it with the mask toolbar button or the viewport's **View** submenu
 to compare masked and unmasked copy and export.
 For file-backed images, the demo title uses the bit depth reported by
@@ -157,6 +158,128 @@ Display updates preserve the view, masks, and overlays. Copy and export
 capture the current Canvas raster and preserve SVG overlay geometry.
 `showImage` remains the entry point for RGB, composites, and pre-rendered
 PNG frames. The `image` getter returns the active image or Canvas element.
+
+### Image5D stack presentation
+
+In `matlabx.ui.html.demos.imageViewerDemo()`, use **Settings → Image rendering**
+to switch between **MATLAB PNG**, **Browser direct**, and **Browser progressive**.
+Set `RenderingMode="browser-progressive"` when launching to start in that mode.
+The footer shows the progressive load and upgrade stages. The browser choices
+support scalar planes, opaque RGB, and merged composites. Images with native
+alpha continue to use MATLAB PNG.
+
+Create one `createImage5DAdapter({requestBlock, foregroundBusy, onError})`
+per app workspace and call `adapter.attach(viewport)` for each pane. Each
+handle accepts the following records through `await handle.present(record)`:
+
+| `mode` | Record |
+| --- | --- |
+| `"matlab-direct"` | `{frame, mask?}` with a MATLAB-rendered PNG. This is the viewer demo's path. |
+| `"browser-direct"` | `{frame, mask?, browser:{type, frame}}` where `type` is `"scalar"` or `"rendered"` and the browser frame contains the corresponding viewport samples and render inputs. |
+| `"browser-progressive"` | `{frame, mask?, browser, progressive}` with a capped PNG in `frame`, the full `sourceSize`, and browser display parameters and callbacks. |
+
+In progressive mode, provide `progressive.scope` (source ID and revision),
+`progressive.key` (the pane's sample set within that revision),
+`progressive.identities` (plane names mapped to equivalence IDs or `null`
+for pane-local samples), `progressive.request` (bridge routing metadata),
+and optionally `progressive.isCurrent()` and `progressive.onUpgrade()`.
+Use `progressive.shouldUpgrade()` to defer mounting completed samples
+while a full-resolution MATLAB result is pending. `handle.upgrade()`
+explicitly mounts a completed transfer, and a browser drag can use it
+through `handle.update(parameters)`.
+The adapter calls `requestBlock({...request, row, names}, signal)` and
+expects a promise resolving to `{planes, nextRow}`. Rows are one-based.
+Bind replies to their original requests before resolving them. Resolve with
+no planes to end an invalid transfer. The adapter waits 300 ms before
+prefetching, yields 8 ms between blocks, and checks foreground activity
+before sending each block. It reuses completed equivalent planes only
+within the active scope and keeps rendering state pane-local.
+
+On the MATLAB side, use `matlabx.ui.html.image5DSamples(image, [c z t])` or
+pass a struct of app-derived planes. `source.encode()` returns direct
+records, and `source.block(row,names)` returns one progressive reply using
+the requested planes' transport classes and a 256 KiB raw sample budget,
+with at least one complete row. Set `Precision` explicitly for derived
+planes. `matlabx.ui.html.image5DPreview` supplies the reference nearest-neighbor
+geometry for navigation and composite drags (256 px) and scalar drags
+(512 px). Keep app-specific quantization, colormaps and PNG encoding in the app.
+
+Use `handle.update(parameters)` for live edits. If it returns false while
+loading, request a capped MATLAB preview and submit it through
+`handle.preview(frame,mask)`. The latest parameters are retained for the
+upgrade, and late capped previews are ignored once the browser has full
+samples. A progressive scalar transfer uses the plane name `Scalar` and
+`browser.parameters = {limits,lut}`. A rendered transfer uses
+`browser.frame = {render,readPixel}` and app-defined `browser.parameters`.
+`createImage5DTransformCache()` can reuse unchanged channel transforms
+within a renderer mount. Preserve the app's merge arithmetic and use its
+single-pixel implementation for hover. Pass a new mask only when it
+changes. A same-source upgrade keeps the installed mask and viewport state.
+
+Apps can keep their foreground request queue and supply `foregroundBusy`,
+or use `handle.enqueue(job,fetch,receive)` with a stable `job.key`, an
+optional `job.live` flag, and `job.isCurrent()`. This queues only the newest
+pending request and lets a same-source live reply display while a newer
+live edit is queued. `receive(reply,isCurrent)` can recheck the guard after
+an await. Invalidate on app-side source switches or when hiding a pane;
+dispose the handle when removing its viewport. `adapter.reset()` cancels
+transfers and drops the shared cache. The app owns overlays and persistent
+display policy.
+
+### Built-in Image5D blends
+
+Pass `blend` to `showRenderedPlanes` in place of `render`. For a stack
+adapter, use `browser.type: "rendered"` and set `browser.frame.blend`.
+Use the same named plane inputs and parameter record in
+`matlabx.ui.html.renderImage5DBlend(blend, planes, parameters)` to get a
+uint8 RGB preview for PNG encoding. Sample each plane on the same grid
+with `image5DPreview` when making a capped preview.
+
+The MATLAB preview adapter delegates to the standalone functions in
+`matlabx.image.compose`. Call those functions directly for array-based
+compositing outside the viewport. `blendAdditive` defaults to double
+accumulation for existing MATLAB merges. The HTML preview adapter requests
+single accumulation to match the browser.
+
+A mapped channel is `{plane, limits?, color?, lut?}`. The color is an
+RGB triple in `[0, 1]` and defines a black-to-color ramp. A LUT is an N-by-3
+array in `[0, 1]` and takes precedence over color. The default is a grayscale
+ramp. Ramps have 256 entries. Mapping uses the nearest row.
+
+| `blend` | Parameters |
+| --- | --- |
+| `"alpha"` | `{foreground, background, opacity?}` or `{foreground, background, alpha}`. Each layer is a mapped channel or `{rgb: [redPlane, greenPlane, bluePlane], limits?}`. The foreground is composited source-over an opaque background. `alpha` names a plane in `[0, 1]` and takes precedence over constant opacity. Default opacity is 1. |
+| `"additive"` | `{channels}` is an ordered list of mapped channels. Contributions accumulate in float32 in list order and clamp at output. |
+| `"intensity-weighted"` | `{color, weight: {plane, limits?}}`. The mapped `color` contribution is multiplied by the independently normalized weight. |
+| `"hsv"` | `{h, s, v}`, each `{plane, limits?}`. Hue wraps over the normalized unit interval. Saturation and value clamp to it. |
+| `"difference"` | `{a, b, limits?, color?, lut?}`. Subtraction and absolute value happen in floating point before mapping the result. |
+| `"screen"` | `{channels}` uses the same descriptors as additive. Each component is `1 - prod(1 - RGB)`. |
+
+Limits default to `[0, 1]`. Supply finite limits in increasing order or
+equal endpoints for a constant range. Constant ranges and nonfinite
+samples normalize to zero. For mapped channels, zero selects the first
+LUT entry. A nonfinite difference also maps to zero. RGB output is opaque
+and clamps to `[0, 1]` before rounding to uint8.
+
+For example, the browser can reuse decoded planes while display parameters
+change:
+
+```js
+viewport.showRenderedPlanes({
+    sourceKey, sourceSize, planes, blend: "intensity-weighted",
+    parameters: {
+        color: { plane: "Order", limits: [0, 1], lut },
+        weight: { plane: "Intensity", limits: [100, 1200] }
+    },
+    readPixel: ({ samples }) => samples.Order
+});
+```
+
+All six modes default to a readout of the original named samples. An
+override gets `samples` at the cursor plus the current `parameters`,
+one-based `x` and `y`, zero-based `index`, dimensions, and full `planes`.
+The browser uses that callback after a progressive upgrade. The PNG
+preview continues to use its existing pixel-readout path.
 
 ### App-rendered scalar planes
 
