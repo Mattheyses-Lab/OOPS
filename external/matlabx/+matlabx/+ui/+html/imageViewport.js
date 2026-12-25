@@ -915,7 +915,6 @@ function createImageViewport(parent, onPlaneChange = () => {}, onPixel = () => {
         const position = sample ? `(${sample.X}, ${sample.Y}) ${sample.Value}`
             : pixel ? `(${pixel[0]}, ${pixel[1]})` : "";
         const hints = {
-            select: "Shift-click to select multiple overlays",
             polygon: "Click vertices · Enter to finish",
             marquee: "Drag a rectangle · Shift to add",
             lasso: "Drag around overlays · Shift to add"
