@@ -7,7 +7,7 @@ classdef Info
 
     properties (Constant)
         Name (1,1) string = "OOPS"
-        Version (1,1) string = "2.0.0" % application release: major.minor.patch
+        Version (1,1) string = "2.0.0-beta.1" % application release, including any prerelease suffix
         MainFigureTag (1,:) char = 'oops.main'
 
         % Bump only when launch must repeat setup, dependency initialization,

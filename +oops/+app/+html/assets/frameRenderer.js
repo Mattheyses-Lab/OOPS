@@ -2,233 +2,110 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-// Own progressive sample transfer and composite rendering for the workspace panes.
+// Map OOPS frame replies and live edits to MATLABX viewport presentations.
 function createOopsFrameRenderer({component,panes,send,getModel,isVisible,planeKey,sourceRevision,
     compositeSampleKey,compositeLimits,viewportFrameMetadata,renderLayers,frameIsCurrent,plotSources,
     clearRegions,updateTools,list,plotVector,applyViewportDecorationDefaults,frameMask,dispatch}) {
-    // Keep completed, reusable samples for the current image revision only. Settings and
-    // rendered pixels stay pane-local. One transfer at a time lets later panes reuse its data.
-    const sharedSamples = new Map();
-    let sharedSampleRevision;
-    let prefetchOwner;
-
-    function reset() {
-        sharedSamples.clear();
-        prefetchOwner = undefined;
-    }
-
-    function sampleIdentities(pane) {
-        const source = pane.source;
-        if (pane.frame.ScalarPreview) {
-            return {Scalar:source === "Order" ? "Order" : pane.compositeSamples.key+":Scalar"};
-        }
-        if (pane.frame.RasterPreview) {
-            return Object.fromEntries(["Red","Green","Blue"].map(name=>[name,pane.compositeSamples.key+":"+name]));
-        }
-        if (pane.frame.CompositeParameters?.Channels) {
-            return Object.fromEntries(pane.frame.CompositeParameters.Channels.map(({Name})=>
-                [Name,pane.compositeSamples.key+":"+Name]));
-        }
-
-        // Derived sources have identical float32 intensity, order, and radian azimuth samples
-        // wherever those planes participate. Standalone azimuth uses degrees and a different key.
-        const keys = {Intensity:"DerivedIntensity"};
-        if (source !== "IntensityWeightedAzimuth") keys.Order = "Order";
-        if (source !== "IntensityWeightedOrder") keys.Azimuth = "DerivedAzimuth";
-        return keys;
-    }
-
-    // Initialize a row-by-row transfer for the current full-resolution source.
-    function prefetchComposite(pane) {
-        if (!pane.frame?.ScalarPreview && !pane.frame?.RasterPreview && !pane.frame?.CompositeParameters) return;
-
-        const key = compositeSampleKey(pane);
-        if (pane.compositeSamples?.key === key) {
-            if (pane.frame.ScalarPreview && pane.compositeSamples.complete) mountPrefetchedScalar(pane,pane.compositeSamples);
-            return;
-        }
-
-        const cache = {key,row:1,planes:{},parameters:pane.frame.CompositeParameters,complete:false};
-        pane.compositeSamples = cache;
-        scheduleCompositeBlock(pane,cache,300);
-    }
-
-    function validPrefetch(pane,cache) {
-        return pane.compositeSamples === cache && cache.key === compositeSampleKey(pane) &&
-            isVisible(pane.number);
-    }
-
-    // Foreground requests win between blocks. The owner retains its slot until its
-    // source has finished or been superseded.
-    function scheduleCompositeBlock(pane,cache,delay=8) {
-        setTimeout(()=>{
-            if (!validPrefetch(pane,cache)) return;
-            if (prefetchOwner && !validPrefetch(prefetchOwner.pane,prefetchOwner.cache)) prefetchOwner = undefined;
-            if ((prefetchOwner && prefetchOwner.cache !== cache) ||
-                panes.some(entry=>entry.inFlight || entry.queued)) {
-                scheduleCompositeBlock(pane,cache);
-                return;
+    // The bridge correlates replies with the originating block request. The adapter
+    // owns the transfer schedule, decoded buffers, and cache of equivalent planes.
+    const blocks = new Map();
+    let blockID = 0;
+    const adapter = createImage5DAdapter({
+        foregroundBusy:()=>panes.some(pane=>pane.inFlight || pane.queued),
+        onError:error=>send("workspaceError",error.message),
+        requestBlock:(request,signal)=>new Promise(resolve=>{
+            const id = String(++blockID);
+            function finish(reply) {
+                blocks.delete(id);
+                signal.removeEventListener("abort",abort);
+                resolve(reply);
             }
-
-            if (!cache.names) {
-                const revision = JSON.stringify([getModel().ImageID,getModel().Revision]);
-                if (sharedSampleRevision !== revision) {
-                    sharedSamples.clear();
-                    sharedSampleRevision = revision;
-                }
-                cache.identities = sampleIdentities(pane);
-                cache.names = Object.keys(cache.identities).filter(name=>{
-                    const samples = sharedSamples.get(cache.identities[name]);
-                    if (!samples) return true;
-                    cache.planes[name] = samples;
-                    return false;
-                });
-                if (!cache.names.length) {
-                    completeCompositePrefetch(pane,cache);
-                    return;
-                }
-            }
-
-            prefetchOwner = {pane,cache};
-            send("compositePrefetch",{pane:pane.number,key:cache.key,row:cache.row,names:cache.names,
-                image:getModel().ImageID,revision:sourceRevision(pane),
-                source:pane.source,indices:pane.indices,objectRevision:getModel().ObjectRevision});
-        },delay);
-    }
-
+            const abort = ()=>finish();
+            blocks.set(id,finish);
+            signal.addEventListener("abort",abort,{once:true});
+            send("compositePrefetch",{...request,key:id});
+        })
+    });
     component.addEventListener("compositePrefetch",event=>{
         const data = event.Data;
-        const pane = panes[data.Pane-1];
-        const cache = prefetchOwner?.cache;
-
-        if (!cache || prefetchOwner.pane !== pane || cache.key !== String(data.Key) || cache.row !== data.Row) return;
-        if (!validPrefetch(pane,cache) || !data.Planes) {
-            prefetchOwner = undefined;
-            if (pane.compositeSamples === cache) pane.compositeSamples = null;
-            return;
-        }
-
-        // Decode the requested rows directly into their named full-image buffers.
-        const records = data.Planes;
-        const [width,count] = Object.values(records)[0].sourceSize;
-        for (const [name,record] of Object.entries(records)) {
-            const block = scalarPlaneSamples(String(record.samples),String(record.sampleType),width*count);
-            cache.planes[name] ??= new block.constructor(width*data.Height);
-            cache.planes[name].set(block,(cache.row-1)*width);
-        }
-
-        cache.row = data.NextRow;
-        if (cache.row <= data.Height) {
-            scheduleCompositeBlock(pane,cache);
-        } else {
-            prefetchOwner = undefined;
-
-            // Only globally reusable analytical planes outlive their pane's transfer.
-            for (const name of cache.names) {
-                const identity = cache.identities[name];
-                if (["Order","DerivedIntensity","DerivedAzimuth"].includes(identity)) {
-                    sharedSamples.set(identity,cache.planes[name]);
-                }
-            }
-            completeCompositePrefetch(pane,cache);
-        }
+        blocks.get(String(data.Key))?.({planes:data.Planes,nextRow:data.NextRow});
     });
 
-    function completeCompositePrefetch(pane,cache) {
-        cache.complete = true;
-        if (pane.frame?.ScalarPreview) {
-            mountPrefetchedScalar(pane,cache);
-        } else if (pane.compositePreview) {
-            discardCompositeLiveRequests(pane);
-            drawCompositePreview(pane);
-        } else if (pane.compositeCommitKey !== planeKey(pane) &&
-            !pane.inFlight?.job.fullComposite && !pane.queued?.job.fullComposite &&
-            !pane.frame?.CompositeFullResolution) {
-            settleComposite(pane);
+    function reset() {
+        adapter.reset();
+        for (const pane of panes) pane.sampleKey = null;
+    }
+
+    function sampleIdentities(data,source) {
+        // Standalone order and derived order share the same float32 plane.
+        // All other raster and channel samples here are pane-local.
+        if (data.ScalarPreview) return {Scalar:source === "Order" ? "Order" : null};
+        if (data.RasterPreview) return {Red:null,Green:null,Blue:null};
+        const parameters = data.CompositeParameters;
+        if (parameters.Channels) {
+            return Object.fromEntries(parameters.Channels.map(({Name})=>[Name,null]));
         }
+        const identities = {Intensity:"DerivedIntensity"};
+        if (source !== "IntensityWeightedAzimuth") identities.Order = "Order";
+        if (source !== "IntensityWeightedOrder") {
+            identities.Azimuth = "AxialAzimuth";
+        }
+        return identities;
     }
 
-    // Replace the quick raster preview with the assembled scalar plane.
-    function mountPrefetchedScalar(pane,cache) {
-        const frame = pane.frame;
-
-        // Committed display limits and lookup table attached to the temporary scalar preview.
-        const {Limits:limits,LUT:lut} = frame.ScalarPreview;
-
-        // If an active drag still targets this source, install its most recent limits with the
-        // assembled plane.
-        const live = pane.latest?.key === planeKey(pane) && pane.latest.job.live ? pane.latest.job : null;
-        discardCompositeLiveRequests(pane);
-
-        // Viewport status after replacing the preview with the assembled scalar samples.
-        const outcome = pane.viewport.showScalarPlane({...viewportFrameMetadata(pane,frame),
-            samples:cache.planes.Scalar,limits:live?.limits ?? limits,
-            lut:live?.lut ?? (lut?.length ? lut : undefined)});
-        if (outcome !== "ready") return;
-        frame.ScalarLimits = limits;
-        frame.ScalarLUT = lut;
-        delete frame.ScalarPreview;
-        renderLayers(pane);
-    }
-
-    // Drop queued MATLAB drag previews once the browser can render the cached planes.
     function discardCompositeLiveRequests(pane) {
         if (pane.queued?.job.live) pane.queued = null;
-
         if (pane.latest?.job.live) pane.latest = null;
     }
 
-    // Apply the latest temporary limits to an assembled set of browser planes.
     function drawCompositePreview(pane) {
-        // Latest drag edit, including the domain, channel ID, limits, and frame key it targets.
         const drag = pane.compositePreview;
-        const cache = pane.compositeSamples;
-
-        if (!drag || drag.key !== planeKey(pane) || cache?.key !== compositeSampleKey(pane) ||
-            !cache.complete) return;
-        showCompositeCanvas(pane,cache,compositeLimits(pane,cache.parameters,drag.domain,drag.channel,drag.limits));
+        if (!drag || drag.key !== planeKey(pane) || pane.sampleKey !== compositeSampleKey(pane)) return false;
+        const parameters = compositeLimits(pane,pane.frame.CompositeParameters,drag.domain,drag.channel,drag.limits);
+        return pane.presentation.update(blendSpec(pane.source,parameters).parameters);
     }
 
-    // Display the full-resolution composite using its committed parameters.
     function settleComposite(pane) {
-        const cache = pane.compositeSamples;
-
-        if (!pane.frame || cache?.key !== compositeSampleKey(pane) || !cache.complete) return false;
+        if (!pane.frame?.CompositeParameters || pane.sampleKey !== compositeSampleKey(pane)) return false;
+        const {parameters} = blendSpec(pane.source,pane.frame.CompositeParameters);
+        if (!pane.presentation.update(parameters)) return false;
         discardCompositeLiveRequests(pane);
-
-        if (!showCompositeCanvas(pane,cache,cache.parameters)) return false;
-        pane.frame.CompositeFullResolution = true;
         pane.frameKey = pane.completedKey = planeKey(pane);
         return true;
     }
 
-    // Mount named source planes once and reuse them for subsequent style changes.
-    function showCompositeCanvas(pane,cache,parameters) {
-        parameters ??= {};
-
-        // Mount once, then let the viewport coalesce full-resolution redraws.
-        if (pane.viewport.setRenderParameters(parameters,cache.key)) return true;
-
-        // Named plane descriptors for the viewport. Each carries typed samples and a source revision.
-        const planes = Object.fromEntries(Object.entries(cache.planes).map(([name,samples])=>[
-            name,{key:name,revision:sourceRevision(pane),samples}
-        ]));
-
-        // Reuse one RGBA pixel when the viewport asks for a composite hover value.
-        const pixel = new Uint8ClampedArray(4);
+    function presentProgressive(pane,data,frame,mask,pending) {
+        const key = compositeSampleKey(pane,data.Indices,Boolean(data.Composite));
+        const image = getModel().ImageID;
+        const revision = sourceRevision(pane);
         const source = pane.source;
-        // Lookup indices and wrapped hues belong to this render mount. Hover reads one
-        // pixel directly, without allocating or updating full-plane caches.
-        const memo = new WeakMap();
-        const paint = pane.frame.RasterPreview ? paintOopsRaster :
-            (args,start)=>paintOopsComposite(source,args,start,start === undefined ? memo : undefined);
-        const outcome = pane.viewport.showRenderedPlanes({...viewportFrameMetadata(pane,pane.frame),sourceKey:cache.key,
-            planes,parameters,render:paint,
-            readPixel:({planes,parameters,index})=>{
-                paint({planes,parameters,rgba:pixel},index);
-                return `RGB (${pixel[0]}, ${pixel[1]}, ${pixel[2]})`;
-            }});
-        return outcome === "ready";
+        const browser = data.ScalarPreview
+            ? {type:"scalar",parameters:{limits:data.ScalarPreview.Limits,lut:data.ScalarPreview.LUT}}
+            : data.RasterPreview
+                ? {type:"rendered",frame:{render:paintOopsRaster,readPixel:({samples})=>
+                    `RGB (${samples.Red}, ${samples.Green}, ${samples.Blue})`}}
+                : {type:"rendered",frame:blendSpec(source,data.CompositeParameters)};
+        pane.sampleKey = key;
+        return pane.presentation.present({
+            mode:"browser-progressive",frame:{...frame,png:data.PNG},mask,browser,
+            progressive:{
+                scope:JSON.stringify([image,getModel().Revision]),key,
+                identities:sampleIdentities(data,source),
+                request:{pane:pane.number,image,revision,source,indices:data.Indices,
+                    objectRevision:getModel().ObjectRevision},
+                isCurrent:()=>isVisible(pane.number) && getModel()?.ImageID === image &&
+                    (key === compositeSampleKey(pane) || (pane.inFlight === pending && frameIsCurrent(pane,pending))),
+                onUpgrade:()=>{
+                    discardCompositeLiveRequests(pane);
+                    if (data.ScalarPreview) {
+                        data.ScalarLimits = data.ScalarPreview.Limits;
+                        data.ScalarLUT = data.ScalarPreview.LUT;
+                        delete data.ScalarPreview;
+                        if (pane.frame === data) renderLayers(pane);
+                    }
+                }
+            }
+        });
     }
 
     component.addEventListener("frame",async event => {
@@ -261,6 +138,8 @@ function createOopsFrameRenderer({component,panes,send,getModel,isVisible,planeK
 
             if (plot) {
                 pane.frame = null;
+                pane.presentation?.invalidate();
+                pane.sampleKey = null;
                 clearRegions(pane);
                 updateTools(pane);
 
@@ -286,6 +165,7 @@ function createOopsFrameRenderer({component,panes,send,getModel,isVisible,planeK
             }
             pane.host?.setSource("",undefined);
             pane.mountImage();
+            pane.presentation ??= adapter.attach(pane.viewport);
             applyViewportDecorationDefaults(pane);
             pane.viewport.setImageRendering(pane.source.startsWith("Crop") ? "pixelated" : "auto");
 
@@ -301,20 +181,33 @@ function createOopsFrameRenderer({component,panes,send,getModel,isVisible,planeK
             const maskOption = sameSource && mask.key === pane.maskKey ? undefined : mask.png;
             let outcome;
 
-            if (data.ScalarLimits) {
+            if (data.CompositeParameters?.Channels) {
+                data.CompositeParameters.Channels = list(data.CompositeParameters.Channels).map(entry=>({
+                    ...entry,ID:String(entry.ID),Name:String(entry.Name)
+                }));
+            }
+            if (live) {
+                outcome = pane.sampleKey === compositeSampleKey(pane) && !pending.job.segmentation
+                    ? await pane.presentation.preview({...frame,png:data.PNG},maskOption)
+                    : await pane.viewport.showFrame({...frame,png:data.PNG},{mask:maskOption});
+            } else if (data.ScalarPreview || data.RasterPreview || data.CompositeParameters) {
+                outcome = await presentProgressive(pane,data,frame,maskOption,pending);
+            } else if (data.ScalarLimits) {
                 const lut = data.ScalarLUT?.length ? data.ScalarLUT : null;
-
                 if (data.ScalarPlane) {
-                    outcome = await pane.viewport.showFrame({...data.ScalarPlane,...frame,
-                        samples:String(data.ScalarPlane.samples),sampleType:String(data.ScalarPlane.sampleType),
-                        limits:data.ScalarLimits,lut:lut ?? undefined},{type:"scalar",mask:maskOption});
+                    pane.sampleKey = null;
+                    outcome = await pane.presentation.present({mode:"browser-direct",frame,mask:maskOption,
+                        browser:{type:"scalar",frame:{...data.ScalarPlane,
+                            samples:String(data.ScalarPlane.samples),sampleType:String(data.ScalarPlane.sampleType),
+                            limits:data.ScalarLimits,lut:lut ?? undefined}}});
                 } else {
                     outcome = pane.viewport.setScalarDisplay({limits:data.ScalarLimits,lut}) ? "ready" : "empty";
                 }
-            } else if (data.PNG) {
-                outcome = await pane.viewport.showFrame({...frame,png:data.PNG},{type:"png",mask:maskOption});
             } else {
-                outcome = await pane.viewport.showImage({...frame,message:data.Message});
+                pane.sampleKey = null;
+                outcome = await pane.presentation.present({
+                    frame:{...frame,png:data.PNG,message:data.Message},mask:maskOption
+                });
             }
             if (!frameIsCurrent(pane,pending) || outcome === "stale" || outcome === "error") return;
             if (live) {
@@ -337,16 +230,6 @@ function createOopsFrameRenderer({component,panes,send,getModel,isVisible,planeK
             pane.frameKey = planeKey(pane);
             pane.completedKey = pane.frameKey;
 
-            if (data.CompositeParameters?.Channels) {
-                data.CompositeParameters.Channels = list(data.CompositeParameters.Channels).map(entry=>({
-                    ...entry,ID:String(entry.ID),Name:String(entry.Name)
-                }));
-            }
-            if (pane.compositeSamples?.key === compositeSampleKey(pane) && data.CompositeParameters) {
-                pane.compositeSamples.parameters = data.CompositeParameters;
-            }
-            prefetchComposite(pane);
-
             if (pane.frame) renderLayers(pane);
             else updateTools(pane);
         } finally {
@@ -355,7 +238,25 @@ function createOopsFrameRenderer({component,panes,send,getModel,isVisible,planeK
         }
     });
 
-    return {reset,prefetchComposite,discardCompositeLiveRequests,drawCompositePreview,settleComposite};
+    return {reset,discardCompositeLiveRequests,drawCompositePreview,settleComposite};
+}
+
+// Map OOPS source roles to MATLABX blend descriptors. Channel IDs stay in the
+// OOPS parameter record so a display edit can target just one channel.
+function blendSpec(source,{Channels,IntensityLimits,OrderLimits,Map}) {
+    if (Channels) return {blend:"additive",parameters:{
+        channels:Channels.map(({Name,Limits,Map})=>({plane:Name,limits:Limits,lut:Map}))
+    }};
+    const intensity = {plane:"Intensity",limits:IntensityLimits};
+    const order = {plane:"Order",limits:OrderLimits};
+    if (source === "AzimuthOrderIntensityHSV") return {blend:"hsv",parameters:{
+        h:{plane:"Azimuth"},s:order,v:intensity
+    },readPixel:({samples})=>image5DBlendReadout({
+        samples:{...samples,Azimuth:samples.Azimuth*180}
+    })};
+    const color = source === "IntensityWeightedOrder" ? order : {plane:"Azimuth"};
+    return {blend:"intensity-weighted",parameters:{color:{...color,lut:Map},weight:intensity},
+        readPixel:({samples})=>source === "IntensityWeightedOrder" ? samples.Order : samples.Azimuth*180};
 }
 
 // Copy one or more pixels from planar RGB bytes into an interleaved RGBA buffer.
@@ -369,117 +270,3 @@ function paintOopsRaster({planes,rgba},start=0) {
 }
 
 // Normalize a scalar sample using the current display limits. Invalid samples contribute zero.
-function compositeUnit(sample,limits) {
-    const scaled = (sample-limits[0])/(limits[1]-limits[0]);
-    return Number.isFinite(scaled) ? Math.max(0,Math.min(1,scaled)) : 0;
-}
-
-// Map an axial angle in radians to one hue cycle.
-function compositeHue(angle) {
-    if (!Number.isFinite(angle)) return 0;
-    const remainder = angle % Math.PI;
-    return (remainder < 0 ? remainder+Math.PI : remainder)/Math.PI;
-}
-
-// Reuse a transformed plane when its sample buffer and transform parameters still match.
-function compositePlane(memo,samples,limits,steps) {
-    if (!memo || !samples) return undefined;
-    const low = limits?.[0];
-    const high = limits?.[1];
-    const previous = memo.get(samples);
-    if (previous && previous.low === low && previous.high === high && previous.steps === steps) {
-        return previous.values;
-    }
-
-    // LUT indices are integral. HSV needs double precision to preserve 8-bit rounding.
-    const values = steps === undefined ? new Float64Array(samples.length) :
-        steps <= 255 ? new Uint8Array(samples.length) : new Uint32Array(samples.length);
-
-    for (let i = 0; i < samples.length; i++) {
-        const value = limits ? compositeUnit(samples[i],limits) : compositeHue(samples[i]);
-        values[i] = steps === undefined ? value : Math.round(value*steps);
-    }
-    memo.set(samples,{low,high,steps,values});
-    return values;
-}
-
-// Match MATLAB scaling, single-precision accumulation, and axial hue conventions.
-function paintOopsComposite(source,{planes,parameters,rgba},start=0,memo) {
-    if (parameters.Channels) {
-        // Only the channel whose limits changed needs new LUT indices. Accumulate the
-        // channels in their original order to keep single-precision rounding identical.
-        const channels = parameters.Channels.map(({Name,Limits,Map})=>{
-            const samples = planes[Name];
-            const steps = Map.length-1;
-            const indices = compositePlane(memo,samples,Limits,steps);
-            let colors = memo?.get(Map);
-            if (!colors && memo) {
-                colors = Map.map(rgb=>rgb.map(Math.fround));
-                memo.set(Map,colors);
-            }
-            return {samples,limits:Limits,colors:colors ?? Map,steps,indices};
-        });
-
-        for (let pixel = start, offset = 0; offset < rgba.length; pixel++, offset += 4) {
-            let red = 0, green = 0, blue = 0;
-
-            for (const {samples,limits,colors,steps,indices} of channels) {
-                const index = indices ? indices[pixel] : Math.round(compositeUnit(samples[pixel],limits)*steps);
-                const color = colors[index];
-                red = Math.fround(red+Math.fround(color[0]));
-                green = Math.fround(green+Math.fround(color[1]));
-                blue = Math.fround(blue+Math.fround(color[2]));
-            }
-            rgba[offset] = Math.round(Math.min(red,1)*255);
-            rgba[offset+1] = Math.round(Math.min(green,1)*255);
-            rgba[offset+2] = Math.round(Math.min(blue,1)*255);
-            rgba[offset+3] = 255;
-        }
-        return;
-    }
-
-    const {Intensity,Order,Azimuth} = planes;
-    const {IntensityLimits,OrderLimits,Map:map} = parameters;
-
-    if (source === "AzimuthOrderIntensityHSV") {
-        // Hue never depends on contrast. Each of the other two planes is rebuilt only
-        // when its own limits change.
-        const hues = compositePlane(memo,Azimuth);
-        const orders = compositePlane(memo,Order,OrderLimits);
-        const intensities = compositePlane(memo,Intensity,IntensityLimits);
-
-        for (let pixel = start, offset = 0; offset < rgba.length; pixel++, offset += 4) {
-            const intensity = intensities ? intensities[pixel] : compositeUnit(Intensity[pixel],IntensityLimits);
-            const order = orders ? orders[pixel] : compositeUnit(Order[pixel],OrderLimits);
-            const angle = hues ? hues[pixel] : compositeHue(Azimuth[pixel]);
-            rgba[offset] = Math.round(255*oopsHueComponent(angle,order,intensity,5));
-            rgba[offset+1] = Math.round(255*oopsHueComponent(angle,order,intensity,3));
-            rgba[offset+2] = Math.round(255*oopsHueComponent(angle,order,intensity,1));
-            rgba[offset+3] = 255;
-        }
-        return;
-    }
-
-    // Intensity-weighted sources reuse the order or azimuth LUT indices when
-    // only the intensity weighting changes.
-    const steps = map.length-1;
-    const indices = compositePlane(memo,Order ?? Azimuth,Order ? OrderLimits : undefined,steps);
-
-    for (let pixel = start, offset = 0; offset < rgba.length; pixel++, offset += 4) {
-        const intensity = compositeUnit(Intensity[pixel],IntensityLimits);
-        const index = indices ? indices[pixel] : Math.round(steps*(Order ?
-            compositeUnit(Order[pixel],OrderLimits) : compositeHue(Azimuth[pixel])));
-        const color = map[index];
-        rgba[offset] = Math.round(255*intensity*color[0]);
-        rgba[offset+1] = Math.round(255*intensity*color[1]);
-        rgba[offset+2] = Math.round(255*intensity*color[2]);
-        rgba[offset+3] = 255;
-    }
-}
-
-// Evaluate one RGB component of the axial HSV representation.
-function oopsHueComponent(hue,saturation,value,phase) {
-    // Position within the six hue sectors, shifted by the selected RGB component’s phase.
-    const k = (phase+6*hue)%6;
-    return value*(1-saturation*Math.max(0,Math.min(k,4-k,1)));
-}

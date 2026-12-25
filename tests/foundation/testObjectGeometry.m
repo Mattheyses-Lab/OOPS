@@ -10,7 +10,7 @@ end
 function setupOnce(t)
 root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
 t.applyFixture(matlab.unittest.fixtures.PathFixture(root));
-oops.setup.run(BioFormats=false);
+oops.setup.run(BioFormats=false,SavePath=false);
 logger = oops.Log.get();
 logger.PrintToCommandWindow = false;
 end

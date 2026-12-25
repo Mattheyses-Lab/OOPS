@@ -168,12 +168,11 @@ function createTreeEditor(send,host=document.body) {
 
     // Summarize the assigned calibrations on the picker trigger.
     function updateCalibrationCaption() {
-        const selected = assignedCalibrations();
+        const selected = checklist.querySelectorAll("input:checked");
 
         if (!selected.length) calibrationButton.textContent = "None assigned";
-        else if (selected.length === 1) {
-            calibrationButton.textContent = checklist.querySelector("input:checked").parentElement.textContent;
-        } else calibrationButton.textContent = selected.length+" assigned";
+        else if (selected.length === 1) calibrationButton.textContent = selected[0].dataset.name;
+        else calibrationButton.textContent = selected.length+" assigned";
     }
 
     // Populate the editor with the clicked item and anchor it below its edit button.
@@ -199,7 +198,9 @@ function createTreeEditor(send,host=document.body) {
                 check.type = "checkbox";
                 check.value = String(calibration.ID);
                 check.checked = assigned.has(check.value);
-                label.append(check,String(calibration.Name));
+                check.dataset.name = String(calibration.Name);
+                const path = String(calibration.FilePath || "");
+                label.append(check,path || check.dataset.name);
                 checklist.append(label);
             }
             if (!calibrations.length) checklist.textContent = "No calibrations imported.";

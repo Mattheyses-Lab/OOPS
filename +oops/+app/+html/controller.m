@@ -59,7 +59,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
     sourceCatalog = sources();
 
     % Resolve the ordered view presets and their pane source IDs.
-    presetCatalog = presets();
+    presetCatalog = oops.app.html.viewPresets();
 
     % Shared OOPS logger whose EntryAdded events feed the browser's log console.
     logger = oops.Log.get();
@@ -405,7 +405,7 @@ function controller(fig,browser,project,appSettings,ownsProject,catalog)
                 data.Groups(k).CalibrationIDs = project.Groups(k).CalibrationIDs;
             end
 
-            data.Calibrations = items(project.Calibrations);
+            data.Calibrations = oops.app.html.calibrationItems(project.Calibrations);
             data.Labels = collectionItems(project.Labels.labels(),true);
 
             % Send the stable measurement IDs and their readable labels for plot controls.
@@ -2530,24 +2530,6 @@ function data = workspaceSettings(settings)
     boundary = settings.ObjectSelection.toStruct();
     data.ObjectSelection = rmfield(boundary,{'ActiveColorMode', ...
         'ActiveColor','ActiveLineWidth','ShowActiveWhenSelected'});
-end
-
-function out = presets()
-%PRESETS Convert view definitions to browser layout IDs and ordered pane sources.
-
-    definitions = oops.app.html.viewPresets();
-    out = repmat(struct('Name',"",'Layout',"side-by-side",'Sources',[]),size(definitions));
-
-    for k = 1:numel(definitions)
-        out(k).Name = definitions(k).Name;
-        out(k).Sources = [definitions(k).Left.Source,definitions(k).Right.Source];
-
-        if out(k).Name == "Objects"
-            out(k).Layout = "left-stacked-right-grid";
-            out(k).Sources = ["MidlineScan","IntensityFit","CropCorrected", ...
-                "CropOrder","CropMask","CropAzimuth"];
-        end
-    end
 end
 
 function out = sources()

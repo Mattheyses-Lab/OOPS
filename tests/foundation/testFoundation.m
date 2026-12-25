@@ -10,7 +10,7 @@ end
 function setupOnce(testCase)
 root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
 testCase.applyFixture(matlab.unittest.fixtures.PathFixture(root));
-oops.setup.run();
+oops.setup.run(SavePath=false);
 logger = oops.Log.get();
 logger.PrintToCommandWindow = false;
 testCase.TestData.Folder = tempname;

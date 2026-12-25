@@ -100,12 +100,12 @@ function [page,objects] = objectGalleryPage(images,project,source,pageNumber,ord
             pixels = imresize(crop,[tileSize tileSize],"nearest");
 
             % Apply the image’s display range and LUT to create its RGB thumbnail.
-            rgb = oops.render.channelComposite({pixels},{map},{limits});
+            rgb = matlabx.image.compose.mapBlendChannel(pixels,limits,map);
 
             % Translate the one-based card position to its row and column spans in the atlas.
             tileRow = floor((position-1)/columns)*tileSize+(1:tileSize);
             tileColumn = mod(position-1,columns)*tileSize+(1:tileSize);
-            atlas(tileRow,tileColumn,:) = im2uint8(rgb);
+            atlas(tileRow,tileColumn,:) = im2uint8(single(rgb));
         end
     end
 

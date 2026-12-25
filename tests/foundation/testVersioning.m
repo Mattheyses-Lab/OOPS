@@ -36,7 +36,7 @@ s = oops.config.Settings(); cleaner = onCleanup(@() delete(s)); S = s.toStruct()
 t.verifyEqual(string(S.Version),oops.Info.Version);
 t.verifyEqual(string(S.SettingsSchemaVersion),oops.Info.SettingsSchemaVersion);
 t.verifyEqual(string(S.FactoryDefaultsVersion),oops.Info.FactoryDefaultsVersion);
-t.verifyEqual(oops.Info.Version,"2.0.0");
+t.verifyNotEmpty(regexp(oops.Info.Version,'^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$','once'));
 p = oops.model.Project(); projectCleaner = onCleanup(@() delete(p));
 t.verifyEqual(p.Version,oops.Info.Version); t.verifyEqual(p.SchemaVersion,oops.Info.ProjectSchemaVersion);
 end

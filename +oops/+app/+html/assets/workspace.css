@@ -200,6 +200,7 @@ body.no-project { grid-template-rows: auto 1fr; }
 
 .calibration-checklist {
     z-index: 6;
+    width: min(520px, calc(100vw - 8px));
     max-height: min(230px, 55vh);
 }
 

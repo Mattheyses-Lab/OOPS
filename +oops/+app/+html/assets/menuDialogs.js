@@ -153,7 +153,7 @@ function mountWorkspaceMenuDialog(dialog,kind,title,payload,bus,component) {
         footer.replaceChildren(...array(payload.Choices).map((choice,index,choices)=>
             button(choice,()=>send("apply",choice),index === choices.length-1 && choice !== "Cancel")));
     } else if (kind === "calibration-groups") {
-        body.append(node("p","Choose groups to assign the imported calibrations to. Leave all unchecked to import only."));
+        body.append(node("p","Choose groups to assign the imported calibrations to."));
         const checked = new Set(array(payload.Checked));
         const checks = array(payload.Groups).map(group=>labeled(body,group.Name,Object.assign(node("input"),{
             type:"checkbox",value:group.ID,checked:checked.has(group.ID)

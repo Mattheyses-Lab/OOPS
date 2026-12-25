@@ -140,7 +140,9 @@ function setup(component) {
                                 pane.viewport.setScalarDisplay({limits:limits ?? frame.ScalarLimits,
                                     lut:limits ? lut : frame.ScalarLUT});
                             } else if (limits) {
-                                request(pane,{domain:frame.DisplayDomain,channel:frame.DisplayChannel,limits,lut});
+                                if (!pane.presentation.update({limits,lut})) {
+                                    request(pane,{domain:frame.DisplayDomain,channel:frame.DisplayChannel,limits,lut});
+                                }
                             } else {
                                 finishLimits(frame.DisplayDomain,frame.DisplayChannel,true);
                             }
@@ -241,7 +243,11 @@ function setup(component) {
             for (const pane of panes) {
                 if (!visible.includes(pane.number)) {
                     closePaneGallery(pane);
-                    pane.compositeSamples = null;
+                    // A hidden progressive viewport releases its transfer. Ask for a
+                    // frame again when it becomes visible so it can resume upgrading.
+                    if (pane.sampleKey) pane.completedKey = "";
+                    pane.presentation?.invalidate();
+                    pane.sampleKey = null;
                     pane.compositePreview = null;
                 }
             }
@@ -313,7 +319,8 @@ function setup(component) {
         pane.queued = null;
         pane.completedKey = "";
         pane.frame = null;
-        pane.compositeSamples = null;
+        pane.presentation?.invalidate();
+        pane.sampleKey = null;
         pane.compositePreview = null;
         pane.image.hidden = false;
         pane.plot.hidden = true;
@@ -393,7 +400,9 @@ function setup(component) {
         if (pane.gallerySession) return;
         pane.latest = pane.queued = null;
         pane.completedKey = "";
-        pane.compositeSamples = pane.compositePreview = null;
+        pane.compositePreview = null;
+        pane.presentation?.invalidate();
+        pane.sampleKey = null;
         pane.frame = null;
         clearRegions(pane);
         pane.viewport?.showImage({});
@@ -458,7 +467,10 @@ function setup(component) {
         // Use the current pane state as the identity of the requested frame.
         const key = planeKey(pane);
 
-        if (pane.compositeSamples && pane.compositeSamples.key !== compositeSampleKey(pane)) pane.compositeSamples = null;
+        if (pane.sampleKey && pane.sampleKey !== compositeSampleKey(pane)) {
+            pane.presentation?.invalidate();
+            pane.sampleKey = null;
+        }
 
         if (pane.compositePreview && pane.compositePreview.key !== key) pane.compositePreview = null;
 
@@ -527,8 +539,8 @@ function setup(component) {
     }
 
     // Identify source samples independently of their current display limits.
-    function compositeSampleKey(pane) {
-        return JSON.stringify([model.ImageID,sourceRevision(pane),pane.source,pane.indices,pane.composite,
+    function compositeSampleKey(pane,indices=pane.indices,composite=pane.composite) {
+        return JSON.stringify([model.ImageID,sourceRevision(pane),pane.source,indices,composite,
             objectPane(pane) ? model.ObjectRevision : 0]);
     }
 
@@ -569,8 +581,8 @@ function setup(component) {
         }
     }
 
-    // Pane-specific settings remain here. The frame renderer owns transfers and pixel compositing.
-    const {reset:resetFrameRenderer,prefetchComposite,discardCompositeLiveRequests,
+    // Pane-specific settings remain here. The frame renderer connects them to the shared adapter.
+    const {reset:resetFrameRenderer,discardCompositeLiveRequests,
         drawCompositePreview,settleComposite} = createOopsFrameRenderer({
         component,panes,send,getModel:()=>model,isVisible:number=>visible.includes(number),
         planeKey,sourceRevision,compositeSampleKey,compositeLimits,viewportFrameMetadata,renderLayers,
@@ -588,9 +600,11 @@ function setup(component) {
             else if (usesCompositePreview(pane)) {
                 pane.compositePreview = {key:planeKey(pane),domain,channel,limits:limits.slice()};
 
-                if (pane.compositeSamples?.complete && pane.compositeSamples.key === compositeSampleKey(pane)) drawCompositePreview(pane);
-                else {
-                    prefetchComposite(pane);
+                if (!drawCompositePreview(pane)) {
+                    request(pane,{domain,channel,limits:limits.slice()});
+                }
+            } else if (pane.frame.ScalarPreview) {
+                if (!pane.presentation.update({limits,lut:pane.frame.ScalarPreview.LUT})) {
                     request(pane,{domain,channel,limits:limits.slice()});
                 }
             } else request(pane,{domain,channel,limits:limits.slice()});
@@ -606,7 +620,6 @@ function setup(component) {
                 if (!pane.compositePreview) continue;
                 pane.compositePreview = null;
                 discardCompositeLiveRequests(pane);
-                pane.compositeCommitKey = restore ? null : planeKey(pane);
 
                 if (restore && !settleComposite(pane)) request(pane,undefined,true,true);
                 continue;
@@ -1101,7 +1114,8 @@ function setup(component) {
 
             for (const pane of panes) {
                 pane.frame = null;
-                pane.compositeSamples = null;
+                pane.presentation?.invalidate();
+                pane.sampleKey = null;
                 pane.compositePreview = null;
                 pane.latest = null;
                 pane.queued = null;
@@ -1306,13 +1320,11 @@ function setup(component) {
             if (!domainAppearance && !usesDisplayLimits(pane,domain,channel)) continue;
 
             if (usesCompositePreview(pane)) {
-                pane.compositeCommitKey = null;
                 pane.limitsRevision++;
 
-                if (!appearance && data.Available && pane.compositeSamples?.key === compositeSampleKey(pane)) {
-                    const cache = pane.compositeSamples;
-                    cache.parameters = compositeLimits(pane,cache.parameters,domain,channel,data.Limits);
-                    pane.frame.CompositeParameters = cache.parameters;
+                if (!appearance && data.Available && pane.sampleKey === compositeSampleKey(pane)) {
+                    pane.frame.CompositeParameters = compositeLimits(
+                        pane,pane.frame.CompositeParameters,domain,channel,data.Limits);
 
                     if (settleComposite(pane)) continue;
                 }

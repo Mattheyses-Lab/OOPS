@@ -46,6 +46,12 @@ function [frame,pixels,map,compositeInputs] = imageFrame(project,sourceID,reques
         % Resolve the original scalar planes and the ranges or LUT used to blend them.
         [planes,parameters] = oops.render.derivedVisualizationInputs(image,sourceID,project.Settings);
 
+        % Convert radians to a wrapped axial fraction once per source
+        % preparation. Both azimuth blends can reuse that plane in the browser.
+        if ~isempty(planes.Azimuth)
+            planes.Azimuth = single(mod(double(planes.Azimuth),pi)/pi);
+        end
+
         % Report the source extent in browser XY order before capping the preview raster.
         frame.SourceSize = [size(planes.Intensity,2) size(planes.Intensity,1)];
         compositeInputs = struct('Planes',planes,'Parameters',parameters);
@@ -257,9 +263,8 @@ end
 function [frame,pixels] = compositeFrame(frame,sourceID,inputs,maxSide)
 %COMPOSITEFRAME Keep the full coordinate extent while rendering a smaller preview.
 
-    pixels = im2uint8(oops.render.compositeRGB(sourceID,inputs,maxSide));
+    pixels = oops.render.compositeRGB(sourceID,inputs,maxSide);
     frame.CompositeParameters = inputs.Parameters;
-    frame.CompositeFullResolution = isequal(frame.SourceSize,[size(pixels,2) size(pixels,1)]);
     frame.BitDepth = "8-bit RGB";
     frame.Integer = true;
     frame = oops.app.html.image.encodeFrame(frame,pixels,[],[],false);

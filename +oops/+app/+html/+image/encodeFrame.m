@@ -3,18 +3,10 @@ function frame = encodeFrame(frame,pixels,map,limits,live,maxSide)
 
     if nargin < 6, maxSide = 512; end
     if live
-        % Measure the input raster in MATLAB row/column order.
-        [height,width,~] = size(pixels);
-
-        % Use one scale factor for both dimensions and leave small images at their original size.
-        scale = min(1,maxSide/max(height,width));
-
-        if scale < 1
-            % Pick evenly spaced source rows and columns using nearest-neighbor sampling.
-            rows = round(linspace(1,height,max(1,round(height*scale))));
-            columns = round(linspace(1,width,max(1,round(width*scale))));
-            pixels = pixels(rows,columns,:);
-        end
+        % Use the adapter's nearest-neighbor grid for both display preview sizes.
+        purpose = "scalar-drag";
+        if maxSide == 256, purpose = "navigation"; end
+        pixels = matlabx.ui.html.image5DPreview(pixels,purpose);
     end
 
     % An indexed PNG can store one 8-bit palette index per pixel if the LUT fits.

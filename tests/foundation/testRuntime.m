@@ -9,7 +9,7 @@ end
 function setupOnce(t)
 root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
 t.applyFixture(matlab.unittest.fixtures.PathFixture(root));
-oops.setup.run(BioFormats=false);
+oops.setup.run(BioFormats=false,SavePath=false);
 end
 function setup(t)
 if ispref('oops'), t.TestData.Preferences = getpref('oops'); rmpref('oops');

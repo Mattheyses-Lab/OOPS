@@ -205,78 +205,32 @@ function session = renderSession(getContext,send)
                 (~startsWith(cached.Key,"Crop") || ...
                     (request.objectRevision == objectRevision && cached.ObjectRevision == objectRevision)) && ...
                 isequal(cached.Frame.Indices,reshape(double(request.indices),1,3))
-            if scalarPreview
-                % Collect the ordered names used to label or address the returned values.
-                names = {'Scalar'};
-            elseif rasterPreview
-                names = {'Red','Green','Blue'};
-            else
-                planes = cached.CompositeInputs.Planes;
-                names = fieldnames(planes);
-                names = names(~structfun(@isempty,planes));
-            end
-
-            % The browser can omit planes it already holds for this image revision.
-            if isfield(request,'names')
-                names = names(ismember(string(names),string(request.names)));
-            end
-            if isempty(names)
-                send("compositePrefetch",oops.app.html.scalarText(reply));
-                return;
-            end
-
-            % Read the full-resolution image dimensions rather than the dimensions of the
-            % displayed preview.
-            [width,height] = deal(cached.Frame.SourceSize(1),cached.Frame.SourceSize(2));
-
-            % Budget the unencoded payload using the class sent for each plane.
-            if rasterPreview
-                bytesPerPixel = 3;
-            elseif scalarPreview
-                sample = oops.app.html.image.scalarDisplaySamples(cached.Pixels(1),cached.Key);
-                info = whos('sample');
-                bytesPerPixel = info.bytes;
-            else
-                bytesPerPixel = 0;
-
-                for k = 1:numel(names)
-                    values = planes.(names{k});
-                    sample = oops.app.html.image.scalarDisplaySamples(values(1),cached.Key);
-                    info = whos('sample');
-                    bytesPerPixel = bytesPerPixel + info.bytes;
-                end
-            end
-
-            % Compute how many complete image rows fit in the raw payload budget.
-            rowsPerBlock = max(1,floor(256*1024/(bytesPerPixel*width)));
-
-            % Limit the last block to the rows that remain in the image.
-            rows = request.row:min(height,request.row+rowsPerBlock-1);
-
-            % Collect each named plane for just these rows before encoding it for the
-            % bridge.
-            block = struct();
-
-            for k = 1:numel(names)
-                % Read the stable property name or the display name required by this
-                % operation.
-                name = names{k};
-
+            % The cached encoder references full-size planes and converts
+            % only the requested rows to their transport classes.
+            if isempty(cached.SampleSource)
                 if scalarPreview
-                    samples = oops.app.html.image.scalarDisplaySamples(cached.Pixels(rows,:),cached.Key);
+                    planes = struct('Scalar',cached.Pixels);
                 elseif rasterPreview
-                    samples = im2uint8(cached.Pixels(rows,:,k));
+                    pixels = im2uint8(cached.Pixels);
+                    planes = struct('Red',pixels(:,:,1),'Green',pixels(:,:,2),'Blue',pixels(:,:,3));
                 else
-                    values = planes.(name);
-                    samples = oops.app.html.image.scalarDisplaySamples(values(rows,:),cached.Key);
+                    planes = cached.CompositeInputs.Planes;
+                    names = fieldnames(planes);
+                    planes = rmfield(planes,names(structfun(@isempty,planes)));
                 end
-
-                block.(name) = samples;
+                precision = struct();
+                for name = string(fieldnames(planes)).'
+                    values = planes.(name);
+                    sample = oops.app.html.image.scalarDisplaySamples(values(1),cached.Key);
+                    precision.(name) = class(sample);
+                end
+                cached.SampleSource = matlabx.ui.html.image5DSamples(planes,Precision=precision);
+                frames(request.pane).SampleSource = cached.SampleSource;
             end
-
-            reply.Planes = oops.app.html.image.renderedPlanes(block,revision);
-            reply.NextRow = rows(end)+1;
-            reply.Height = height;
+            block = cached.SampleSource.block(request.row,string(request.names));
+            reply.Planes = block.planes;
+            reply.NextRow = block.nextRow;
+            reply.Height = cached.SampleSource.sourceSize(2);
         end
         send("compositePrefetch",oops.app.html.scalarText(reply));
     end
@@ -383,7 +337,7 @@ function session = renderSession(getContext,send)
                 if isfield(cachedFrame,'ScalarPlane'), cachedFrame = rmfield(cachedFrame,'ScalarPlane'); end
                 frames(index) = struct('Token',token,'Pixels',pixels,'Map',map, ...
                     'Key',sourceID,'ObjectRevision',objectRevision,'Frame',cachedFrame, ...
-                    'CompositeInputs',compositeInputs);
+                    'CompositeInputs',compositeInputs,'SampleSource',[]);
             end
         end
 
@@ -607,5 +561,5 @@ end
 function plane = emptyPlane()
 %EMPTYPLANE Initialize one pane cache before it has a frame or source pixels.
 
-    plane = struct('Token',0,'Pixels',[],'Map',[],'Key',"",'ObjectRevision',0,'Frame',[],'CompositeInputs',[]);
+    plane = struct('Token',0,'Pixels',[],'Map',[],'Key',"",'ObjectRevision',0,'Frame',[],'CompositeInputs',[],'SampleSource',[]);
 end

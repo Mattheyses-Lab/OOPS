@@ -9,7 +9,7 @@ end
 function setupOnce(t)
 root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
 t.applyFixture(matlab.unittest.fixtures.PathFixture(root));
-oops.setup.run(); logger = oops.Log.get(); logger.PrintToCommandWindow = false;
+oops.setup.run(SavePath=false); logger = oops.Log.get(); logger.PrintToCommandWindow = false;
 end
 function teardownOnce(~)
 oops.Log.close();

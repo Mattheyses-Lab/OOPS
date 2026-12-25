@@ -1,26 +1,43 @@
 function rgb = compositeRGB(sourceID,inputs,maxSide)
-%COMPOSITERGB Render a composite from named planes and display parameters.
-    if ~isfield(inputs.Parameters,'Channels')
-        rgb = oops.render.derivedRGB(sourceID,inputs.Planes,inputs.Parameters,maxSide);
-        return;
+%COMPOSITERGB Render a viewport preview from OOPS planes using MATLABX blends.
+
+    % Copy the named planes so preview sampling never changes the cached inputs.
+    planes = inputs.Planes;
+    names = fieldnames(planes);
+    for k = 1:numel(names)
+        name = names{k};
+        if isempty(planes.(name))
+            planes = rmfield(planes,name);
+        elseif isfinite(maxSide)
+            planes.(name) = matlabx.ui.html.image5DPreview(planes.(name),"composite-drag");
+        end
     end
-    % Read the recipe in channel order. Every entry names its plane and holds its display limits
-    % and LUT.
-    channels = inputs.Parameters.Channels;
-    % Collect the planes by name so the blend follows the recipe rather than the struct field
-    % order.
-    planes = cellfun(@(channel) inputs.Planes.(channel.Name),channels,'UniformOutput',false);
-    % Measure the common spatial dimensions using the first channel.
-    extent = size(planes{1});
-    % Cap the preview’s longest side while preserving its aspect ratio.
-    scale = min(1,maxSide/max(extent));
-    if scale < 1
-        rows = round(linspace(1,extent(1),max(1,round(scale*extent(1)))));
-        columns = round(linspace(1,extent(2),max(1,round(scale*extent(2)))));
-        planes = cellfun(@(plane) plane(rows,columns),planes,'UniformOutput',false);
+
+    % Translate OOPS display policy into the built-in blend's parameter record.
+    settings = inputs.Parameters;
+    if isfield(settings,'Channels')
+        blend = "additive";
+        channels = cellfun(@(channel) struct('plane',channel.Name, ...
+            'limits',channel.Limits,'lut',channel.Map),settings.Channels);
+        % Store the channel array in one descriptor.
+        parameters = struct('channels',{channels});
+    else
+        intensity = struct('plane',"Intensity",'limits',settings.IntensityLimits);
+        order = struct('plane',"Order",'limits',settings.OrderLimits);
+        switch sourceID
+            case "AzimuthOrderIntensityHSV"
+                blend = "hsv";
+                hue = struct('plane',"Azimuth");
+                parameters = struct('h',hue,'s',order,'v',intensity);
+            case "IntensityWeightedOrder"
+                blend = "intensity-weighted";
+                order.lut = settings.Map;
+                parameters = struct('color',order,'weight',intensity);
+            case "IntensityWeightedAzimuth"
+                blend = "intensity-weighted";
+                azimuth = struct('plane',"Azimuth",'lut',settings.Map);
+                parameters = struct('color',azimuth,'weight',intensity);
+        end
     end
-    % Pass the maps and limits in the same order as their corresponding image planes.
-    maps = cellfun(@(channel) channel.Map,channels,'UniformOutput',false);
-    limits = cellfun(@(channel) channel.Limits,channels,'UniformOutput',false);
-    rgb = oops.render.channelComposite(planes,maps,limits);
+    rgb = matlabx.ui.html.renderImage5DBlend(blend,planes,parameters);
 end

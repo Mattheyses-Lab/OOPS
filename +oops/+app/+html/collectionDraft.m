@@ -60,7 +60,7 @@ function applied = collectionDraft(title,original,actions,project,fig,ui)
         end
 
         snapshot = struct('HasProject',true,'Items',rows,'Active',active,'Checked',checked, ...
-            'Calibrations',arrayfun(@(calibration) struct('ID',calibration.ID,'Name',calibration.Name),project.Calibrations));
+            'Calibrations',oops.app.html.calibrationItems(project.Calibrations));
     end
 
     function draftEvent(name,data)

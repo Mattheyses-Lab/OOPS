@@ -4,13 +4,13 @@
 
 function run(opts)
 %RUN Orchestrate search paths, matlabx services, and saved settings like DesmoSTORM.
-% UI initialization is optional for headless work. Saving the MATLAB search path
-% is explicit because test fixtures and temporary sessions also call this API.
+% Save the MATLAB search path so future sessions can launch from any folder.
+% Temporary sessions can opt out, and UI initialization is optional.
 
     arguments
         opts.BioFormats (1,1) logical = true
         opts.UI (1,1) logical = false
-        opts.SavePath (1,1) logical = false
+        opts.SavePath (1,1) logical = true
     end
     % Bootstrap first: the application logger is provided by matlabx.
     oops.setup.setupSearchPath();
